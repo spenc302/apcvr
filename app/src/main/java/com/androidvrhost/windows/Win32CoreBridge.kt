@@ -3,15 +3,30 @@ package com.androidvrhost.windows
 import android.content.Context
 import android.util.Log
 import android.view.Surface
+import java.io.File
 
 object Win32CoreBridge {
     private const val TAG = "Win32CoreBridge"
+    @Volatile
     private var loaded = false
+    @Volatile
+    private var runtimeDirectory: String? = null
+    @Volatile
+    private var questOutputActive = false
 
-    @Suppress("UNUSED_PARAMETER")
-    external fun nativeLaunchGame(gamePath: String, prefixPath: String): Int
+    external fun nativeLaunchGame(
+        gamePath: String,
+        prefixPath: String,
+        runtimePath: String
+    ): Int
+    external fun nativeStopGame(): Int
     external fun nativeSetEncoderSurface(surface: Surface?): Boolean
-    external fun nativeInjectHaptic(sessionId: String, controller: Int, amplitude: Float, durationMs: Long)
+    external fun nativeInjectHaptic(
+        sessionId: String,
+        controller: Int,
+        amplitude: Float,
+        durationMs: Long
+    )
     external fun nativeGetGameStatus(sessionId: String): GameStatus
 
     data class GameStatus(
@@ -25,16 +40,34 @@ object Win32CoreBridge {
         if (loaded) return true
         return try {
             System.loadLibrary("apcvr_runtime")
+            runtimeDirectory = File(
+                context.applicationContext.filesDir,
+                "apcvr-runtime"
+            ).absolutePath
             loaded = true
-            Log.i(TAG, "AP-CVR native runtime bridge loaded")
+            Log.i(TAG, "AP-CVR native host bridge loaded")
             true
         } catch (e: UnsatisfiedLinkError) {
-            Log.e(TAG, "Failed to load AP-CVR runtime bridge", e)
+            Log.e(TAG, "Failed to load AP-CVR native host bridge", e)
             false
         }
     }
 
-    fun launchGame(gamePath: String, prefixPath: String): Int = nativeLaunchGame(gamePath, prefixPath)
+    /**
+     * Sets the private app-storage directory containing bin/wine, bin/wineserver,
+     * lib/, and lib/wine/. The runtime must be installed there before launch.
+     */
+    fun setRuntimeDirectory(directory: File) {
+        require(directory.isAbsolute) { "Runtime directory must be an absolute path" }
+        runtimeDirectory = directory.absolutePath
+    }
+
+    fun launchGame(gamePath: String, prefixPath: String): Int {
+        check(loaded) { "APCVR native host bridge is not initialized" }
+        val runtime = runtimeDirectory
+            ?: return -22
+        return nativeLaunchGame(gamePath, prefixPath, runtime)
+    }
 
     fun launchGameWithQuestOutput(
         gamePath: String,
@@ -44,20 +77,44 @@ object Win32CoreBridge {
         bitRate: Int,
         frameRate: Int = 72
     ): Int {
-        check(loaded) { "Win32 core must be initialized before launching a game" }
+        check(loaded) { "APCVR native host bridge is not initialized" }
         check(QuestVideoEncoder.start(width, height, bitRate, frameRate)) {
             "Could not initialize the Quest video encoder"
         }
 
-        return try {
-            nativeLaunchGame(gamePath, prefixPath)
-        } finally {
-            // The native game call returns after its rendering session exits.
+        val result = launchGame(gamePath, prefixPath)
+        if (result == 0) {
+            questOutputActive = true
+        } else {
             QuestVideoEncoder.stop()
         }
+        return result
+    }
+
+    fun stopGame(): Int {
+        if (!loaded) return -22
+        val result = nativeStopGame()
+        QuestVideoEncoder.stop()
+        questOutputActive = false
+        return result
     }
 
     fun setEncoderSurface(surface: Surface?): Boolean = nativeSetEncoderSurface(surface)
-    fun injectHaptic(sessionId: String, controller: Int, amplitude: Float, durationMs: Long) = nativeInjectHaptic(sessionId, controller, amplitude, durationMs)
-    fun getGameStatus(sessionId: String): GameStatus = nativeGetGameStatus(sessionId)
+
+    fun injectHaptic(
+        sessionId: String,
+        controller: Int,
+        amplitude: Float,
+        durationMs: Long
+    ) = nativeInjectHaptic(sessionId, controller, amplitude, durationMs)
+
+    fun getGameStatus(sessionId: String): GameStatus {
+        check(loaded) { "APCVR native host bridge is not initialized" }
+        val status = nativeGetGameStatus(sessionId)
+        if (questOutputActive && !status.running) {
+            QuestVideoEncoder.stop()
+            questOutputActive = false
+        }
+        return status
+    }
 }
