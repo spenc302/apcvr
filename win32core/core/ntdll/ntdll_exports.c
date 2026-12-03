@@ -73,3 +73,24 @@ uint32_t RtlAddVectoredExceptionHandler(uint32_t first, void* handler, void** ha
 void KiUserExceptionDispatcher(void* context, void* record) {
     // Exception entry point - set up by TLS
 }
+
+void* ntdll_get_export(const char* name) {
+    if (!name) return NULL;
+
+#define NTDLL_EXPORT(symbol) if (strcmp(name, #symbol) == 0) return (void*)symbol
+    NTDLL_EXPORT(NtAllocateVirtualMemory);
+    NTDLL_EXPORT(NtFreeVirtualMemory);
+    NTDLL_EXPORT(NtCreateFile);
+    NTDLL_EXPORT(NtReadFile);
+    NTDLL_EXPORT(NtWriteFile);
+    NTDLL_EXPORT(NtClose);
+    NTDLL_EXPORT(NtCreateThread);
+    NTDLL_EXPORT(NtWaitForSingleObject);
+    NTDLL_EXPORT(NtQueryInformationProcess);
+    NTDLL_EXPORT(LdrLoadDll);
+    NTDLL_EXPORT(RtlAddVectoredExceptionHandler);
+    NTDLL_EXPORT(KiUserExceptionDispatcher);
+#undef NTDLL_EXPORT
+
+    return NULL;
+}
