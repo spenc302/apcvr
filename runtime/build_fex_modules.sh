@@ -94,6 +94,8 @@ build_module build-arm64ec arm64ec-w64-mingw32
 # The AArch64 WoW64 module is retained as an experimental 32-bit path.
 build_module build-wow64 aarch64-w64-mingw32
 printf '%s\n' "$FEX_COMMIT" > "$STAGE/fex-source-commit.txt"
+mkdir -p "$STAGE/licenses"
+if [[ -f "$SOURCE/LICENSE" ]]; then cp -a "$SOURCE/LICENSE" "$STAGE/licenses/fex-LICENSE"; fi
 
 cat <<EOF
 FEX Windows modules staged at:
