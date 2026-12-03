@@ -1,12 +1,6 @@
 name: Full Android PCVR runtime build
 
 on:
-  push:
-    paths:
-      - "runtime/**"
-      - "third_party/dxvk"
-      - ".gitmodules"
-      - ".github/workflows/runtime-full-build.yml"
   workflow_dispatch:
 
 permissions:
