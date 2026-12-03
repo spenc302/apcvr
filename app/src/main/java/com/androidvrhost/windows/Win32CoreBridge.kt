@@ -20,6 +20,7 @@ object Win32CoreBridge {
         runtimePath: String
     ): Int
     external fun nativeStopGame(): Int
+    external fun nativeInitializePrefix(runtimePath: String, prefixPath: String): Int
     external fun nativeSetEncoderSurface(surface: Surface?): Boolean
     external fun nativeInjectHaptic(
         sessionId: String,
@@ -89,6 +90,12 @@ object Win32CoreBridge {
             QuestVideoEncoder.stop()
         }
         return result
+    }
+
+    fun initializePrefix(prefixPath: String): Int {
+        check(loaded) { "APCVR native host bridge is not initialized" }
+        val runtime = runtimeDirectory ?: return -22
+        return nativeInitializePrefix(runtime, prefixPath)
     }
 
     fun stopGame(): Int {
