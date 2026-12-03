@@ -7,12 +7,14 @@ import android.view.Surface
 import java.nio.ByteBuffer
 
 /**
- * Creates the MediaCodec input Surface used as DXVK's Android presentation target.
+ * Creates the MediaCodec input Surface for the future Wine/Android graphics
+ * presentation bridge.
  *
- * Start this before launching a game and stop it after the game has released its
- * Vulkan swapchain. Encoded access units are delivered through [onEncodedFrame];
- * codec configuration is delivered through [onOutputFormatChanged]. The Quest
- * transport layer is responsible for sending them.
+ * The current JNI layer only retains the ANativeWindow reference; it does not
+ * yet connect Wine/Vulkan presentation to this surface. Do not treat encoder
+ * startup as proof that DXVK can present to it. Encoded access units are
+ * delivered through [onEncodedFrame]; codec configuration is delivered through
+ * [onOutputFormatChanged]. The Quest transport layer sends them.
  */
 object QuestVideoEncoder {
     @Volatile
