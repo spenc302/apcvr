@@ -1,15 +1,16 @@
 #pragma once
-#include <stdint.h>
+
 #include <stddef.h>
+#include <stdint.h>
 
 typedef struct pe_context {
-    uint8_t* image_base;
-    uint8_t* mapped_base;
+    uint8_t* image_base;       /* Original file image */
+    uint8_t* mapped_base;      /* Loaded PE32+ image */
     size_t image_size;
-    
+
     uint32_t pe_signature;
     uint16_t machine;
-    uint16_t num_sections;
+    size_t num_sections;
     uint32_t entry_point_rva;
     uint64_t image_base_full;
     uint32_t section_alignment;
@@ -18,12 +19,13 @@ typedef struct pe_context {
     uint32_t size_of_headers;
     uint16_t subsystem;
     uint16_t dll_characteristics;
+    uint16_t file_characteristics;
     uint64_t size_of_stack_reserve;
     uint64_t size_of_stack_commit;
     uint32_t num_rva_and_sizes;
-    
+
     struct { uint32_t rva; uint32_t size; } data_dirs[16];
-    
+
     struct pe_section {
         char name[8];
         uint32_t virtual_size;
@@ -33,8 +35,7 @@ typedef struct pe_context {
         uint32_t characteristics;
         uint8_t* data;
     }* sections;
-    size_t num_sections;
-    
+
     struct pe_import {
         char* dll_name;
         struct pe_import_func {
@@ -46,7 +47,7 @@ typedef struct pe_context {
         size_t num_functions;
     }* imports;
     size_t num_imports;
-    
+
     void* entry_point;
     int is_dll;
 } pe_context_t;
