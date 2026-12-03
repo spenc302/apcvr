@@ -83,9 +83,12 @@ build_module() {
     -DENABLE_JEMALLOC_GLIBC_ALLOC=False \
     -DTUNE_CPU=none
   local target="arm64ecfex"
-  [[ "$triple" == "aarch64-w64-mingw32" ]] && target="wow64fex"
+  local dll="libarm64ecfex.dll"
+  [[ "$triple" == "aarch64-w64-mingw32" ]] && target="wow64fex" && dll="libwow64fex.dll"
   cmake --build "$WORK/$build" --target "$target" --parallel
-  DESTDIR="$STAGE/$build" cmake --install "$WORK/$build"
+  local output="$WORK/$build/Bin/$dll"
+  [[ -f "$output" ]] || { echo "Expected FEX module was not produced: $output" >&2; exit 1; }
+  install -D -m 0644 "$output" "$STAGE/$build/usr/lib/wine/aarch64-windows/$dll"
 }
 build_module build-arm64ec arm64ec-w64-mingw32
 # The AArch64 WoW64 module is retained as an experimental 32-bit path.
