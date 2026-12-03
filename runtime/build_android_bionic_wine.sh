@@ -37,12 +37,16 @@ download() {
   local url="$1" output="$2"
   if [[ ! -s "$output" ]]; then
     mkdir -p "$(dirname "$output")"
-    curl --fail --location --retry 3 --retry-delay 2 "$url" --output "$output"
+    local partial="${output}.part"
+    rm -f "$partial"
+    curl --fail --location --retry 3 --retry-delay 2 "$url" --output "$partial"
+    mv "$partial" "$output"
   fi
 }
 extract_if_missing() {
   local archive="$1" target="$2" kind="$3"
-  if [[ ! -d "$target" ]]; then
+  if [[ ! -f "$target/.apcvr-extracted" ]]; then
+    rm -rf "$target"
     mkdir -p "$target"
     case "$kind" in
       zip) unzip -q "$archive" -d "$target" ;;
@@ -50,6 +54,7 @@ extract_if_missing() {
       tar) tar -xf "$archive" -C "$target" ;;
       *) echo "Unknown archive kind: $kind" >&2; exit 2 ;;
     esac
+    touch "$target/.apcvr-extracted"
   fi
 }
 
