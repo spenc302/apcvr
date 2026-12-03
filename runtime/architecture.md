@@ -59,13 +59,28 @@ integration. It must be reconciled with Wine's WSI/Unix-driver boundary and
 Android's Vulkan surface rules. Android ELF DXVK builds and Windows ARM64EC
 DXVK DLL builds are different artifacts.
 
-## Android host boundary
+## Android host boundary — unresolved runtime ABI gate
 
-Keep Android-specific operations behind a small native host layer. The
-preferred boundary is a Wine Unix-side driver/library plus a JNI-facing
-Android service. Avoid exposing Bionic-only pointers or objects directly to
-glibc-built code unless the runtime is deliberately built against the Android
-ABI.
+The current Wine/FEX build scaffold targets **ARM64 Linux with a glibc
+userspace**, following the upstream FEX ARM64EC build model. It does not yet
+produce Android-Bionic Wine binaries. This distinction is critical: an
+Android app cannot safely load Bionic `libvulkan.so`, `libandroid.so`, or
+MediaCodec libraries into a glibc Wine process as though they shared one ABI.
+
+Before packaging, choose and validate one of these host strategies:
+
+1. **Native Android/Bionic Wine port:** build the Wine Unix side and required
+   native libraries for Android's Bionic ABI, retaining the ARM64EC Windows
+   DLL/FEX module integration. This is the preferred end state if the selected
+   Wine fork can be ported cleanly.
+2. **Separate glibc runtime process plus Android broker:** run Wine/FEX inside
+   a controlled ARM64 glibc userspace and communicate with a Bionic Android
+   service over a documented IPC boundary. Vulkan presentation, native-window
+   ownership, encoder integration, and input must cross that boundary through
+   explicit handles/protocols; do not pass raw Bionic pointers into glibc.
+
+The repository currently implements neither strategy. The JNI library only
+retains an `ANativeWindow` reference and returns `-ENOSYS` for game launch.
 
 The encoder surface must be treated as an external producer surface with
 explicit ownership. Verify Vulkan surface support. If direct presentation is
