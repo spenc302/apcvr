@@ -1,0 +1,66 @@
+{
+    global:
+        # ntdll exports
+        NtAllocateVirtualMemory;
+        NtFreeVirtualMemory;
+        NtCreateFile;
+        NtReadFile;
+        NtWriteFile;
+        NtClose;
+        NtCreateThread;
+        NtWaitForSingleObject;
+        NtQueryInformationProcess;
+        LdrLoadDll;
+        RtlAddVectoredExceptionHandler;
+        KiUserExceptionDispatcher;
+        
+        # kernel32 exports
+        CreateFileW;
+        ReadFile;
+        WriteFile;
+        CloseHandle;
+        SetFilePointerEx;
+        GetFileSizeEx;
+        VirtualAlloc;
+        VirtualFree;
+        CreateThread;
+        WaitForSingleObject;
+        LoadLibraryExW;
+        GetProcAddress;
+        GetModuleHandleW;
+        QueryPerformanceCounter;
+        Sleep;
+        GetLastError;
+        SetLastError;
+        
+        # PE loader
+        pe_load;
+        pe_apply_relocations;
+        pe_resolve_imports;
+        pe_run_tls_callbacks;
+        pe_call_entry;
+        pe_free;
+        
+        # handle table
+        handle_table_init;
+        handle_create;
+        handle_get;
+        handle_release;
+        handle_duplicate;
+        handle_get_type;
+        
+        # Vulkan ICD entry points
+        vkCreateInstance;
+        vkCreateDevice;
+        vkCreateSwapchainKHR;
+        vkQueuePresentKHR;
+        vkAcquireNextImageKHR;
+        
+        # JNI bridge
+        Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame;
+        Java_com_androidvrhost_windows_Win32CoreBridge_nativeInjectHaptic;
+        Java_com_androidvrhost_windows_Win32CoreBridge_nativeGetGameStatus;
+        
+    local:
+        *;
+};
