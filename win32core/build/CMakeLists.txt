@@ -83,14 +83,13 @@ target_compile_options(win32core PRIVATE
     -fvisibility=hidden
     -nostdlib
     -nodefaultlibs
-    -Wl,--no-undefined
     -DANDROID
     -D__ANDROID_API__=30
     -DDXVK_WSI_ANDROID
     -DVK_USE_PLATFORM_ANDROID_KHR
 )
 
-# Find DXVK static libs
+# Find the DXVK Android runtime libraries
 set(DXVK_DIR "${CMAKE_SOURCE_DIR}/../../third_party/dxvk/build_dxvk")
 
 # DXVK's Meson build emits the D3D/DXGI entry points as shared libraries.
@@ -116,5 +115,6 @@ target_include_directories(win32core PRIVATE
 
 # Version script to export only our symbols
 target_link_options(win32core PRIVATE
+    -Wl,--no-undefined
     -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/win32core.map
 )
