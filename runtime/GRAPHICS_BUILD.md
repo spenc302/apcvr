@@ -71,3 +71,22 @@ Before these DLLs can be included in an APK/runtime bundle:
 
 A successful Meson build alone does not prove Wine loading or Android GPU
 presentation.
+
+## Configure a test Wine prefix
+
+After all three build stages have completed, set `WINE`, `WINEBOOT`, and
+`WINEPREFIX` to the ARM64 Wine runtime and a disposable 64-bit prefix, then
+run:
+
+```bash
+export WINE=/path/to/arm64-wine/bin/wine
+export WINEBOOT=/path/to/arm64-wine/bin/wineboot
+export WINEPREFIX=/path/to/apcvr-test-prefix
+bash runtime/configure_prefix_arm64ec.sh
+```
+
+The script copies the ARM64EC FEX, DXVK, and VKD3D-Proton DLLs into
+`system32`, selects the FEX amd64 emulator module in the registry, and sets
+native Direct3D DLL overrides. It is a prefix-configuration helper only; it
+does not prove that the FEX module loads or that any graphics API works.
+Use a disposable prefix until compatibility is confirmed.
