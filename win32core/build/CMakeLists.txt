@@ -20,6 +20,7 @@ add_library(win32core SHARED
     
     # loader - PE/COFF
     core/loader/pe_loader.c
+    core/loader/graphics_exports.cpp
     
     # handle table
     core/handle/handle_table.c
