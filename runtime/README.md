@@ -1,57 +1,91 @@
 # ARM64 Wine + FEX runtime
 
-## Decision
+## Selected execution model
 
-The primary execution path is **native AArch64 Wine with FEX's ARM64EC and WoW64 modules**. This is not Box64 + x86-64 Linux Wine and not the ordinary Linux FEX user-mode emulator running an x86-64 root filesystem.
+The primary 64-bit Windows game path is **native AArch64 Wine + FEX ARM64EC**.
+Wine runs as native ARM64 Linux code. FEX supplies the ARM64EC CPU-emulation
+module that executes x86-64 Windows application code while allowing compatible
+ARM64 Windows libraries to participate in the same process.
 
-FEX's ARM64EC integration is designed to be loaded by Wine. The ARM64EC module handles x86-64 Windows application code; Wine's ARM64EC ABI and Unix-side calls provide the transition to native AArch64 Wine and native AArch64 libraries. The WoW64 module covers 32-bit x86 applications. FEX's ARM64EC development notes describe building FEX twice (ARM64EC and AArch64 targets) and using a Wine fork with ARM64EC support.
+This is distinct from:
+- Box64 + x86-64 Linux Wine;
+- ordinary Linux FEX user-mode emulation of an x86-64 Linux root filesystem;
+- the legacy APCVR custom PE loader.
+
+Wine owns Windows PE/DLL loading, process and thread semantics, NT APIs,
+registry, synchronization, exceptions, and the Windows API environment. FEX is
+the CPU compatibility backend, not a replacement for Wine.
 
 ## Upstream components
 
 | Component | Source | Role |
 |---|---|---|
-| FEX | https://github.com/FEX-Emu/FEX | x86-64/ARM64EC and x86/WoW64 CPU compatibility |
-| FEX ARM64EC Wine fork | https://github.com/bylaws/wine/tree/upstream-arm64ec | Wine changes required by FEX ARM64EC |
-| DXVK | https://github.com/spenc302/dxvk | D3D9/10/11 to Vulkan; existing project fork |
-| VKD3D-Proton | https://github.com/HansKristian-Work/vkd3d-proton | D3D12 to Vulkan |
+| FEX | https://github.com/FEX-Emu/FEX | x86-64 Windows instruction translation through ARM64EC |
+| ARM64EC Wine fork | https://github.com/bylaws/wine/tree/upstream-arm64ec | Wine changes required for the FEX ARM64EC integration |
+| DXVK | https://github.com/spenc302/dxvk | D3D9/10/11 to Vulkan; project fork, Windows ARM64EC build still required |
+| VKD3D-Proton | https://github.com/HansKristian-Work/vkd3d-proton | D3D12 to Vulkan; Windows ARM64EC build still required |
 | Wine upstream reference | https://gitlab.winehq.org/wine/wine | API/runtime baseline and upstream comparison |
 
-Do not silently substitute an arbitrary Wine release or assume upstream Wine has all FEX ARM64EC integration. Track the exact FEX and Wine commits together once the build pipeline is established. The FEX wiki currently notes that its Wine fork has changes not yet present upstream.
+## Source pins and build
 
-## Build-host requirements
+The current candidate source revisions are recorded in
+[sources.lock.json](sources.lock.json). FEX is pinned to the FEX-2611.1 release.
+The Wine fork is pinned to the observed `upstream-arm64ec` branch commit.
+These are reproducible candidate pins, **not yet a verified compatible pair**.
 
-The ARM64EC toolchain/Wine instructions currently expect an ARM64 Linux build host. The project can still be edited on the Android phone and built remotely, but CI must provide an ARM64 Linux worker (or a verified cross-build arrangement). Do not assume a generic x86-64 runner can execute the documented native build sequence unchanged.
+See [BUILDING.md](BUILDING.md) for the ARM64 Linux build prerequisites and
+[build_arm64ec.sh](build_arm64ec.sh) for the source-build script.
 
-The FEX ARM64EC instructions describe:
-- Wine configured with `--enable-archs=arm64ec,aarch64,i386`, Clang MinGW support, and the FEX-compatible Wine fork.
-- One FEX build for `arm64ec-w64-mingw32`.
-- A second FEX build for `aarch64-w64-mingw32` for the WoW64 side.
-- DXVK and VKD3D-Proton built for the ARM64EC Windows ABI, using the FEX-provided ARM64EC toolchain.
+The FEX guide builds two Windows modules:
+- ARM64EC module for x86-64 Windows applications.
+- AArch64 WoW64 module for 32-bit x86 applications.
 
-These instructions are a starting point, not an Android-ready build recipe. Dependency availability, host sysroot, NDK interaction, and installation layout must be validated before a reproducible CI workflow is committed.
+The initial APCVR target is x86-64 Windows games. The 32-bit WoW64 module is
+staged as experimental only; 32-bit Windows execution is not considered
+supported until it is independently validated with Wine/FEX.
 
-## Android integration boundary
+## Graphics loading
 
-Wine/FEX must run as a native ARM64 Linux-side runtime packaged for Android. The app must not try to load Android Bionic Vulkan or media libraries directly into an incompatible glibc process. Define a narrow host bridge for:
-- Vulkan instance/device and surface/presentation integration.
-- Android native-window ownership and lifecycle.
-- MediaCodec encoder surface and encoded access-unit delivery.
-- Quest transport, controller input, and haptics.
-- Filesystem/prefix paths, process lifecycle, and logs.
+Windows games import Windows DLL names such as `dxgi.dll` and `d3d11.dll`.
+Wine loads the Windows-format ARM64EC DXVK DLLs through its normal DLL loading
+and override rules. VKD3D-Proton is the corresponding D3D12 path.
 
-The bridge must respect the actual Android ABI and synchronization/lifetime rules. A MediaCodec `createInputSurface()` is not automatically a Vulkan-presentable surface: query presentation support and implement a tested intermediate image-copy or EGL/GLES bridge if direct presentation is unsupported.
+The existing Android WSI work in the DXVK fork is a prototype, not the finished
+Wine integration. Android ELF DXVK libraries and Windows ARM64EC DXVK DLLs are
+different artifacts and must never be interchanged or loaded through the old
+custom import resolver.
+
+## Android host boundary
+
+Wine/FEX must run as native ARM64 Linux-side components packaged for Android.
+The app must not load Android Bionic Vulkan or media libraries directly into an
+incompatible glibc process. Define a narrow host bridge for:
+- Vulkan instance/device and surface/presentation integration;
+- Android native-window ownership and lifecycle;
+- MediaCodec encoder surface and encoded access-unit delivery;
+- Quest transport, controller input, and haptics;
+- filesystem/prefix paths, process lifecycle, and logs.
+
+The bridge must respect Android ABI and synchronization/lifetime rules. A
+MediaCodec `createInputSurface()` is not automatically Vulkan-presentable:
+query presentation support and implement a tested intermediate image-copy or
+EGL/GLES bridge if direct presentation is unsupported.
 
 ## Runtime ownership rules
 
 - Wine is the only Windows process and PE/DLL loader.
-- FEX is only the CPU compatibility backend; it is not a replacement for Wine.
-- DXVK/VKD3D are loaded by Wine as Windows-format DLLs using Wine's normal loader/override mechanism.
-- Do not dlopen Android-built `libdxvk_*.so` from a Windows game import resolver.
+- FEX ARM64EC translates x86-64 Windows application instructions.
+- FEX WoW64 is a separate, experimental 32-bit compatibility target.
+- DXVK/VKD3D are loaded by Wine as Windows-format DLLs.
+- Do not dlopen Android-built `libdxvk_*.so` from a Windows import resolver.
 - Do not call a PE entry point as a native C function.
-- Do not maintain parallel handcrafted `kernel32`, `ntdll`, DXGI, or D3D implementations as the primary runtime.
-- Keep the legacy `win32core/` tree out of the application build until individual reusable utilities are reviewed and ported behind the Wine host boundary.
+- Do not maintain handcrafted `kernel32`, `ntdll`, DXGI, or D3D
+  implementations as the primary runtime.
+- Keep `win32core/` out of the application build. Review individual reusable
+  utilities before porting them behind the Wine host boundary.
 
-## References
+## Current limitations
 
-- FEX project: https://github.com/FEX-Emu/FEX
-- FEX ARM64EC development/build notes: https://wiki.fex-emu.com/index.php/Development:ARM64EC
+No completed Wine/FEX runtime package, Windows-format DXVK/VKD3D package,
+Android Wine host bridge, or end-to-end Vulkan/MediaCodec path is currently
+produced by this repository. No build or device test is claimed.
