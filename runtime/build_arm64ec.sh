@@ -22,7 +22,12 @@ if [[ -z "${LLVM_MINGW_BIN:-}" ]]; then
   exit 2
 fi
 export PATH="$LLVM_MINGW_BIN:$PATH"
-for tool in arm64ec-w64-mingw32-clang arm64ec-w64-mingw32-gcc arm64ec-w64-mingw32-g++ aarch64-w64-mingw32-clang i686-w64-mingw32-clang; do
+# FEX's pinned CMake toolchain invokes the prefixed Clang drivers and binutils.
+# Wine's --with-mingw=clang path also needs the generic llvm-mingw clang driver.
+for tool in clang clang++ arm64ec-w64-mingw32-clang arm64ec-w64-mingw32-clang++ \
+            arm64ec-w64-mingw32-windres arm64ec-w64-mingw32-dlltool arm64ec-w64-mingw32-ar \
+            aarch64-w64-mingw32-clang aarch64-w64-mingw32-clang++ \
+            aarch64-w64-mingw32-windres aarch64-w64-mingw32-dlltool aarch64-w64-mingw32-ar; do
   command -v "$tool" >/dev/null || { echo "Missing llvm-mingw tool: $tool" >&2; exit 2; }
 done
 
