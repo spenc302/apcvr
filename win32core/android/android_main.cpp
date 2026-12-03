@@ -32,7 +32,7 @@ extern "C" {
     JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
         g_jvm = vm;
         handle_table_init(&g_handle_table);
-        ntdll_init();
+        /* Native syscall support is provided by the Android host layer. */
         return JNI_VERSION_1_6;
     }
 
