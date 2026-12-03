@@ -86,6 +86,8 @@ if [[ ! -d "$SOURCE/.git" ]]; then
 fi
 git -C "$SOURCE" fetch --depth=1 origin "$WINE_COMMIT"
 git -C "$SOURCE" checkout --detach "$WINE_COMMIT"
+git -C "$SOURCE" reset --hard "$WINE_COMMIT"
+git -C "$SOURCE" clean -fdx
 test "$(git -C "$SOURCE" rev-parse HEAD)" = "$WINE_COMMIT"
 
 # Remove the Termux-specific absolute RPATH from the upstream helper. APCVR
@@ -122,6 +124,11 @@ test -d "$OUTPUT/bin" && test -d "$OUTPUT/lib" || {
 }
 mkdir -p "$STAGE"
 cp -a "$OUTPUT/." "$STAGE/"
+SYSVSHM="$TERMUX_ROOT/data/data/com.termux/files/usr/lib/libandroid-sysvshm.so"
+if [[ -f "$SYSVSHM" ]]; then
+  mkdir -p "$STAGE/lib"
+  cp -a "$SYSVSHM" "$STAGE/lib/"
+fi
 printf '%s\n' "$WINE_COMMIT" > "$STAGE/wine-source-commit.txt"
 
 cat <<EOF
