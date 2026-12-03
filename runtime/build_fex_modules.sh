@@ -88,6 +88,14 @@ build_module() {
   cmake --build "$WORK/$build" --target "$target" --parallel
   local output="$WORK/$build/Bin/$dll"
   [[ -f "$output" ]] || { echo "Expected FEX module was not produced: $output" >&2; exit 1; }
+  local expected_format="coff-arm64ec"
+  [[ "$triple" == "aarch64-w64-mingw32" ]] && expected_format="coff-arm64"
+  local actual_format
+  actual_format="$("$TOOLCHAIN/bin/llvm-objdump" --file-headers "$output" | sed -n 's/.*file format //p' | head -n1)"
+  [[ "$actual_format" == "$expected_format" ]] || {
+    echo "Wrong FEX PE machine type: expected $expected_format, got $actual_format" >&2
+    exit 1
+  }
   install -D -m 0644 "$output" "$STAGE/$build/usr/lib/wine/aarch64-windows/$dll"
 }
 build_module build-arm64ec arm64ec-w64-mingw32
