@@ -1,6 +1,7 @@
 #include "graphics_exports.h"
 
 #include <dlfcn.h>
+#include <stdint.h>
 #include <mutex>
 #include <strings.h>
 
