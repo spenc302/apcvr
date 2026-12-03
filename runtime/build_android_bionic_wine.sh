@@ -95,6 +95,9 @@ git -C "$SOURCE" reset --hard "$WINE_COMMIT"
 git -C "$SOURCE" clean -fdx
 test "$(git -C "$SOURCE" rev-parse HEAD)" = "$WINE_COMMIT"
 
+# Enable Wine's Android user driver and add Vulkan KHR_android_surface WSI.
+python3 "$RUNTIME/patches/patch_wine_android_vulkan.py" "$SOURCE"
+
 # The native Wine helper-tool build does not need graphics/font stacks.
 # Disabling these optional host features avoids requiring a 32-bit GUI toolchain.
 python3 - "$SOURCE/build-scripts/build-step0.sh" <<'PY'
