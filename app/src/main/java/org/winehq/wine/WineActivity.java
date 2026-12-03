@@ -147,16 +147,19 @@ public class WineActivity extends Activity
             System.load( dlldir.toString() + get_so_dir(wine_abi) + "/ntdll.so" );
             prefix.mkdirs();
 
-            String command;
+            String[] command;
             if ("prefix".equals(mode))
-                command = "c:\\windows\\system32\\wineboot.exe -u";
+                command = new String[] { loader.toString(), "c:\\windows\\system32\\wineboot.exe", "-u" };
             else if ("configure".equals(mode))
-                command = "c:\\windows\\system32\\cmd.exe /c c:\\apcvr\\configure.cmd";
+                command = new String[] { loader.toString(), "c:\\windows\\system32\\cmd.exe",
+                                         "/c", "c:\\apcvr\\configure.cmd" };
             else
-                command = target;
-
-            if (command == null || command.length() == 0)
-                throw new IllegalArgumentException("No Windows command was supplied.");
+            {
+                if (target == null || target.length() == 0)
+                    throw new IllegalArgumentException("No Windows game path was supplied.");
+                command = new String[] { loader.toString(), "c:\\windows\\system32\\explorer.exe",
+                                         "/desktop=shell,,android", target };
+            }
 
             String error = runWine( command, env );
             finishWine( error );
@@ -168,7 +171,7 @@ public class WineActivity extends Activity
         }
     }
 
-    private final String runWine( String cmdline, HashMap<String,String> environ )
+    private final String runWine( String[] cmd, HashMap<String,String> environ )
     {
         String[] env = new String[environ.size() * 2];
         int j = 0;
@@ -177,11 +180,6 @@ public class WineActivity extends Activity
             env[j++] = entry.getKey();
             env[j++] = entry.getValue();
         }
-
-        String[] cmd = { environ.get( "WINELOADER" ),
-                         "c:\\windows\\system32\\explorer.exe",
-                         "/desktop=shell,,android",
-                         cmdline };
 
         String error = wine_init( cmd, env );
         if (error != null && error.length() != 0) Log.e( LOGTAG, error );
