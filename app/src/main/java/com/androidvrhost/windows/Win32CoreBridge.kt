@@ -1,13 +1,38 @@
 package com.androidvrhost.windows
 
-class Win32CoreBridge {
-    companion object {
-        init { System.loadLibrary("win32core") }
+import android.content.Context
+import android.util.Log
+
+object Win32CoreBridge {
+    private const val TAG = "Win32CoreBridge"
+    private var loaded = false
+
+    @Suppress("UNUSED_PARAMETER")
+    external fun nativeLaunchGame(gamePath: String, prefixPath: String): Int
+    external fun nativeInjectHaptic(sessionId: String, controller: Int, amplitude: Float, durationMs: Long)
+    external fun nativeGetGameStatus(sessionId: String): GameStatus
+
+    data class GameStatus(
+        val running: Boolean,
+        val pid: Int,
+        val exitCode: Int,
+        val error: String?
+    )
+
+    fun initialize(context: Context): Boolean {
+        if (loaded) return true
+        return try {
+            System.loadLibrary("win32core")
+            loaded = true
+            Log.i(TAG, "Win32 core loaded")
+            true
+        } catch (e: UnsatisfiedLinkError) {
+            Log.e(TAG, "Failed to load win32core", e)
+            false
+        }
     }
 
-    external fun nativeLaunchGame(gamePath: String, prefixPath: String): Long
-    external fun nativeInjectHaptic(
-        sessionId: Long, controller: Int, amplitude: Float, durationMs: Int
-    ): Boolean
-    external fun nativeGetGameStatus(sessionId: Long): Int
+    fun launchGame(gamePath: String, prefixPath: String): Int = nativeLaunchGame(gamePath, prefixPath)
+    fun injectHaptic(sessionId: String, controller: Int, amplitude: Float, durationMs: Long) = nativeInjectHaptic(sessionId, controller, amplitude, durationMs)
+    fun getGameStatus(sessionId: String): GameStatus = nativeGetGameStatus(sessionId)
 }
