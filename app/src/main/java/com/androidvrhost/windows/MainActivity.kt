@@ -113,7 +113,7 @@ class MainActivity : Activity() {
         })
 
         content.addView(TextView(this).apply {
-            text = "Wine now runs through its Android activity/window driver path. Quest video streaming, OpenXR headset presentation, controller input, and tracking transport are still not connected."
+            text = "Wine is configured to use its Android activity/window driver when the matching runtime is built. Quest video streaming, OpenXR headset presentation, controller input, and tracking transport are still not connected."
             textSize = 13f
         }, params())
 
