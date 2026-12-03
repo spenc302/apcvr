@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DXVK="$ROOT/third_party/dxvk"
+BUILD="${APCVR_DXVK_BUILD:-$ROOT/runtime/work/dxvk-arm64ec}"
+STAGE="${APCVR_DXVK_STAGE:-$ROOT/runtime/stage/dxvk-arm64ec}"
+CROSS="$ROOT/runtime/dxvk-arm64ec.ini"
+EXPECTED="$(python3 - "$ROOT/runtime/sources.lock.json" <<'PY'
+import json,sys
+print(json.load(open(sys.argv[1]))["sources"]["dxvk"]["commit"])
+PY
+)"
+
+for tool in git meson ninja pkg-config; do
+  command -v "$tool" >/dev/null || { echo "Missing build tool: $tool" >&2; exit 2; }
+done
+if [[ -z "${LLVM_MINGW_BIN:-}" ]]; then
+  echo "Set LLVM_MINGW_BIN to the ARM64-hosted llvm-mingw bin directory." >&2
+  exit 2
+fi
+export PATH="$LLVM_MINGW_BIN:$PATH"
+for tool in arm64ec-w64-mingw32-gcc arm64ec-w64-mingw32-g++ arm64ec-w64-mingw32-ar arm64ec-w64-mingw32-windres; do
+  command -v "$tool" >/dev/null || { echo "Missing ARM64EC tool: $tool" >&2; exit 2; }
+done
+
+if [[ ! -f "$DXVK/meson.build" ]]; then
+  echo "DXVK submodule is not initialized. Initialize third_party/dxvk first." >&2
+  exit 2
+fi
+ACTUAL="$(git -C "$DXVK" rev-parse HEAD)"
+if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+  echo "DXVK checkout mismatch: expected $EXPECTED, found $ACTUAL" >&2
+  echo "Update runtime/sources.lock.json only after reviewing the intended DXVK fork commit." >&2
+  exit 2
+fi
+
+mkdir -p "$BUILD" "$STAGE"
+meson setup "$BUILD" "$DXVK" \
+  --cross-file "$CROSS" \
+  --prefix=/usr \
+  --libdir=lib/wine/aarch64-windows \
+  --buildtype=release \
+  -Dnative_glfw=disabled \
+  -Dnative_sdl2=disabled \
+  -Dnative_sdl3=disabled \
+  -Dnative_xcb=disabled \
+  -Dnative_wayland=disabled \
+  -Dnative_android=disabled \
+  -Denable_dxgi=true \
+  -Denable_d3d8=true \
+  -Denable_d3d9=true \
+  -Denable_d3d10=true \
+  -Denable_d3d11=true
+
+meson compile -C "$BUILD"
+DESTDIR="$STAGE" meson install -C "$BUILD"
+
+echo "DXVK ARM64EC build staged at: $STAGE"
+echo "Verify the output PE machine/ABI and Wine loading before packaging."
