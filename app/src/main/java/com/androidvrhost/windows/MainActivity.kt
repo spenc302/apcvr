@@ -13,6 +13,7 @@ import android.widget.TextView
 import android.widget.Toast
 import java.io.File
 import java.util.zip.ZipInputStream
+import org.winehq.wine.WineActivity
 
 class MainActivity : Activity() {
     private lateinit var gamePath: EditText
@@ -87,52 +88,30 @@ class MainActivity : Activity() {
         content.addView(prefixPath, params())
 
         content.addView(actionButton("Initialize / configure Wine prefix") {
-            val prefix = prefixPath.text.toString().trim()
-            runBackground("Initializing Wine prefix…") {
-                val result = Win32CoreBridge.initializePrefix(prefix)
-                if (result == 0) "Wine prefix initialized and ARM64EC DLLs configured."
-                else "Prefix initialization failed: $result"
-            }
+            startWineActivity("prefix", null, REQUEST_WINE_PREFIX)
         })
 
         content.addView(actionButton("Launch Windows game") {
             val executable = gamePath.text.toString().trim()
-            val prefix = prefixPath.text.toString().trim()
-            if (executable.isBlank() || prefix.isBlank()) {
-                showMessage("Choose a game and prefix first.")
+            if (executable.isBlank()) {
+                showMessage("Choose a Windows executable first.")
             } else {
-                runBackground("Starting Wine…") {
-                    val result = Win32CoreBridge.launchGame(executable, prefix)
-                    if (result == 0) "Wine game process started."
-                    else "Game launch failed: $result"
+                try {
+                    val source = File(executable)
+                    require(source.isFile) { "Selected game file is missing." }
+                    val target = File(defaultPrefix, "drive_c/apcvr/" + source.name)
+                    target.parentFile?.mkdirs()
+                    source.copyTo(target, overwrite = true)
+                    val windowsPath = "c:\\apcvr\\" + target.name
+                    startWineActivity("game", windowsPath, REQUEST_WINE_GAME)
+                } catch (error: Exception) {
+                    showMessage(error.message ?: "Could not prepare the game file.")
                 }
-            }
-        })
-
-        content.addView(actionButton("Refresh game status") {
-            try {
-                val current = Win32CoreBridge.getGameStatus("default")
-                status.text = if (current.running) {
-                    "Running • PID " + current.pid
-                } else {
-                    "Stopped • exit " + current.exitCode +
-                        (current.error?.let { " • " + it } ?: "")
-                }
-            } catch (error: Exception) {
-                showMessage(error.message ?: "Could not read game status.")
-            }
-        })
-
-        content.addView(actionButton("Stop game") {
-            runBackground("Stopping game…") {
-                val result = Win32CoreBridge.stopGame()
-                if (result == 0) "Game stopped."
-                else "Could not stop game: $result"
             }
         })
 
         content.addView(TextView(this).apply {
-            text = "Quest video streaming and controller/tracking transport are not connected yet. Launching here starts the Windows process only; it does not mean the game is already visible in the headset."
+            text = "Wine now runs through its Android activity/window driver path. Quest video streaming, OpenXR headset presentation, controller input, and tracking transport are still not connected."
             textSize = 13f
         }, params())
 
@@ -168,6 +147,37 @@ class MainActivity : Activity() {
     @Deprecated("Legacy activity result API is used to keep the app dependency-free.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQUEST_WINE_PREFIX -> {
+                if (resultCode == RESULT_OK) {
+                    try {
+                        installPrefixDlls()
+                        startWineActivity("configure", null, REQUEST_WINE_CONFIG)
+                    } catch (error: Exception) {
+                        showMessage(error.message ?: "Could not configure the Wine prefix.")
+                    }
+                } else {
+                    status.text = data?.getStringExtra("apcvr_error") ?: "Wine prefix initialization failed."
+                }
+                return
+            }
+            REQUEST_WINE_CONFIG -> {
+                status.text = if (resultCode == RESULT_OK) {
+                    "Wine prefix configured for FEX ARM64EC and DXVK/VKD3D."
+                } else {
+                    data?.getStringExtra("apcvr_error") ?: "Wine prefix configuration failed."
+                }
+                return
+            }
+            REQUEST_WINE_GAME -> {
+                status.text = if (resultCode == RESULT_OK) {
+                    "Wine session ended."
+                } else {
+                    data?.getStringExtra("apcvr_error") ?: "Wine session ended with an error."
+                }
+                return
+            }
+        }
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         when (requestCode) {
@@ -219,15 +229,15 @@ class MainActivity : Activity() {
             require(File(staging, "bin/wine").isFile) {
                 "Bundle is missing bin/wine."
             }
-            require(File(staging, "bin/wineboot").isFile) {
-                "Bundle is missing bin/wineboot."
+            require(File(staging, "lib/wine/aarch64-unix/ntdll.so").isFile) {
+                "Bundle is missing the Android Wine native loader."
             }
             require(File(staging, "lib/apcvr-dlls/libarm64ecfex.dll").isFile) {
                 "Bundle is missing the FEX ARM64EC module."
             }
-            File(staging, "bin/wine").setExecutable(true, false)
-            File(staging, "bin/wineboot").setExecutable(true, false)
-            File(staging, "bin/wineserver").setExecutable(true, false)
+            File(staging, "bin").walkTopDown()
+                .filter { it.isFile }
+                .forEach { it.setExecutable(true, false) }
 
             defaultRuntime.deleteRecursively()
             check(staging.renameTo(defaultRuntime)) {
@@ -236,6 +246,56 @@ class MainActivity : Activity() {
             runOnUiThread { runtimePath.setText(defaultRuntime.absolutePath) }
             "Runtime bundle installed. Initialize the Wine prefix next."
         }
+    }
+
+    private fun startWineActivity(mode: String, target: String?, requestCode: Int) {
+        if (!bridgeReady) {
+            showMessage("Native bridge is unavailable.")
+            return
+        }
+        if (!File(defaultRuntime, "lib/wine/aarch64-unix/ntdll.so").isFile) {
+            showMessage("Import a complete Android/Bionic runtime bundle first.")
+            return
+        }
+        status.text = when (mode) {
+            "prefix" -> "Initializing Wine prefix…"
+            "configure" -> "Configuring ARM64EC and graphics DLLs…"
+            else -> "Starting Windows game…"
+        }
+        val intent = Intent(this, WineActivity::class.java).apply {
+            putExtra("apcvr_mode", mode)
+            if (target != null) putExtra("apcvr_target", target)
+        }
+        startActivityForResult(intent, requestCode)
+    }
+
+    private fun installPrefixDlls() {
+        val source = File(defaultRuntime, "lib/apcvr-dlls")
+        val system32 = File(defaultPrefix, "drive_c/windows/system32")
+        val appDirectory = File(defaultPrefix, "drive_c/apcvr")
+        system32.mkdirs()
+        appDirectory.mkdirs()
+
+        val names = listOf(
+            "libarm64ecfex.dll", "dxgi.dll", "d3d8.dll", "d3d9.dll",
+            "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll"
+        )
+        names.forEach { name ->
+            val dll = File(source, name)
+            require(dll.isFile) { "Runtime bundle is missing $name." }
+            dll.copyTo(File(system32, name), overwrite = true)
+        }
+
+        val configure = File(appDirectory, "configure.cmd")
+        configure.writeText(
+            "@echo off\r\n" +
+            "reg add \"HKLM\\Software\\Microsoft\\Wow64\\amd64\" /ve /d libarm64ecfex.dll /f\r\n" +
+            listOf("dxgi", "d3d8", "d3d9", "d3d10core", "d3d11", "d3d12", "d3d12core")
+                .joinToString("") { dll ->
+                    "reg add \"HKCU\\Software\\Wine\\DllOverrides\" /v $dll /d native /f\r\n"
+                } +
+            "exit /b 0\r\n"
+        )
     }
 
     private fun queryDisplayName(uri: Uri): String {
@@ -266,5 +326,8 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_GAME = 1001
         private const val REQUEST_RUNTIME = 1002
+        private const val REQUEST_WINE_PREFIX = 1101
+        private const val REQUEST_WINE_CONFIG = 1102
+        private const val REQUEST_WINE_GAME = 1103
     }
 }
