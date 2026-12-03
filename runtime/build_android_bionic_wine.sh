@@ -95,6 +95,20 @@ git -C "$SOURCE" reset --hard "$WINE_COMMIT"
 git -C "$SOURCE" clean -fdx
 test "$(git -C "$SOURCE" rev-parse HEAD)" = "$WINE_COMMIT"
 
+# The native Wine helper-tool build does not need graphics/font stacks.
+# Disabling these optional host features avoids requiring a 32-bit GUI toolchain.
+python3 - "$SOURCE/build-scripts/build-step0.sh" <<'PY'
+from pathlib import Path
+import sys
+p=Path(sys.argv[1])
+s=p.read_text()
+old='../configure --without-x --without-gstreamer --without-vulkan --without-wayland'
+new=old + ' --without-freetype --without-fontconfig'
+if old not in s:
+    raise SystemExit("Could not locate native Wine tools configure command.")
+p.write_text(s.replace(old,new,1))
+PY
+
 # Adapt the upstream helper for a private app runtime and current Wine sources.
 # The FEX loader patch is applied directly below; the remaining optional patches
 # are applied only when they match this exact pinned source revision.
