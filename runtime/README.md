@@ -59,8 +59,11 @@ custom import resolver.
 ## Android host boundary
 
 Wine/FEX must run as native ARM64 Linux-side components packaged for Android.
-The app must not load Android Bionic Vulkan or media libraries directly into an
-incompatible glibc process. Define a narrow host bridge for:
+The current Linux build outputs target glibc, while the Android app targets Bionic.
+A native Android Wine port or a separate glibc process with an explicit Android
+broker must be selected before runtime packaging. The app must not load Android
+Bionic Vulkan or media libraries directly into an incompatible glibc process.
+Define a narrow host bridge for:
 - Vulkan instance/device and surface/presentation integration;
 - Android native-window ownership and lifecycle;
 - MediaCodec encoder surface and encoded access-unit delivery;
