@@ -17,11 +17,14 @@ if [[ "$(uname -m)" != "aarch64" && "$(uname -m)" != "arm64" ]]; then
   echo "This documented ARM64EC build flow requires an ARM64 Linux build host." >&2
   exit 2
 fi
-if [[ -z "${LLVM_MINGW_BIN:-}" || ! -x "$LLVM_MINGW_BIN/arm64ec-w64-mingw32-clang" && ! -x "$LLVM_MINGW_BIN/arm64ec-w64-mingw32-gcc" ]]; then
+if [[ -z "${LLVM_MINGW_BIN:-}" ]]; then
   echo "Set LLVM_MINGW_BIN to the bin directory of an ARM64-hosted llvm-mingw toolchain." >&2
   exit 2
 fi
 export PATH="$LLVM_MINGW_BIN:$PATH"
+for tool in arm64ec-w64-mingw32-clang arm64ec-w64-mingw32-gcc arm64ec-w64-mingw32-g++ aarch64-w64-mingw32-clang i686-w64-mingw32-clang; do
+  command -v "$tool" >/dev/null || { echo "Missing llvm-mingw tool: $tool" >&2; exit 2; }
+done
 
 read_lock() {
   python3 - "$1" "$2" <<'PY'
