@@ -35,6 +35,28 @@ object Win32CoreBridge {
     }
 
     fun launchGame(gamePath: String, prefixPath: String): Int = nativeLaunchGame(gamePath, prefixPath)
+
+    fun launchGameWithQuestOutput(
+        gamePath: String,
+        prefixPath: String,
+        width: Int,
+        height: Int,
+        bitRate: Int,
+        frameRate: Int = 72
+    ): Int {
+        check(loaded) { "Win32 core must be initialized before launching a game" }
+        check(QuestVideoEncoder.start(width, height, bitRate, frameRate)) {
+            "Could not initialize the Quest video encoder"
+        }
+
+        return try {
+            nativeLaunchGame(gamePath, prefixPath)
+        } finally {
+            // The native game call returns after its rendering session exits.
+            QuestVideoEncoder.stop()
+        }
+    }
+
     fun setEncoderSurface(surface: Surface?): Boolean = nativeSetEncoderSurface(surface)
     fun injectHaptic(sessionId: String, controller: Int, amplitude: Float, durationMs: Long) = nativeInjectHaptic(sessionId, controller, amplitude, durationMs)
     fun getGameStatus(sessionId: String): GameStatus = nativeGetGameStatus(sessionId)
