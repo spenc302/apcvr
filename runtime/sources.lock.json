@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "status": "provisional-build-pins",
-  "note": "FEX tag is pinned. Wine fork branch head is pinned as observed on 2026-12-03; validate compatibility with this FEX revision before shipping.",
+  "note": "The glibc Wine source pin is retained for reference builds. The preferred Android host is the separately pinned GameNative Wine branch with Android/Bionic patches; this build path is experimental and not yet validated in APCVR.",
   "sources": {
     "fex": {
       "url": "https://github.com/FEX-Emu/FEX.git",
@@ -22,6 +22,11 @@
       "url": "https://github.com/HansKristian-Work/vkd3d-proton.git",
       "ref": "master",
       "commit": "0959f0e49d67d28d02f3dcc529435dfbeefb5d1c"
+    },
+    "wine_android_bionic": {
+      "url": "https://github.com/GameNative/wine.git",
+      "ref": "wine-11.3",
+      "commit": "f3761dbd0f86f0c79be444d379255a42b2ae4f52"
     }
   },
   "toolchain": {
@@ -29,5 +34,24 @@
     "required": true,
     "pathEnv": "LLVM_MINGW_BIN",
     "note": "Install the ARM64-hosted llvm-mingw toolchain and put its bin directory in LLVM_MINGW_BIN."
+  },
+  "android_bionic_build": {
+    "ndk": {
+      "version": "27.3.13750724",
+      "release": "r27d",
+      "url": "https://dl.google.com/android/repository/android-ndk-r27d-linux.zip"
+    },
+    "llvm_mingw": {
+      "repo": "bylaws/llvm-mingw",
+      "tag": "20250920",
+      "asset": "llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz",
+      "url": "https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz"
+    },
+    "termux_sysroot": {
+      "repo": "GameNative/termux-on-gha",
+      "tag": "build-20260218",
+      "asset": "termuxfs-aarch64.tar",
+      "url": "https://github.com/GameNative/termux-on-gha/releases/download/build-20260218/termuxfs-aarch64.tar"
+    }
   }
 }
