@@ -52,6 +52,12 @@
       "tag": "build-20260218",
       "asset": "termuxfs-aarch64.tar",
       "url": "https://github.com/GameNative/termux-on-gha/releases/download/build-20260218/termuxfs-aarch64.tar"
+    },
+    "fex_llvm_mingw": {
+      "repo": "bylaws/llvm-mingw",
+      "tag": "20250920",
+      "asset": "llvm-mingw-20250920-ucrt-ubuntu-22.04-aarch64.tar.xz",
+      "url": "https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-aarch64.tar.xz"
     }
   }
 }
