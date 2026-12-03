@@ -41,11 +41,10 @@ copy_license() {
   local source="$1" name="$2"
   if [[ -f "$source" ]]; then install -m 0644 "$source" "$BUNDLE/licenses/$name"; fi
 }
-copy_license "$RUNTIME/work/android-bionic/wine/COPYING.LIB" "wine-COPYING.LIB"
-copy_license "$RUNTIME/work/android-bionic/wine/LICENSE" "wine-LICENSE"
-copy_license "$RUNTIME/work/fex-arm64ec/FEX/LICENSE" "fex-LICENSE"
-copy_license "$ROOT/third_party/dxvk/LICENSE" "dxvk-LICENSE"
-copy_license "$RUNTIME/work/vkd3d-proton/LICENSE" "vkd3d-proton-LICENSE"
+for license in "$WINE/licenses/"* "$FEX/licenses/"* "$STAGE/graphics-licenses/"*; do
+  [[ -f "$license" ]] || continue
+  install -m 0644 "$license" "$BUNDLE/licenses/$(basename "$license")"
+done
 
 python3 - "$ROOT" "$BUNDLE/manifest.json" <<'PY'
 import json, pathlib, sys
@@ -66,5 +65,17 @@ pathlib.Path(sys.argv[2]).write_text(json.dumps(manifest, indent=2)+"\n")
 PY
 
 command -v zip >/dev/null || { echo "Install zip to package the runtime bundle." >&2; exit 2; }
+# Replace symlinks with their in-bundle targets so Android's ZIP extractor can
+# install the runtime without needing privileged symlink handling.
+while IFS= read -r -d '' link; do
+  target="$(readlink -f "$link")"
+  case "$target" in
+    "$BUNDLE"/*) ;;
+    *) echo "Runtime symlink points outside bundle: $link -> $target" >&2; exit 4 ;;
+  esac
+  rm "$link"
+  cp -a "$target" "$link"
+done < <(find "$BUNDLE" -type l -print0)
+
 (cd "$BUNDLE" && zip -q -0 -r "$ARCHIVE" .)
 echo "Runtime bundle created: $ARCHIVE"
