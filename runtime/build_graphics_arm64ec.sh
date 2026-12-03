@@ -50,6 +50,17 @@ git -C "$ROOT" submodule update --init third_party/dxvk
 bash "$RUNTIME/build_dxvk_arm64ec.sh"
 bash "$RUNTIME/build_vkd3d_arm64ec.sh"
 
+OBJDUMP="$LLVM_MINGW_BIN/llvm-objdump"
+for stage in "$RUNTIME/stage/dxvk-arm64ec" "$RUNTIME/stage/vkd3d-arm64ec"; do
+  while IFS= read -r -d '' dll; do
+    format="$("$OBJDUMP" --file-headers "$dll" | sed -n 's/.*file format //p' | head -n1)"
+    [[ "$format" == "coff-arm64ec" ]] || {
+      echo "Unexpected PE machine type in $dll: $format" >&2
+      exit 1
+    }
+  done < <(find "$stage" -type f -iname '*.dll' -print0)
+done
+
 LICENSES="$RUNTIME/stage/graphics-licenses"
 mkdir -p "$LICENSES"
 if [[ -f "$ROOT/third_party/dxvk/LICENSE" ]]; then cp -a "$ROOT/third_party/dxvk/LICENSE" "$LICENSES/dxvk-LICENSE"; fi
