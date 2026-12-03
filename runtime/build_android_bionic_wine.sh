@@ -178,6 +178,15 @@ test -d "$OUTPUT/bin" && test -d "$OUTPUT/lib" || {
   echo "Wine build did not produce the expected bin/ and lib/ directories." >&2
   exit 1
 }
+for required in \
+  "$OUTPUT/lib/wine/aarch64-unix/ntdll.so" \
+  "$OUTPUT/lib/wine/aarch64-unix/wineandroid.so" \
+  "$OUTPUT/lib/wine/aarch64-windows/wineandroid.drv"; do
+  [[ -f "$required" ]] || {
+    echo "Android Wine runtime component missing: $required" >&2
+    exit 1
+  }
+done
 mkdir -p "$STAGE"
 cp -a "$OUTPUT/." "$STAGE/"
 mkdir -p "$STAGE/lib"
