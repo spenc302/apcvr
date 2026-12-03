@@ -21,6 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
       - name: Install Android NDK and CMake
         run: |
           yes | sdkmanager --licenses
