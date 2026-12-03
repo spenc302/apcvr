@@ -23,6 +23,7 @@ jobs:
         run: |
           bash -n runtime/build_arm64ec.sh
           bash -n runtime/build_android_bionic_wine.sh
+          bash -n runtime/build_fex_modules.sh
           bash -n runtime/build_dxvk_arm64ec.sh
           bash -n runtime/build_vkd3d_arm64ec.sh
           bash -n runtime/configure_prefix_arm64ec.sh
@@ -55,6 +56,8 @@ jobs:
           assert android["ndk"]["version"] == "27.3.13750724"
           assert android["llvm_mingw"]["tag"] == "20250920"
           assert android["termux_sysroot"]["tag"] == "build-20260218"
+          assert android["fex_llvm_mingw"]["tag"] == "20250920"
           assert pathlib.Path("runtime/build_android_bionic_wine.sh").exists()
+          assert pathlib.Path("runtime/build_fex_modules.sh").exists()
           print("Runtime pins, Clang cross files, and build scripts are structurally valid.")
           PY
