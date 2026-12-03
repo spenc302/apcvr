@@ -95,18 +95,52 @@ git -C "$SOURCE" reset --hard "$WINE_COMMIT"
 git -C "$SOURCE" clean -fdx
 test "$(git -C "$SOURCE" rev-parse HEAD)" = "$WINE_COMMIT"
 
-# Remove the Termux-specific absolute RPATH from the upstream helper. APCVR
-# will provide its private runtime library path when launching Wine.
-python3 - "$SOURCE/build-scripts/build-step-arm64ec.sh" <<'PY'
+# Adapt the upstream helper for a private app runtime and current Wine sources.
+# The FEX loader patch is applied directly below; the remaining optional patches
+# are applied only when they match this exact pinned source revision.
+python3 - "$SOURCE/build-scripts/build-step-arm64ec.sh" "$SOURCE/dlls/ntdll/unix/loader.c" <<'PY'
 from pathlib import Path
 import sys
-p=Path(sys.argv[1])
-s=p.read_text()
-old='export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib"'
-new='export LDFLAGS="-L$deps/lib"'
-if old not in s:
-    raise SystemExit("Expected upstream LDFLAGS line was not found; refusing an unsafe patch.")
-p.write_text(s.replace(old,new,1))
+
+build_script = Path(sys.argv[1])
+script = build_script.read_text()
+script = script.replace('export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib"',
+                        'export LDFLAGS="-L$deps/lib"', 1)
+if 'export LDFLAGS="-L$deps/lib"' not in script:
+    raise SystemExit("Could not remove the upstream absolute Termux RPATH.")
+script = script.replace('--with-fontconfig', '--without-fontconfig')
+script = script.replace('#!/bin/bash\n', '#!/bin/bash\nset -e\n', 1)
+script = script.replace('''    for patch in "${PATCHES[@]}"; do
+#      if git apply --check ./android/patches/$patch 2>/dev/null; then
+        git apply ./android/patches/$patch
+#      fi
+    done''', '''    for patch in "${PATCHES[@]}"; do
+      patch_file="./android/patches/$patch"
+      if git apply --check "$patch_file" 2>/dev/null; then
+        git apply "$patch_file"
+      elif git apply --reverse --check "$patch_file" 2>/dev/null; then
+        echo "Patch already present: $patch"
+      else
+        echo "Skipping patch that does not match this Wine revision: $patch"
+      fi
+    done''')
+build_script.write_text(script)
+
+loader = Path(sys.argv[2])
+source = loader.read_text()
+old = '    case IMAGE_FILE_MACHINE_AMD64: return "/x86_64-windows";'
+new = '''    case IMAGE_FILE_MACHINE_AMD64:
+#ifdef __aarch64__
+        return "/aarch64-windows";
+#else
+        return "/x86_64-windows";
+#endif'''
+if old not in source:
+    if 'case IMAGE_FILE_MACHINE_AMD64:\\n#ifdef __aarch64__' not in source:
+        raise SystemExit("Could not locate AMD64 PE search path for Android ARM64EC.")
+else:
+    source = source.replace(old, new, 1)
+loader.write_text(source)
 PY
 
 export HOME="$BUILD_HOME"
