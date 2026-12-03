@@ -44,5 +44,11 @@ jobs:
               assert "arm64ec-w64-mingw32" in text
               assert "system = 'windows'" in text
               assert "cpu_family = 'aarch64'" in text
-          print("Runtime pins, cross files, and scripts are structurally valid.")
+              assert "c = 'arm64ec-w64-mingw32-clang'" in text
+              assert "cpp = 'arm64ec-w64-mingw32-clang++'" in text
+          fex_script = pathlib.Path("runtime/build_arm64ec.sh").read_text()
+          assert "arm64ec-w64-mingw32-clang++" in fex_script
+          assert "aarch64-w64-mingw32-clang++" in fex_script
+          assert "arm64ec-w64-mingw32-gcc" not in fex_script
+          print("Runtime pins, Clang cross files, and scripts are structurally valid.")
           PY
