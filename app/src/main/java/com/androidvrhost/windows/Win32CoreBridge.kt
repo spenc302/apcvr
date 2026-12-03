@@ -24,12 +24,12 @@ object Win32CoreBridge {
     fun initialize(context: Context): Boolean {
         if (loaded) return true
         return try {
-            System.loadLibrary("win32core")
+            System.loadLibrary("apcvr_runtime")
             loaded = true
-            Log.i(TAG, "Win32 core loaded")
+            Log.i(TAG, "AP-CVR native runtime bridge loaded")
             true
         } catch (e: UnsatisfiedLinkError) {
-            Log.e(TAG, "Failed to load win32core", e)
+            Log.e(TAG, "Failed to load AP-CVR runtime bridge", e)
             false
         }
     }
