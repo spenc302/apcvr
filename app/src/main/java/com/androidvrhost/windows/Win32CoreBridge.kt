@@ -2,6 +2,7 @@ package com.androidvrhost.windows
 
 import android.content.Context
 import android.util.Log
+import android.view.Surface
 
 object Win32CoreBridge {
     private const val TAG = "Win32CoreBridge"
@@ -9,6 +10,7 @@ object Win32CoreBridge {
 
     @Suppress("UNUSED_PARAMETER")
     external fun nativeLaunchGame(gamePath: String, prefixPath: String): Int
+    external fun nativeSetEncoderSurface(surface: Surface?): Boolean
     external fun nativeInjectHaptic(sessionId: String, controller: Int, amplitude: Float, durationMs: Long)
     external fun nativeGetGameStatus(sessionId: String): GameStatus
 
@@ -33,6 +35,7 @@ object Win32CoreBridge {
     }
 
     fun launchGame(gamePath: String, prefixPath: String): Int = nativeLaunchGame(gamePath, prefixPath)
+    fun setEncoderSurface(surface: Surface?): Boolean = nativeSetEncoderSurface(surface)
     fun injectHaptic(sessionId: String, controller: Int, amplitude: Float, durationMs: Long) = nativeInjectHaptic(sessionId, controller, amplitude, durationMs)
     fun getGameStatus(sessionId: String): GameStatus = nativeGetGameStatus(sessionId)
 }
