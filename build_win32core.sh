@@ -87,7 +87,16 @@ for library in "${DXVK_RUNTIME_LIBS[@]}"; do
         echo "Expected DXVK output is missing: $library" >&2
         exit 1
     fi
-    cp "$library" "$INSTALL_DIR/"
+    library_name="$(basename "$library")"
+    cp -L "$library" "$INSTALL_DIR/$library_name"
+
+    # Meson assigns versioned SONAMEs; Android must also receive the exact
+    # versioned filenames referenced by DT_NEEDED, not just the linker symlink.
+    for versioned_library in "$(dirname "$library")/$library_name".*; do
+        if [[ -f "$versioned_library" ]]; then
+            cp -L "$versioned_library" "$INSTALL_DIR/$(basename "$versioned_library")"
+        fi
+    done
 done
 
 echo "Building Android Win32 core..."
