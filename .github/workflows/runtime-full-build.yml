@@ -1,0 +1,129 @@
+name: Full Android PCVR runtime build
+
+on:
+  push:
+    paths:
+      - "runtime/**"
+      - "third_party/dxvk"
+      - ".gitmodules"
+      - ".github/workflows/runtime-full-build.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wine-bionic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h
+      - name: Install Wine build dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git wget curl unzip flex bison gettext \
+            autoconf automake libtool pkg-config mingw-w64 \
+            gcc-multilib g++-multilib libfreetype6-dev libpng-dev zlib1g-dev
+      - name: Build Android/Bionic Wine
+        run: bash runtime/build_android_bionic_wine.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apcvr-wine-bionic
+          path: runtime/stage/android-bionic-wine/
+          if-no-files-found: error
+          retention-days: 3
+
+  fex-arm64ec:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FEX build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build git curl xz-utils python3
+      - name: Build FEX ARM64EC and WoW64 modules
+        run: bash runtime/build_fex_modules.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apcvr-fex-arm64ec
+          path: runtime/stage/fex-arm64ec/
+          if-no-files-found: error
+          retention-days: 3
+
+  graphics-arm64ec:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install graphics build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            git curl xz-utils python3 meson ninja-build pkg-config \
+            glslang-tools spirv-tools libvulkan-dev wine64-tools
+      - name: Build DXVK and VKD3D-Proton ARM64EC DLLs
+        run: bash runtime/build_graphics_arm64ec.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apcvr-dxvk-arm64ec
+          path: runtime/stage/dxvk-arm64ec/
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apcvr-vkd3d-arm64ec
+          path: runtime/stage/vkd3d-arm64ec/
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apcvr-graphics-licenses
+          path: runtime/stage/graphics-licenses/
+          if-no-files-found: warn
+          retention-days: 3
+
+  bundle:
+    runs-on: ubuntu-24.04
+    needs: [wine-bionic, fex-arm64ec, graphics-arm64ec]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ZIP utility
+        run: sudo apt-get update -qq && sudo apt-get install -y zip
+      - uses: actions/download-artifact@v4
+        with:
+          name: apcvr-wine-bionic
+          path: runtime/stage/android-bionic-wine
+      - uses: actions/download-artifact@v4
+        with:
+          name: apcvr-fex-arm64ec
+          path: runtime/stage/fex-arm64ec
+      - uses: actions/download-artifact@v4
+        with:
+          name: apcvr-dxvk-arm64ec
+          path: runtime/stage/dxvk-arm64ec
+      - uses: actions/download-artifact@v4
+        with:
+          name: apcvr-vkd3d-arm64ec
+          path: runtime/stage/vkd3d-arm64ec
+      - uses: actions/download-artifact@v4
+        with:
+          name: apcvr-graphics-licenses
+          path: runtime/stage/graphics-licenses
+      - name: Assemble runtime bundle
+        run: bash runtime/build_runtime_bundle.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apcvr-android-arm64ec-runtime
+          path: runtime/stage/apcvr-runtime.zip
+          if-no-files-found: error
+          retention-days: 14
