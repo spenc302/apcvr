@@ -20,7 +20,9 @@ git submodule update --init third_party/dxvk
 bash runtime/build_dxvk_arm64ec.sh
 ```
 
-The cross file follows FEX's documented ARM64EC DXVK cross-compilation setup.
+The cross files use the ARM64EC-prefixed llvm-mingw Clang/Clang++ drivers,
+`ar`, and resource tools. They deliberately do not require GCC/G++ binaries;
+this matches the FEX ARM64EC toolchain's actual compiler wrappers.
 The output is staged under `runtime/stage/dxvk-arm64ec`.
 
 ## VKD3D-Proton (Direct3D 12)
