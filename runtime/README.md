@@ -33,8 +33,9 @@ The current candidate source revisions are recorded in
 The Wine fork is pinned to the observed `upstream-arm64ec` branch commit.
 These are reproducible candidate pins, **not yet a verified compatible pair**.
 
-See [BUILDING.md](BUILDING.md) for the ARM64 Linux build prerequisites and
-[build_arm64ec.sh](build_arm64ec.sh) for the source-build script.
+See [BUILDING.md](BUILDING.md) for the ARM64 Linux build prerequisites,
+[build_arm64ec.sh](build_arm64ec.sh) for Wine/FEX, and
+[GRAPHICS_BUILD.md](GRAPHICS_BUILD.md) for the DXVK/VKD3D-Proton ARM64EC DLL builds.
 
 The FEX guide builds two Windows modules:
 - ARM64EC module for x86-64 Windows applications.
