@@ -6,6 +6,7 @@
 #include <strings.h>
 #include "ntdll/ntdll_syscalls.h"
 #include "loader/pe_loader.h"
+#include "loader/graphics_exports.h"
 
 static void* g_module_handles[256] = {0};
 static int g_module_count = 0;
@@ -31,6 +32,7 @@ HMODULE WINAPI LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags
     if (strcasecmp(path, "ole32.dll") == 0) return (HMODULE)7;
     if (strcasecmp(path, "dxgi.dll") == 0) return (HMODULE)8;
     if (strcasecmp(path, "d3d11.dll") == 0) return (HMODULE)9;
+    if (strcasecmp(path, "d3d10core.dll") == 0) return (HMODULE)11;
     if (strcasecmp(path, "xinput1_4.dll") == 0) return (HMODULE)10;
     
     // Load native .so via dlopen
@@ -64,6 +66,13 @@ HMODULE WINAPI LoadLibraryA(LPCSTR lpLibFileName) {
 }
 
 FARPROC WINAPI GetProcAddress(HMODULE hModule, LPCSTR lpProcName) {
+    if (hModule == (HMODULE)8)
+        return (FARPROC)dxvk_resolve_graphics_export("dxgi.dll", lpProcName);
+    if (hModule == (HMODULE)9)
+        return (FARPROC)dxvk_resolve_graphics_export("d3d11.dll", lpProcName);
+    if (hModule == (HMODULE)11)
+        return (FARPROC)dxvk_resolve_graphics_export("d3d10core.dll", lpProcName);
+
     if (hModule == (HMODULE)1 || hModule == (HMODULE)2) { // kernel32/ntdll
         // Our exports
         if (strcmp(lpProcName, "CreateFileW") == 0) return (FARPROC)CreateFileW;
@@ -101,6 +110,9 @@ HMODULE WINAPI GetModuleHandleW(LPCWSTR lpModuleName) {
     wcstombs(path, lpModuleName, sizeof(path));
     if (strcasecmp(path, "kernel32.dll") == 0) return (HMODULE)1;
     if (strcasecmp(path, "ntdll.dll") == 0) return (HMODULE)2;
+    if (strcasecmp(path, "dxgi.dll") == 0) return (HMODULE)8;
+    if (strcasecmp(path, "d3d11.dll") == 0) return (HMODULE)9;
+    if (strcasecmp(path, "d3d10core.dll") == 0) return (HMODULE)11;
     return NULL;
 }
 
