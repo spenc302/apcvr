@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNTIME="$ROOT/runtime"
-WORK="\${APCVR_FEX_WORK:-$RUNTIME/work/fex-arm64ec}"
-STAGE="\${APCVR_FEX_STAGE:-$RUNTIME/stage/fex-arm64ec}"
+WORK="${APCVR_FEX_WORK:-$RUNTIME/work/fex-arm64ec}"
+STAGE="${APCVR_FEX_STAGE:-$RUNTIME/stage/fex-arm64ec}"
 LOCK="$RUNTIME/sources.lock.json"
 SOURCE="$WORK/FEX"
 TOOLCHAIN="$WORK/llvm-mingw-20250920-ucrt-ubuntu-22.04-aarch64"
@@ -50,9 +50,9 @@ fi
 export PATH="$TOOLCHAIN/bin:$PATH"
 
 for tool in arm64ec-w64-mingw32-clang arm64ec-w64-mingw32-clang++ \
-            arm64ec-w64-mingw32-ar arm64ec-w64-mingw32-windres \
+            arm64ec-w64-mingw32-ar arm64ec-w64-mingw32-dlltool arm64ec-w64-mingw32-windres \
             aarch64-w64-mingw32-clang aarch64-w64-mingw32-clang++ \
-            aarch64-w64-mingw32-ar aarch64-w64-mingw32-windres; do
+            aarch64-w64-mingw32-ar aarch64-w64-mingw32-dlltool aarch64-w64-mingw32-windres; do
   command -v "$tool" >/dev/null || { echo "Missing llvm-mingw tool: $tool" >&2; exit 2; }
 done
 
@@ -77,9 +77,14 @@ build_module() {
     -DMINGW_TRIPLE="$triple" \
     -DENABLE_LTO=False \
     -DBUILD_TESTING=False \
+    -DBUILD_FEXCONFIG=False \
+    -DBUILD_FEX_LINUX_TESTS=False \
+    -DBUILD_FEX_MINGW_TESTS=False \
     -DENABLE_JEMALLOC_GLIBC_ALLOC=False \
     -DTUNE_CPU=none
-  cmake --build "$WORK/$build" --parallel
+  local target="arm64ecfex"
+  [[ "$triple" == "aarch64-w64-mingw32" ]] && target="wow64fex"
+  cmake --build "$WORK/$build" --target "$target" --parallel
   DESTDIR="$STAGE/$build" cmake --install "$WORK/$build"
 }
 build_module build-arm64ec arm64ec-w64-mingw32
