@@ -1,0 +1,7 @@
+{
+  global:
+    Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame;
+    Java_com_androidvrhost_windows_Win32CoreBridge_nativeInjectHaptic;
+    Java_com_androidvrhost_windows_Win32CoreBridge_nativeGetGameStatus;
+  local: *;
+};
