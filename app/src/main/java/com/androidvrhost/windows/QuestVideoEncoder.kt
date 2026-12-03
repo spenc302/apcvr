@@ -9,10 +9,15 @@ import java.nio.ByteBuffer
 /**
  * Creates the MediaCodec input Surface used as DXVK's Android presentation target.
  *
- * Start this before launching a game. Encoded access units are delivered through
- * [onEncodedFrame]; the Quest transport layer is responsible for sending them.
+ * Start this before launching a game and stop it after the game has released its
+ * Vulkan swapchain. Encoded access units are delivered through [onEncodedFrame];
+ * codec configuration is delivered through [onOutputFormatChanged]. The Quest
+ * transport layer is responsible for sending them.
  */
 object QuestVideoEncoder {
+    @Volatile
+    var onOutputFormatChanged: ((format: MediaFormat) -> Unit)? = null
+
     @Volatile
     var onEncodedFrame: ((data: ByteArray, presentationTimeUs: Long, flags: Int) -> Unit)? = null
 
@@ -53,6 +58,7 @@ object QuestVideoEncoder {
                 setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iFrameIntervalSeconds)
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
             }
 
             val newCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -141,7 +147,13 @@ object QuestVideoEncoder {
 
             when {
                 index == MediaCodec.INFO_TRY_AGAIN_LATER -> Unit
-                index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> Unit
+                index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    try {
+                        onOutputFormatChanged?.invoke(activeCodec.outputFormat)
+                    } catch (_: Exception) {
+                        // Format notification failures must not stop encoder draining.
+                    }
+                }
                 index >= 0 -> {
                     try {
                         val output: ByteBuffer? = activeCodec.getOutputBuffer(index)
