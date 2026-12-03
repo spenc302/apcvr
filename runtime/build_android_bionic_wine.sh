@@ -122,9 +122,9 @@ import sys
 build_script = Path(sys.argv[1])
 script = build_script.read_text()
 script = script.replace('export LDFLAGS="-L$deps/lib -Wl,-rpath=$RUNTIME_PATH/lib"',
-                        'export LDFLAGS="-L$deps/lib"', 1)
-if 'export LDFLAGS="-L$deps/lib"' not in script:
-    raise SystemExit("Could not remove the upstream absolute Termux RPATH.")
+                        'export LDFLAGS="-L$deps/lib -Wl,-rpath,\\$ORIGIN -Wl,-rpath,\\$ORIGIN/../lib -Wl,-rpath,\\$ORIGIN/../.."', 1)
+if 'export LDFLAGS="-L$deps/lib -Wl,-rpath,\\$ORIGIN' not in script:
+    raise SystemExit("Could not replace the upstream absolute Termux RPATH.")
 script = script.replace('--with-fontconfig', '--without-fontconfig')
 script = script.replace('#!/bin/bash\n', '#!/bin/bash\nset -e\n', 1)
 script = script.replace('''    for patch in "${PATCHES[@]}"; do
