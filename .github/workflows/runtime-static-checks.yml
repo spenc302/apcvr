@@ -1,0 +1,48 @@
+name: Runtime source and script checks
+
+on:
+  push:
+    paths:
+      - "runtime/**"
+      - ".github/workflows/runtime-static-checks.yml"
+  pull_request:
+    paths:
+      - "runtime/**"
+      - ".github/workflows/runtime-static-checks.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-runtime-scaffolding:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate shell syntax
+        run: |
+          bash -n runtime/build_arm64ec.sh
+          bash -n runtime/build_dxvk_arm64ec.sh
+          bash -n runtime/build_vkd3d_arm64ec.sh
+          bash -n runtime/configure_prefix_arm64ec.sh
+      - name: Validate source lock and required cross files
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+          lock = json.loads(pathlib.Path("runtime/sources.lock.json").read_text())
+          required = {"fex", "wine", "dxvk", "vkd3d_proton"}
+          assert required <= lock["sources"].keys(), "Missing pinned source"
+          for name in required:
+              source = lock["sources"][name]
+              assert source["url"].startswith("https://")
+              assert re.fullmatch(r"[0-9a-f]{40}", source["commit"]), name
+          for path in (
+              "runtime/dxvk-arm64ec.ini",
+              "runtime/vkd3d-arm64ec.ini",
+          ):
+              text = pathlib.Path(path).read_text()
+              assert "arm64ec-w64-mingw32" in text
+              assert "system = 'windows'" in text
+              assert "cpu_family = 'aarch64'" in text
+          print("Runtime pins, cross files, and scripts are structurally valid.")
+          PY
