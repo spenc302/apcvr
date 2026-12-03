@@ -1,11 +1,6 @@
 name: Android Bionic Wine build
 
 on:
-  push:
-    paths:
-      - "runtime/build_android_bionic_wine.sh"
-      - "runtime/sources.lock.json"
-      - ".github/workflows/android-bionic-wine.yml"
   workflow_dispatch:
 
 permissions:
