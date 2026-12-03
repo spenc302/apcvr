@@ -163,6 +163,18 @@ test -d "$OUTPUT/bin" && test -d "$OUTPUT/lib" || {
 }
 mkdir -p "$STAGE"
 cp -a "$OUTPUT/." "$STAGE/"
+mkdir -p "$STAGE/lib"
+DEPS_LIB="$TERMUX_ROOT/data/data/com.termux/files/usr/lib"
+if [[ -d "$DEPS_LIB" ]]; then
+  find "$DEPS_LIB" -maxdepth 1 \( -type f -o -type l \) -name '*.so*' \
+    ! -name 'libandroid.so*' ! -name 'liblog.so*' ! -name 'libvulkan.so*' \
+    ! -name 'libEGL.so*' ! -name 'libGLESv2.so*' \
+    -exec cp -a -t "$STAGE/lib" {} +
+fi
+NDK_LIB="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android"
+if [[ -f "$NDK_LIB/libc++_shared.so" ]]; then
+  cp -a "$NDK_LIB/libc++_shared.so" "$STAGE/lib/"
+fi
 mkdir -p "$STAGE/licenses"
 for license in LICENSE COPYING.LIB; do
   if [[ -f "$SOURCE/$license" ]]; then cp -a "$SOURCE/$license" "$STAGE/licenses/wine-$license"; fi
