@@ -17,6 +17,11 @@
       "url": "https://github.com/spenc302/dxvk.git",
       "ref": "Patch",
       "commit": "d50d07972917e91e8dbcf1cd526c4c7fe06fbc3c"
+    },
+    "vkd3d_proton": {
+      "url": "https://github.com/HansKristian-Work/vkd3d-proton.git",
+      "ref": "master",
+      "commit": "0959f0e49d67d28d02f3dcc529435dfbeefb5d1c"
     }
   },
   "toolchain": {
