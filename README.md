@@ -6,7 +6,7 @@ AP-CVR is an Android-hosted Windows PCVR runtime for a Meta Quest headset. The A
 
 **Native ARM64 Wine + FEX's ARM64EC/WoW64 compatibility backend.**
 
-- Wine runs as native AArch64 code on Android/Linux.
+- Wine's Unix side is targeted as native AArch64 Linux code in the current build scaffold; Android-Bionic execution still requires a separate port or a defined glibc-host bridge.
 - FEX supplies the x86-64 (ARM64EC) and 32-bit x86 (WoW64) CPU compatibility modules integrated with Wine.
 - Wine owns Windows process, PE/DLL loading, NT, registry, threading, synchronization, and Win32 API semantics.
 - DXVK and VKD3D-Proton provide Direct3D translation through Wine's graphics/DLL loading path.
@@ -24,7 +24,7 @@ This direction deliberately does **not** use Box64 + x86-64 Linux Wine, an x86-6
 
 ## Important status
 
-The repository has been realigned to the ARM64 Wine + FEX design, but this is not yet a runnable Windows game runtime. The FEX ARM64EC/WoW64 modules, compatible Wine fork, Wine Unix-side Android integration, Windows-format DXVK/VKD3D components, and end-to-end graphics/encoder bridge still need to be built and integrated. No build or device test is claimed by this documentation change.
+The repository has been realigned to the ARM64 Wine + FEX design, but this is not yet a runnable Windows game runtime. The FEX ARM64EC/WoW64 modules, compatible Wine fork, Android-Bionic versus glibc host strategy, Windows-format DXVK/VKD3D components, and end-to-end graphics/encoder bridge still need to be built and integrated. No build or device test is claimed by this documentation change.
 
 Start with [runtime/README.md](runtime/README.md), then see [runtime/BUILDING.md](runtime/BUILDING.md), [runtime/architecture.md](runtime/architecture.md), and [runtime/PORTING_STATUS.md](runtime/PORTING_STATUS.md).
 
