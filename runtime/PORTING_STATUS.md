@@ -12,6 +12,7 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [x] Add an ARM64 Linux/glibc reference build script for Wine and FEX modules.
 - [x] Pin the GameNative Android/Bionic Wine source and its NDK, llvm-mingw, and Termux sysroot build inputs.
 - [x] Add an Android/Bionic Wine build scaffold using the upstream ARM64EC build scripts.
+- [x] Add a separate ARM64 cloud build script and manual workflow for FEX PE modules.
 - [x] Add a minimal Android JNI host library and encoder-window ownership boundary.
 - [x] Add an Android NDK CI workflow to compile the ARM64 JNI bridge (workflow run still pending).
 - [ ] Connect the JNI launch/status methods to the packaged Wine/FEX runtime (launch currently returns `-ENOSYS`).
@@ -23,7 +24,7 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [x] Add a Wine-prefix setup helper for the FEX ARM64EC module and graphics DLL overrides.
 - [x] Add CI structural checks for source pins, cross files, and shell-script syntax.
 - [ ] Execute the Bionic Wine build on a cloud worker, build FEX and both graphics components, and validate their outputs.
-- [ ] Run and validate the Android/Bionic Wine build on a cloud worker; the separate glibc broker path is retained only as fallback.
+- [ ] Run and validate the Android/Bionic Wine build and FEX ARM64EC module builds on cloud workers; the separate glibc broker path is retained only as fallback.
 - [ ] Define and implement the Android/Wine Unix-side host bridge.
 - [ ] Implement and validate Vulkan presentation to the MediaCodec encoder path.
 - [ ] Package runtime files, Wine prefix template, licenses, and runtime configuration.
