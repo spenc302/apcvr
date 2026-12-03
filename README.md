@@ -26,8 +26,8 @@ This direction deliberately does **not** use Box64 + x86-64 Linux Wine, an x86-6
 
 The repository has been realigned to the ARM64 Wine + FEX design, but this is not yet a runnable Windows game runtime. The FEX ARM64EC/WoW64 modules, compatible Wine fork, Wine Unix-side Android integration, Windows-format DXVK/VKD3D components, and end-to-end graphics/encoder bridge still need to be built and integrated. No build or device test is claimed by this documentation change.
 
-Start with [runtime/README.md](runtime/README.md), then see [runtime/architecture.md](runtime/architecture.md) and [runtime/PORTING_STATUS.md](runtime/PORTING_STATUS.md).
+Start with [runtime/README.md](runtime/README.md), then see [runtime/BUILDING.md](runtime/BUILDING.md), [runtime/architecture.md](runtime/architecture.md), and [runtime/PORTING_STATUS.md](runtime/PORTING_STATUS.md).
 
 ## Build the Android shell
 
-The Android app shell can be built independently with Gradle. It no longer invokes the legacy `win32core` CMake target. Runtime packaging will be added once the ARM64EC Wine/FEX artifacts and Android host bridge are ready.
+The Android app now builds a small `libapcvr_runtime.so` JNI host bridge from `app/src/main/cpp/`. This bridge owns the Android encoder-window reference and exposes the Kotlin JNI methods, but deliberately returns `-ENOSYS` for game launch until Wine/FEX is packaged. It does not execute games. The legacy `win32core` CMake target remains excluded.
