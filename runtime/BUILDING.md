@@ -1,9 +1,35 @@
 # Building the ARM64EC Wine/FEX runtime
 
-This is the first source-build milestone for APCVR. It builds the upstream
-compatibility components on an **ARM64 Linux build host** and stages their
-outputs separately. It does not yet produce an Android APK or a complete
-Android runtime.
+The repository keeps a separate ARM64 Linux/glibc build scaffold for FEX/Wine research. It is not the preferred Android host path and does not produce an Android APK or complete Android runtime.
+
+## Preferred Android/Bionic build
+
+The Android runtime should use native Bionic Wine, not the glibc reference
+build below. The source pin is `wine_android_bionic` in
+`sources.lock.json`. It follows GameNative's Android/ARM64EC build scripts
+and uses Android NDK r27d, the pinned ARM64EC llvm-mingw toolchain, and the
+pinned Termux sysroot.
+
+Run on an Ubuntu 24.04 x86-64 cloud worker (the repository includes a manual
+GitHub Actions workflow at `.github/workflows/android-bionic-wine.yml`):
+
+```bash
+bash runtime/build_android_bionic_wine.sh
+```
+
+The script downloads and unpacks the pinned build inputs, builds Wine's host
+tools, cross-builds the Android/Bionic Wine Unix side and PE architectures,
+and stages the result in `runtime/stage/android-bionic-wine`. The Termux
+sysroot archive is large (about 1.2 GB), so allow substantial disk space and
+download time.
+
+This build currently disables Wine's own `wineandroid.drv` and removes the
+upstream Termux-specific absolute RPATH. APCVR must provide its own Android
+window/input bridge and runtime `LD_LIBRARY_PATH`. The build does not yet
+include FEX, DXVK, VKD3D-Proton, or the complete dependency closure, and it
+does not make game launch functional.
+
+## Glibc reference build (not the Android target)
 
 ## Pinned source inputs
 
