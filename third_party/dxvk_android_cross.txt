@@ -1,0 +1,17 @@
+[binaries]
+c = 'aarch64-linux-android30-clang'
+cpp = 'aarch64-linux-android30-clang++'
+ar = 'aarch64-linux-android-ar'
+strip = 'aarch64-linux-android-strip'
+pkgconfig = 'pkg-config'
+
+[host_machine]
+system = 'linux'
+cpu_family = 'aarch64'
+cpu = 'cortex-a76'
+endian = 'little'
+
+[properties]
+sys_root = '/path/to/android/ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot'
+c_args = ['-DANDROID', '-D__ANDROID_API__=30', '-fPIC']
+cpp_args = ['-DANDROID', '-D__ANDROID_API__=30', '-fPIC', '-std=c++17']

@@ -88,6 +88,29 @@ target_compile_options(win32core PRIVATE
     -D__ANDROID_API__=30
 )
 
+# Find DXVK static libs
+set(DXVK_DIR "${CMAKE_SOURCE_DIR}/../../third_party/dxvk/build_dxvk")
+
+set(DXVK_LIBS
+    ${DXVK_DIR}/src/dxvk/libdxvk.a
+    ${DXVK_DIR}/src/d3d11/libdxvk_d3d11.a
+    ${DXVK_DIR}/src/d3d10/libdxvk_d3d10.a
+    ${DXVK_DIR}/src/dxgi/libdxvk_dxgi.a
+    ${DXVK_DIR}/src/wsi/libdxvk_wsi.a
+)
+
+# Verify they exist
+foreach(lib ${DXVK_LIBS})
+    if(NOT EXISTS ${lib})
+        message(FATAL_ERROR "DXVK lib not found: ${lib}. Build DXVK first.")
+    endif()
+endforeach()
+
+target_link_libraries(win32core PRIVATE ${DXVK_LIBS})
+target_include_directories(win32core PRIVATE
+    ${CMAKE_SOURCE_DIR}/../../third_party/dxvk/src
+)
+
 # Version script to export only our symbols
 target_link_options(win32core PRIVATE
     -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/win32core.map
