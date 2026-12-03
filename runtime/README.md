@@ -37,9 +37,10 @@ The Android/Bionic Wine fork is pinned to the GameNative `wine-11.3` commit;
 the glibc fork remains a separate reference pin. These are reproducible
 candidate pins, **not yet a verified compatible pair**.
 
-See [BUILDING.md](BUILDING.md) for the preferred Android/Bionic cloud build
-and the older glibc reference build, [build_android_bionic_wine.sh](build_android_bionic_wine.sh)
-for Bionic Wine, [build_arm64ec.sh](build_arm64ec.sh) for the glibc/FEX reference, and
+See [BUILDING.md](BUILDING.md) for the Android/Bionic and FEX cloud builds,
+[build_android_bionic_wine.sh](build_android_bionic_wine.sh) for Bionic Wine,
+[build_fex_modules.sh](build_fex_modules.sh) for the FEX PE modules, and
+[build_arm64ec.sh](build_arm64ec.sh) for the older glibc reference, plus
 [GRAPHICS_BUILD.md](GRAPHICS_BUILD.md) for the DXVK/VKD3D-Proton ARM64EC DLL builds.
 
 The FEX guide builds two Windows modules:
