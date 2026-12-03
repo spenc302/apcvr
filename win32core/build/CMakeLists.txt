@@ -93,12 +93,13 @@ target_compile_options(win32core PRIVATE
 # Find DXVK static libs
 set(DXVK_DIR "${CMAKE_SOURCE_DIR}/../../third_party/dxvk/build_dxvk")
 
+# DXVK's Meson build emits the D3D/DXGI entry points as shared libraries.
+# Their internal dxvk, WSI, util, SPIR-V and Vulkan support libraries are
+# linked into those outputs by Meson.
 set(DXVK_LIBS
-    ${DXVK_DIR}/src/dxvk/libdxvk.a
-    ${DXVK_DIR}/src/d3d11/libdxvk_d3d11.a
-    ${DXVK_DIR}/src/d3d10/libdxvk_d3d10.a
-    ${DXVK_DIR}/src/dxgi/libdxvk_dxgi.a
-    ${DXVK_DIR}/src/wsi/libdxvk_wsi.a
+    ${DXVK_DIR}/src/d3d10/libdxvk_d3d10core.so
+    ${DXVK_DIR}/src/d3d11/libdxvk_d3d11.so
+    ${DXVK_DIR}/src/dxgi/libdxvk_dxgi.so
 )
 
 # Verify they exist
