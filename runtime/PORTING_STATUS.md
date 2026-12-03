@@ -9,7 +9,9 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [x] Retire the custom PE loader/direct-entrypoint path as the primary execution mechanism.
 - [x] Stop building the old handcrafted `win32core` target as part of the Android app.
 - [x] Add candidate pinned FEX and ARM64EC Wine source revisions.
-- [x] Add an ARM64 Linux source-build script for Wine and the FEX Windows modules.
+- [x] Add an ARM64 Linux/glibc reference build script for Wine and FEX modules.
+- [x] Pin the GameNative Android/Bionic Wine source and its NDK, llvm-mingw, and Termux sysroot build inputs.
+- [x] Add an Android/Bionic Wine build scaffold using the upstream ARM64EC build scripts.
 - [x] Add a minimal Android JNI host library and encoder-window ownership boundary.
 - [x] Add an Android NDK CI workflow to compile the ARM64 JNI bridge (workflow run still pending).
 - [ ] Connect the JNI launch/status methods to the packaged Wine/FEX runtime (launch currently returns `-ENOSYS`).
@@ -21,7 +23,7 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [x] Add a Wine-prefix setup helper for the FEX ARM64EC module and graphics DLL overrides.
 - [x] Add CI structural checks for source pins, cross files, and shell-script syntax.
 - [ ] Execute Wine/FEX and both graphics builds on an ARM64 Linux worker and validate their PE outputs.
-- [ ] Select and validate the Android-Bionic Wine port versus separate glibc runtime + Android broker strategy.
+- [ ] Run and validate the Android/Bionic Wine build on a cloud worker; the separate glibc broker path is retained only as fallback.
 - [ ] Define and implement the Android/Wine Unix-side host bridge.
 - [ ] Implement and validate Vulkan presentation to the MediaCodec encoder path.
 - [ ] Package runtime files, Wine prefix template, licenses, and runtime configuration.
@@ -30,7 +32,7 @@ Last architecture/build-scaffold update: 2026-12-03.
 
 ## Explicitly not complete
 
-The repository now contains candidate source pins and a build-stage script, but
+The repository now contains candidate source pins and build-stage scripts, but
 no FEX binary, ARM64EC Wine binary, Wine prefix, Windows-format DXVK/VKD3D DLL,
 or complete Android Vulkan/MediaCodec bridge has been built here. The
 candidate FEX/Wine pair has not been proven compatible. The old PE loader does
