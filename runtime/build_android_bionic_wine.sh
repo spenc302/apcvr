@@ -18,7 +18,7 @@ done
 
 mkdir -p "$WORK" "$BUILD_HOME"
 read_lock_value() {
-  python3 - "$LOCK" "$1" "$2" <<'PY'
+  python3 - "$LOCK" "$@" <<'PY'
 import json, sys
 data=json.load(open(sys.argv[1]))
 node=data[sys.argv[2]]
@@ -103,9 +103,8 @@ p.write_text(s.replace(old,new,1))
 PY
 
 export HOME="$BUILD_HOME"
-export PATH="$LLVM/bin:$PATH"
 
-# Build Wine's host-side helper programs before configuring the Android target.
+# Build native helper programs before adding cross tools to PATH.
 cd "$SOURCE"
 bash build-scripts/build-step0.sh
 
