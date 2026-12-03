@@ -163,6 +163,10 @@ test -d "$OUTPUT/bin" && test -d "$OUTPUT/lib" || {
 }
 mkdir -p "$STAGE"
 cp -a "$OUTPUT/." "$STAGE/"
+mkdir -p "$STAGE/licenses"
+for license in LICENSE COPYING.LIB; do
+  if [[ -f "$SOURCE/$license" ]]; then cp -a "$SOURCE/$license" "$STAGE/licenses/wine-$license"; fi
+done
 SYSVSHM="$TERMUX_ROOT/data/data/com.termux/files/usr/lib/libandroid-sysvshm.so"
 if [[ -f "$SYSVSHM" ]]; then
   mkdir -p "$STAGE/lib"
