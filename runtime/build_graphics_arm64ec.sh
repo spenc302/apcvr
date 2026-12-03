@@ -50,4 +50,9 @@ git -C "$ROOT" submodule update --init third_party/dxvk
 bash "$RUNTIME/build_dxvk_arm64ec.sh"
 bash "$RUNTIME/build_vkd3d_arm64ec.sh"
 
+LICENSES="$RUNTIME/stage/graphics-licenses"
+mkdir -p "$LICENSES"
+if [[ -f "$ROOT/third_party/dxvk/LICENSE" ]]; then cp -a "$ROOT/third_party/dxvk/LICENSE" "$LICENSES/dxvk-LICENSE"; fi
+if [[ -f "$RUNTIME/work/vkd3d-proton/LICENSE" ]]; then cp -a "$RUNTIME/work/vkd3d-proton/LICENSE" "$LICENSES/vkd3d-proton-LICENSE"; fi
+
 echo "ARM64EC DXVK and VKD3D-Proton builds staged."
