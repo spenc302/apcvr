@@ -87,7 +87,7 @@ extern "C" {
             }
         }
 
-        dxvk::wsi::setAndroidNativeWindow(window);
+        dxvkSetAndroidNativeWindow(window);
 
         if (window != nullptr)
             ANativeWindow_release(window);
