@@ -2,6 +2,7 @@
 #include <dlfcn.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include "../../ntdll/ntdll_syscalls.h"
 #include "../../loader/pe_loader.h"
 
@@ -125,4 +126,65 @@ void call_dll_entry(HMODULE hModule, DWORD reason, LPVOID reserved) {
     if (entry) {
         entry((HINSTANCE)hModule, reason, reserved);
     }
+}
+
+/* PE import resolver for the built-in kernel32 surface. */
+void* kernel32_get_export(const char* name) {
+    if (!name) return NULL;
+
+#define K32_EXPORT(symbol) if (strcasecmp(name, #symbol) == 0) return (void*)symbol
+    K32_EXPORT(CreateFileW);
+    K32_EXPORT(ReadFile);
+    K32_EXPORT(WriteFile);
+    K32_EXPORT(CloseHandle);
+    K32_EXPORT(SetFilePointerEx);
+    K32_EXPORT(VirtualAlloc);
+    K32_EXPORT(VirtualFree);
+    K32_EXPORT(VirtualQuery);
+    K32_EXPORT(HeapCreate);
+    K32_EXPORT(HeapDestroy);
+    K32_EXPORT(HeapAlloc);
+    K32_EXPORT(HeapFree);
+    K32_EXPORT(HeapSize);
+    K32_EXPORT(HeapReAlloc);
+    K32_EXPORT(CreateThread);
+    K32_EXPORT(GetCurrentThreadId);
+    K32_EXPORT(GetCurrentThread);
+    K32_EXPORT(GetThreadId);
+    K32_EXPORT(SetThreadPriority);
+    K32_EXPORT(SwitchToThread);
+    K32_EXPORT(Sleep);
+    K32_EXPORT(SleepEx);
+    K32_EXPORT(WaitForSingleObject);
+    K32_EXPORT(WaitForMultipleObjects);
+    K32_EXPORT(LoadLibraryExW);
+    K32_EXPORT(LoadLibraryW);
+    K32_EXPORT(LoadLibraryA);
+    K32_EXPORT(GetProcAddress);
+    K32_EXPORT(FreeLibrary);
+    K32_EXPORT(GetModuleHandleW);
+    K32_EXPORT(GetModuleFileNameW);
+    K32_EXPORT(InitializeCriticalSection);
+    K32_EXPORT(InitializeCriticalSectionAndSpinCount);
+    K32_EXPORT(DeleteCriticalSection);
+    K32_EXPORT(EnterCriticalSection);
+    K32_EXPORT(TryEnterCriticalSection);
+    K32_EXPORT(LeaveCriticalSection);
+    K32_EXPORT(CreateEventW);
+    K32_EXPORT(SetEvent);
+    K32_EXPORT(ResetEvent);
+    K32_EXPORT(CreateMutexW);
+    K32_EXPORT(ReleaseMutex);
+    K32_EXPORT(CreateSemaphoreW);
+    K32_EXPORT(ReleaseSemaphore);
+    K32_EXPORT(InitializeSRWLock);
+    K32_EXPORT(AcquireSRWLockExclusive);
+    K32_EXPORT(AcquireSRWLockShared);
+    K32_EXPORT(ReleaseSRWLockExclusive);
+    K32_EXPORT(ReleaseSRWLockShared);
+    K32_EXPORT(TryAcquireSRWLockExclusive);
+    K32_EXPORT(TryAcquireSRWLockShared);
+#undef K32_EXPORT
+
+    return NULL;
 }
