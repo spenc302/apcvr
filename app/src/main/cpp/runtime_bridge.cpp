@@ -4,12 +4,49 @@
 #include <android/log.h>
 
 #include <cerrno>
+#include <condition_variable>
+#include <cstring>
 #include <mutex>
+#include <spawn.h>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include <signal.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+extern char** environ;
 
 namespace {
 constexpr char kTag[] = "APCVRRuntime";
+constexpr int kLaunchInProgress = -EINPROGRESS;
+
+std::mutex g_state_mutex;
+std::condition_variable g_state_changed;
+pid_t g_game_pid = -1;
+int g_last_exit_code = -1;
+std::string g_last_error = "No game has been launched";
+std::thread g_wait_thread;
+
 std::mutex g_surface_mutex;
 ANativeWindow* g_encoder_window = nullptr;
+
+class UtfChars {
+public:
+    UtfChars(JNIEnv* env, jstring value) : env_(env), value_(value) {
+        if (value_) chars_ = env_->GetStringUTFChars(value_, nullptr);
+    }
+    ~UtfChars() {
+        if (chars_) env_->ReleaseStringUTFChars(value_, chars_);
+    }
+    const char* get() const { return chars_; }
+private:
+    JNIEnv* env_;
+    jstring value_;
+    const char* chars_ = nullptr;
+};
 
 void release_encoder_window() {
     std::lock_guard<std::mutex> lock(g_surface_mutex);
@@ -18,34 +55,224 @@ void release_encoder_window() {
         g_encoder_window = nullptr;
     }
 }
+
+std::string join_path(const std::string& root, const char* child) {
+    return root + "/" + child;
+}
+
+std::vector<std::string> make_environment(
+    const std::string& runtime,
+    const std::string& prefix) {
+    const std::string bin = join_path(runtime, "bin");
+    const std::string lib = join_path(runtime, "lib");
+    const std::string unix_lib = join_path(lib, "wine/aarch64-unix");
+    const std::string windows_lib = join_path(lib, "wine/aarch64-windows");
+    const std::string temp = join_path(runtime, "tmp");
+
+    const std::string path = bin + ":/system/bin:/system/xbin";
+    const std::string library_path = lib + ":" + unix_lib + ":" + windows_lib;
+    const std::string dll_path = unix_lib + ":" + windows_lib;
+
+    const char* replaced[] = {
+        "PATH", "LD_LIBRARY_PATH", "WINEPREFIX", "WINEARCH", "WINEDEBUG",
+        "WINELOADER", "WINESERVER", "WINEDLLPATH", "HOME", "TMPDIR"
+    };
+    auto is_replaced = [&](const char* entry) {
+        const char* equal = std::strchr(entry, '=');
+        if (!equal) return false;
+        const std::string key(entry, static_cast<size_t>(equal - entry));
+        for (const char* item : replaced) {
+            if (key == item) return true;
+        }
+        return false;
+    };
+
+    std::vector<std::string> result;
+    for (char** item = environ; item && *item; ++item) {
+        if (!is_replaced(*item)) result.emplace_back(*item);
+    }
+    result.emplace_back("PATH=" + path);
+    result.emplace_back("LD_LIBRARY_PATH=" + library_path);
+    result.emplace_back("WINEPREFIX=" + prefix);
+    result.emplace_back("WINEARCH=win64");
+    result.emplace_back("WINEDEBUG=-all");
+    result.emplace_back("WINELOADER=" + join_path(bin, "wine"));
+    result.emplace_back("WINESERVER=" + join_path(bin, "wineserver"));
+    result.emplace_back("WINEDLLPATH=" + dll_path);
+    result.emplace_back("HOME=" + runtime);
+    result.emplace_back("TMPDIR=" + temp);
+    return result;
+}
+
+void reap_game(pid_t child) {
+    int status = 0;
+    pid_t result;
+    do {
+        result = waitpid(child, &status, 0);
+    } while (result < 0 && errno == EINTR);
+
+    int exit_code = -ECHILD;
+    std::string error;
+    if (result == child) {
+        if (WIFEXITED(status)) {
+            exit_code = WEXITSTATUS(status);
+        } else if (WIFSIGNALED(status)) {
+            exit_code = 128 + WTERMSIG(status);
+            error = "Wine process terminated by signal " +
+                    std::to_string(WTERMSIG(status));
+        }
+    } else {
+        error = std::string("waitpid failed: ") + std::strerror(errno);
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(g_state_mutex);
+        g_last_exit_code = exit_code;
+        g_last_error = error;
+        if (g_game_pid == child) g_game_pid = -1;
+    }
+    g_state_changed.notify_all();
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Wine process %d exited with code %d",
+                        static_cast<int>(child), exit_code);
+}
+
+jobject make_status(JNIEnv* env, bool running, jint pid,
+                    jint exit_code, const std::string& error) {
+    jclass status_class = env->FindClass(
+        "com/androidvrhost/windows/Win32CoreBridge$GameStatus");
+    if (status_class == nullptr) return nullptr;
+
+    jmethodID constructor = env->GetMethodID(
+        status_class, "<init>", "(ZIILjava/lang/String;)V");
+    if (constructor == nullptr) {
+        env->DeleteLocalRef(status_class);
+        return nullptr;
+    }
+
+    jstring message = error.empty() ? nullptr : env->NewStringUTF(error.c_str());
+    jobject status = env->NewObject(
+        status_class, constructor, running ? JNI_TRUE : JNI_FALSE,
+        pid, exit_code, message);
+    if (message) env->DeleteLocalRef(message);
+    env->DeleteLocalRef(status_class);
+    return status;
+}
 }  // namespace
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
-    JNIEnv* env, jobject /* thiz */, jstring game_path, jstring prefix_path) {
-    if (game_path == nullptr || prefix_path == nullptr) {
-        return -EINVAL;
+    JNIEnv* env, jobject /* thiz */, jstring game_path,
+    jstring prefix_path, jstring runtime_path) {
+    if (!game_path || !prefix_path || !runtime_path) return -EINVAL;
+
+    UtfChars game(env, game_path);
+    UtfChars prefix(env, prefix_path);
+    UtfChars runtime(env, runtime_path);
+    if (!game.get() || !prefix.get() || !runtime.get()) return -ENOMEM;
+
+    const std::string game_file(game.get());
+    const std::string prefix_dir(prefix.get());
+    const std::string runtime_dir(runtime.get());
+    const std::string wine = join_path(join_path(runtime_dir, "bin"), "wine");
+
+    if (access(wine.c_str(), X_OK) != 0) {
+        const int error = errno;
+        __android_log_print(ANDROID_LOG_ERROR, kTag,
+                            "Wine executable unavailable at %s: %s",
+                            wine.c_str(), std::strerror(error));
+        return -error;
+    }
+    if (access(game_file.c_str(), R_OK) != 0) return -errno;
+    if (access(prefix_dir.c_str(), F_OK) != 0) return -errno;
+
+    std::unique_lock<std::mutex> lock(g_state_mutex);
+    if (g_game_pid > 0) return -EBUSY;
+    if (g_wait_thread.joinable()) {
+        lock.unlock();
+        g_wait_thread.join();
+        lock.lock();
+        if (g_game_pid > 0) return -EBUSY;
     }
 
-    // Deliberately fail closed until the ARM64EC Wine/FEX runtime and Android
-    // host integration are packaged. Never fall back to the obsolete PE loader.
-    __android_log_print(ANDROID_LOG_WARN, kTag,
-                        "Game launch unavailable: Wine/FEX runtime is not packaged");
-    return -ENOSYS;
+    const std::vector<std::string> environment =
+        make_environment(runtime_dir, prefix_dir);
+    std::vector<char*> envp;
+    envp.reserve(environment.size() + 1);
+    for (const auto& item : environment) {
+        envp.push_back(const_cast<char*>(item.c_str()));
+    }
+    envp.push_back(nullptr);
+
+    char* argv[] = {
+        const_cast<char*>(wine.c_str()),
+        const_cast<char*>(game_file.c_str()),
+        nullptr
+    };
+
+    posix_spawnattr_t attributes;
+    int result = posix_spawnattr_init(&attributes);
+    if (result != 0) return -result;
+    result = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    if (result == 0) result = posix_spawnattr_setpgroup(&attributes, 0);
+
+    pid_t child = -1;
+    if (result == 0) {
+        result = posix_spawn(&child, wine.c_str(), nullptr, &attributes,
+                             argv, envp.data());
+    }
+    posix_spawnattr_destroy(&attributes);
+    if (result != 0) {
+        g_last_exit_code = -result;
+        g_last_error = std::string("Could not start Wine: ") +
+                       std::strerror(result);
+        return -result;
+    }
+
+    g_game_pid = child;
+    g_last_exit_code = kLaunchInProgress;
+    g_last_error.clear();
+    g_wait_thread = std::thread(reap_game, child);
+    lock.unlock();
+
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Started Wine process %d for %s",
+                        static_cast<int>(child), game_file.c_str());
+    return 0;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_Win32CoreBridge_nativeStopGame(
+    JNIEnv* /* env */, jobject /* thiz */) {
+    pid_t child;
+    {
+        std::lock_guard<std::mutex> lock(g_state_mutex);
+        child = g_game_pid;
+    }
+    if (child <= 0) return 0;
+
+    if (kill(-child, SIGTERM) != 0 && errno != ESRCH) return -errno;
+
+    std::unique_lock<std::mutex> lock(g_state_mutex);
+    if (!g_state_changed.wait_for(lock, std::chrono::seconds(3),
+                                  [&] { return g_game_pid != child; })) {
+        lock.unlock();
+        if (kill(-child, SIGKILL) != 0 && errno != ESRCH) return -errno;
+        lock.lock();
+        g_state_changed.wait_for(lock, std::chrono::seconds(2),
+                                 [&] { return g_game_pid != child; });
+    }
+    return g_game_pid == child ? -ETIMEDOUT : 0;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetEncoderSurface(
     JNIEnv* env, jobject /* thiz */, jobject surface) {
     ANativeWindow* next = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
-    if (surface != nullptr && next == nullptr) {
-        return JNI_FALSE;
-    }
+    if (surface != nullptr && next == nullptr) return JNI_FALSE;
 
     std::lock_guard<std::mutex> lock(g_surface_mutex);
-    if (g_encoder_window) {
-        ANativeWindow_release(g_encoder_window);
-    }
+    if (g_encoder_window) ANativeWindow_release(g_encoder_window);
     g_encoder_window = next;
     return JNI_TRUE;
 }
@@ -54,31 +281,17 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_androidvrhost_windows_Win32CoreBridge_nativeInjectHaptic(
     JNIEnv* /* env */, jobject /* thiz */, jstring /* session_id */,
     jint /* controller */, jfloat /* amplitude */, jlong /* duration_ms */) {
-    // Controller/haptic transport is implemented by the Quest input service.
+    // Quest controller/haptic transport is implemented by the input service.
 }
 
 extern "C" JNIEXPORT jobject JNICALL
 Java_com_androidvrhost_windows_Win32CoreBridge_nativeGetGameStatus(
     JNIEnv* env, jobject /* thiz */, jstring /* session_id */) {
-    jclass status_class = env->FindClass(
-        "com/androidvrhost/windows/Win32CoreBridge$GameStatus");
-    if (status_class == nullptr) {
-        return nullptr;
-    }
-    jmethodID constructor = env->GetMethodID(
-        status_class, "<init>", "(ZIILjava/lang/String;)V");
-    if (constructor == nullptr) {
-        env->DeleteLocalRef(status_class);
-        return nullptr;
-    }
-    jstring message = env->NewStringUTF(
-        "ARM64EC Wine/FEX runtime is not packaged yet");
-    jobject status = env->NewObject(
-        status_class, constructor, JNI_FALSE, static_cast<jint>(-1),
-        static_cast<jint>(-ENOSYS), message);
-    env->DeleteLocalRef(message);
-    env->DeleteLocalRef(status_class);
-    return status;
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    const bool running = g_game_pid > 0;
+    return make_status(env, running,
+                       running ? static_cast<jint>(g_game_pid) : -1,
+                       static_cast<jint>(g_last_exit_code), g_last_error);
 }
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
@@ -86,5 +299,12 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /* vm */, void* /* reserved
 }
 
 extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserved */) {
+    pid_t child = -1;
+    {
+        std::lock_guard<std::mutex> lock(g_state_mutex);
+        child = g_game_pid;
+    }
+    if (child > 0) kill(-child, SIGKILL);
+    if (g_wait_thread.joinable()) g_wait_thread.join();
     release_encoder_window();
 }
