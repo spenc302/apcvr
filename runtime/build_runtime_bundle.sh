@@ -12,7 +12,9 @@ BUNDLE="$STAGE/apcvr-runtime"
 ARCHIVE="$STAGE/apcvr-runtime.zip"
 
 for path in "$WINE/bin/wine" "$WINE/bin/wineboot" "$WINE/bin/wineserver" \
-            "$WINE/lib/wine/aarch64-unix" \
+            "$WINE/lib/wine/aarch64-unix/ntdll.so" \
+            "$WINE/lib/wine/aarch64-unix/wineandroid.so" \
+            "$WINE/lib/wine/aarch64-windows/wineandroid.drv" \
             "$FEX/build-arm64ec/usr/lib/wine/aarch64-windows/libarm64ecfex.dll"; do
   [[ -e "$path" ]] || { echo "Required runtime build output missing: $path" >&2; exit 2; }
 done
