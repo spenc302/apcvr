@@ -16,6 +16,7 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [x] Add a minimal Android JNI host library, encoder-window ownership boundary, and basic launcher UI.
 - [x] Add an Android NDK CI workflow to compile the ARM64 JNI bridge (workflow run still pending).
 - [x] Add JNI Wine process launch/stop/status lifecycle and prefix initialization (requires a complete runtime bundle; game launch remains unvalidated).
+- [x] Add an experimental Wine Android Vulkan WSI source patch mapping Win32 surfaces to Android native windows.
 - [ ] Validate the candidate FEX/Wine pair on an ARM64 Linux worker.
 - [ ] Verify Wine loads FEX's ARM64EC module and execute a minimal x86-64 Windows test program.
 - [ ] Validate the 32-bit WoW64 module separately; it is experimental and not part of the initial game target.
@@ -26,6 +27,7 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [ ] Execute the Bionic Wine build on a cloud worker, build FEX and both graphics components, and validate their outputs.
 - [ ] Run and validate the Android/Bionic Wine build and FEX ARM64EC module builds on cloud workers; the separate glibc broker path is retained only as fallback.
 - [ ] Define and implement the Android/Wine Unix-side host bridge.
+- [ ] Build/test the Android Vulkan WSI patch and integrate WineActivity/JVM execution; the current JNI child-process launcher cannot use the Android driver's Java window callbacks.
 - [ ] Implement and validate Vulkan presentation to the MediaCodec encoder path; the current JNI only retains the encoder `ANativeWindow`.
 - [ ] Package runtime files, Wine prefix template, licenses, and runtime configuration.
 - [ ] Add ARM64 Linux CI build and artifact verification.
