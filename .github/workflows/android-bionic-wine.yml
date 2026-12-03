@@ -25,7 +25,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential git wget curl unzip flex bison gettext \
             autoconf automake libtool pkg-config mingw-w64 \
-            gcc-multilib g++-multilib libfreetype6-dev libpng-dev zlib1g-dev
+            gcc-multilib g++-multilib libfreetype6-dev libfreetype6-dev:i386 libpng-dev libpng-dev:i386 \
+            zlib1g-dev zlib1g-dev:i386
 
       - name: Build Android/Bionic Wine with ARM64EC support
         run: bash runtime/build_android_bionic_wine.sh
