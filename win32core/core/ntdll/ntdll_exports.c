@@ -75,7 +75,7 @@ void KiUserExceptionDispatcher(void* context, void* record) {
 }
 
 void* ntdll_get_export(const char* name) {
-    if (!name) return NULL;
+    if (!name || (uintptr_t)name <= 0xffff) return NULL;
 
 #define NTDLL_EXPORT(symbol) if (strcmp(name, #symbol) == 0) return (void*)symbol
     NTDLL_EXPORT(NtAllocateVirtualMemory);
