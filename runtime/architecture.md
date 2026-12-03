@@ -59,34 +59,33 @@ integration. It must be reconciled with Wine's WSI/Unix-driver boundary and
 Android's Vulkan surface rules. Android ELF DXVK builds and Windows ARM64EC
 DXVK DLL builds are different artifacts.
 
-## Android host boundary — unresolved runtime ABI gate
+## Android host boundary — Bionic Wine is the preferred path
 
-The current Wine/FEX build scaffold targets **ARM64 Linux with a glibc
-userspace**, following the upstream FEX ARM64EC build model. It does not yet
-produce Android-Bionic Wine binaries. This distinction is critical: an
-Android app cannot safely load Bionic `libvulkan.so`, `libandroid.so`, or
-MediaCodec libraries into a glibc Wine process as though they shared one ABI.
+The earlier ARM64 Linux/glibc build scaffold remains available as a reference,
+but it is no longer the primary Android direction. APCVR now pins the
+GameNative Wine Android/Bionic branch and includes
+`runtime/build_android_bionic_wine.sh`. That reference build uses the Android
+NDK for Wine's Unix ELF side, ARM64EC/AArch64/i386 PE targets, llvm-mingw, and
+a Termux sysroot. The upstream build helper currently disables
+`wineandroid.drv`; APCVR still needs its own Android host/window bridge.
 
-Before packaging, choose and validate one of these host strategies:
+This is a more direct fit than loading Bionic libraries into a separate glibc
+process. It is nevertheless experimental: the APCVR build has not run, and
+the selected Wine branch, FEX ARM64EC module, and graphics DLLs have not yet
+been validated together.
 
-1. **Native Android/Bionic Wine port:** build the Wine Unix side and required
-   native libraries for Android's Bionic ABI, retaining the ARM64EC Windows
-   DLL/FEX module integration. This is the preferred end state if the selected
-   Wine fork can be ported cleanly.
-2. **Separate glibc runtime process plus Android broker:** run Wine/FEX inside
-   a controlled ARM64 glibc userspace and communicate with a Bionic Android
-   service over a documented IPC boundary. Vulkan presentation, native-window
-   ownership, encoder integration, and input must cross that boundary through
-   explicit handles/protocols; do not pass raw Bionic pointers into glibc.
+The glibc runtime plus Android broker remains a fallback only. If used, Vulkan
+presentation, native-window ownership, encoder integration, and input must
+cross the boundary through explicit IPC and transferable handles; never pass
+raw Bionic pointers into a glibc process.
 
-The repository currently implements neither strategy. The JNI library only
-retains an `ANativeWindow` reference and returns `-ENOSYS` for game launch.
-
-The encoder surface must be treated as an external producer surface with
-explicit ownership. Verify Vulkan surface support. If direct presentation is
-unavailable, use a GPU copy/interop stage into a Vulkan-presentable Android
-surface or a GLES/EGL path. Never assume that creating a MediaCodec input
-surface makes it a valid Vulkan swapchain target.
+The JNI library currently only retains an `ANativeWindow` reference and
+returns `-ENOSYS` for game launch. The encoder surface must be treated as an
+external producer surface with explicit ownership. Verify Vulkan surface
+support. If direct presentation is unavailable, implement a GPU copy/interop
+stage into a Vulkan-presentable Android surface or a GLES/EGL path. Never
+assume that a MediaCodec input surface is automatically a valid Vulkan
+swapchain target.
 
 ## Legacy implementation
 
