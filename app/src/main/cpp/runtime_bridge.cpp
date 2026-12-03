@@ -84,3 +84,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeGetGameStatus(
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
     return JNI_VERSION_1_6;
 }
+
+extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserved */) {
+    release_encoder_window();
+}
