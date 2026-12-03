@@ -2,9 +2,10 @@
 
 ## Selected execution model
 
-The primary 64-bit Windows game path is **native AArch64 Wine + FEX ARM64EC**.
-Wine is built as native AArch64 Linux code in the current scaffold; those
-outputs target glibc and are not directly Android-Bionic binaries. FEX supplies
+The primary 64-bit Windows game path is **native Android/Bionic AArch64 Wine + FEX ARM64EC**.
+The preferred Wine source is the pinned GameNative Android/Bionic branch, built
+with the Android NDK and Termux sysroot. The older ARM64 Linux/glibc scaffold
+remains as a reference only. FEX supplies
 the ARM64EC CPU-emulation module that executes x86-64 Windows application code while allowing compatible
 ARM64 Windows libraries to participate in the same process.
 
@@ -22,7 +23,8 @@ the CPU compatibility backend, not a replacement for Wine.
 | Component | Source | Role |
 |---|---|---|
 | FEX | https://github.com/FEX-Emu/FEX | x86-64 Windows instruction translation through ARM64EC |
-| ARM64EC Wine fork | https://github.com/bylaws/wine/tree/upstream-arm64ec | Wine changes required for the FEX ARM64EC integration |
+| Android/Bionic ARM64EC Wine | https://github.com/GameNative/wine/tree/wine-11.3 | Android/Bionic Wine host with ARM64EC PE support |
+| Glibc ARM64EC Wine reference | https://github.com/bylaws/wine/tree/upstream-arm64ec | Linux/glibc reference build only |
 | DXVK | https://github.com/spenc302/dxvk | D3D9/10/11 to Vulkan; project fork, Windows ARM64EC build still required |
 | VKD3D-Proton | https://github.com/HansKristian-Work/vkd3d-proton | D3D12 to Vulkan; Windows ARM64EC build still required |
 | Wine upstream reference | https://gitlab.winehq.org/wine/wine | API/runtime baseline and upstream comparison |
@@ -31,11 +33,13 @@ the CPU compatibility backend, not a replacement for Wine.
 
 The current candidate source revisions are recorded in
 [sources.lock.json](sources.lock.json). FEX is pinned to the FEX-2611.1 release.
-The Wine fork is pinned to the observed `upstream-arm64ec` branch commit.
-These are reproducible candidate pins, **not yet a verified compatible pair**.
+The Android/Bionic Wine fork is pinned to the GameNative `wine-11.3` commit;
+the glibc fork remains a separate reference pin. These are reproducible
+candidate pins, **not yet a verified compatible pair**.
 
-See [BUILDING.md](BUILDING.md) for the ARM64 Linux build prerequisites,
-[build_arm64ec.sh](build_arm64ec.sh) for Wine/FEX, and
+See [BUILDING.md](BUILDING.md) for the preferred Android/Bionic cloud build
+and the older glibc reference build, [build_android_bionic_wine.sh](build_android_bionic_wine.sh)
+for Bionic Wine, [build_arm64ec.sh](build_arm64ec.sh) for the glibc/FEX reference, and
 [GRAPHICS_BUILD.md](GRAPHICS_BUILD.md) for the DXVK/VKD3D-Proton ARM64EC DLL builds.
 
 The FEX guide builds two Windows modules:
@@ -59,10 +63,10 @@ custom import resolver.
 
 ## Android host boundary
 
-Wine/FEX must run as native ARM64 Linux-side components packaged for Android.
-The current Linux build outputs target glibc, while the Android app targets Bionic.
-A native Android Wine port or a separate glibc process with an explicit Android
-broker must be selected before runtime packaging. The app must not load Android
+Wine should run as native Android/Bionic ARM64 code. The repository now pins
+a Bionic Wine source and includes a cloud build scaffold; the Bionic runtime
+has not yet been built or validated. The glibc process plus Android broker is
+retained only as a fallback. The app must not load Android
 Bionic Vulkan or media libraries directly into an incompatible glibc process.
 Define a narrow host bridge for:
 - Vulkan instance/device and surface/presentation integration;
