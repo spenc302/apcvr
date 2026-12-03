@@ -21,6 +21,7 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [x] Add a Wine-prefix setup helper for the FEX ARM64EC module and graphics DLL overrides.
 - [x] Add CI structural checks for source pins, cross files, and shell-script syntax.
 - [ ] Execute Wine/FEX and both graphics builds on an ARM64 Linux worker and validate their PE outputs.
+- [ ] Select and validate the Android-Bionic Wine port versus separate glibc runtime + Android broker strategy.
 - [ ] Define and implement the Android/Wine Unix-side host bridge.
 - [ ] Implement and validate Vulkan presentation to the MediaCodec encoder path.
 - [ ] Package runtime files, Wine prefix template, licenses, and runtime configuration.
