@@ -3,8 +3,9 @@
 ## Selected execution model
 
 The primary 64-bit Windows game path is **native AArch64 Wine + FEX ARM64EC**.
-Wine runs as native ARM64 Linux code. FEX supplies the ARM64EC CPU-emulation
-module that executes x86-64 Windows application code while allowing compatible
+Wine is built as native AArch64 Linux code in the current scaffold; those
+outputs target glibc and are not directly Android-Bionic binaries. FEX supplies
+the ARM64EC CPU-emulation module that executes x86-64 Windows application code while allowing compatible
 ARM64 Windows libraries to participate in the same process.
 
 This is distinct from:
@@ -70,7 +71,9 @@ Define a narrow host bridge for:
 - Quest transport, controller input, and haptics;
 - filesystem/prefix paths, process lifecycle, and logs.
 
-The bridge must respect Android ABI and synchronization/lifetime rules. A
+The bridge must respect Android ABI and synchronization/lifetime rules. The
+Bionic-versus-glibc runtime strategy is still an explicit unresolved gate; see
+[architecture.md](architecture.md). A
 MediaCodec `createInputSurface()` is not automatically Vulkan-presentable:
 query presentation support and implement a tested intermediate image-copy or
 EGL/GLES bridge if direct presentation is unsupported.
