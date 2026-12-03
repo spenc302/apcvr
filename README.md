@@ -24,10 +24,10 @@ This direction deliberately does **not** use Box64 + x86-64 Linux Wine, an x86-6
 
 ## Important status
 
-The repository has been realigned to the ARM64 Wine + FEX design, but this is not yet a runnable Windows game runtime. The Android/Bionic Wine build, FEX ARM64EC module, Windows-format DXVK/VKD3D components, runtime dependency closure, and end-to-end graphics/encoder bridge still need to be built and integrated. No build or device test is claimed by this documentation change.
+The repository has been realigned to the ARM64 Wine + FEX design, but this is not yet a runnable Windows game runtime. The Android/Bionic Wine build, FEX ARM64EC module, Windows-format DXVK/VKD3D components, and runtime dependency closure still need successful cloud builds and packaging. The Android app shell and native process lifecycle exist, but end-to-end game execution, Vulkan/MediaCodec presentation, and Quest transport remain unvalidated. No build or device test is claimed by this documentation change.
 
 Start with [runtime/README.md](runtime/README.md), then see [runtime/BUILDING.md](runtime/BUILDING.md), [runtime/architecture.md](runtime/architecture.md), and [runtime/PORTING_STATUS.md](runtime/PORTING_STATUS.md).
 
 ## Build the Android shell
 
-The Android app now builds a small `libapcvr_runtime.so` JNI host bridge from `app/src/main/cpp/`. This bridge owns the Android encoder-window reference and exposes the Kotlin JNI methods, but deliberately returns `-ENOSYS` for game launch until Wine/FEX is packaged. It does not execute games. The legacy `win32core` CMake target remains excluded.
+The Android app now has a basic launcher UI for importing a runtime ZIP and game executable, initializing a Wine prefix, and starting/stopping/monitoring a Wine process. The JNI bridge owns the encoder-window reference and the native Wine process lifecycle. It requires a complete runtime bundle in app-private storage; game launch has not yet been validated. The Quest encoder surface is not yet connected to Wine/Vulkan presentation or Quest transport. The legacy `win32core` CMake target remains excluded.
