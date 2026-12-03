@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+RUNTIME="$ROOT/runtime"
+WORK="\${APCVR_FEX_WORK:-$RUNTIME/work/fex-arm64ec}"
+STAGE="\${APCVR_FEX_STAGE:-$RUNTIME/stage/fex-arm64ec}"
+LOCK="$RUNTIME/sources.lock.json"
+SOURCE="$WORK/FEX"
+TOOLCHAIN="$WORK/llvm-mingw-20250920-ucrt-ubuntu-22.04-aarch64"
+
+for tool in git curl tar cmake ninja python3; do
+  command -v "$tool" >/dev/null || { echo "Missing build tool: $tool" >&2; exit 2; }
+done
+if [[ "$(uname -m)" != "aarch64" && "$(uname -m)" != "arm64" ]]; then
+  echo "FEX's documented ARM64EC module build requires an ARM64 Linux worker." >&2
+  exit 2
+fi
+
+read_lock_value() {
+  python3 - "$LOCK" "$@" <<'PY'
+import json, sys
+data=json.load(open(sys.argv[1]))
+node=data[sys.argv[2]]
+for key in sys.argv[3:]:
+    node=node[key]
+print(node)
+PY
+}
+FEX_URL="$(read_lock_value sources fex url)"
+FEX_COMMIT="$(read_lock_value sources fex commit)"
+TOOLCHAIN_URL="$(read_lock_value android_bionic_build fex_llvm_mingw url)"
+
+mkdir -p "$WORK"
+if [[ ! -s "$WORK/llvm-mingw.tar.xz" ]]; then
+  curl --fail --location --retry 3 "$TOOLCHAIN_URL" --output "$WORK/llvm-mingw.tar.xz"
+fi
+if [[ ! -x "$TOOLCHAIN/bin/arm64ec-w64-mingw32-clang++" ]]; then
+  rm -rf "$WORK/llvm-unpack"
+  mkdir -p "$WORK/llvm-unpack"
+  tar -xJf "$WORK/llvm-mingw.tar.xz" -C "$WORK/llvm-unpack"
+  found="$(find "$WORK/llvm-unpack" -mindepth 1 -maxdepth 1 -type d | head -n1)"
+  [[ -n "$found" ]] || { echo "Could not locate extracted llvm-mingw directory." >&2; exit 2; }
+  rm -rf "$TOOLCHAIN"
+  mv "$found" "$TOOLCHAIN"
+fi
+export PATH="$TOOLCHAIN/bin:$PATH"
+
+for tool in arm64ec-w64-mingw32-clang arm64ec-w64-mingw32-clang++ \
+            arm64ec-w64-mingw32-ar arm64ec-w64-mingw32-windres \
+            aarch64-w64-mingw32-clang aarch64-w64-mingw32-clang++ \
+            aarch64-w64-mingw32-ar aarch64-w64-mingw32-windres; do
+  command -v "$tool" >/dev/null || { echo "Missing llvm-mingw tool: $tool" >&2; exit 2; }
+done
+
+if [[ ! -d "$SOURCE/.git" ]]; then
+  git clone --filter=blob:none "$FEX_URL" "$SOURCE"
+fi
+git -C "$SOURCE" fetch --depth=1 origin "$FEX_COMMIT"
+git -C "$SOURCE" checkout --detach "$FEX_COMMIT"
+git -C "$SOURCE" reset --hard "$FEX_COMMIT"
+git -C "$SOURCE" clean -fdx
+git -C "$SOURCE" submodule update --init --recursive
+test "$(git -C "$SOURCE" rev-parse HEAD)" = "$FEX_COMMIT"
+
+mkdir -p "$STAGE"
+build_module() {
+  local build="$1" triple="$2"
+  cmake -S "$SOURCE" -B "$WORK/$build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$SOURCE/Data/CMake/toolchain_mingw.cmake" \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DCMAKE_INSTALL_LIBDIR=lib/wine/aarch64-windows \
+    -DMINGW_TRIPLE="$triple" \
+    -DENABLE_LTO=False \
+    -DBUILD_TESTING=False \
+    -DENABLE_JEMALLOC_GLIBC_ALLOC=False \
+    -DTUNE_CPU=none
+  cmake --build "$WORK/$build" --parallel
+  DESTDIR="$STAGE/$build" cmake --install "$WORK/$build"
+}
+build_module build-arm64ec arm64ec-w64-mingw32
+# The AArch64 WoW64 module is retained as an experimental 32-bit path.
+build_module build-wow64 aarch64-w64-mingw32
+printf '%s\n' "$FEX_COMMIT" > "$STAGE/fex-source-commit.txt"
+
+cat <<EOF
+FEX Windows modules staged at:
+  $STAGE/build-arm64ec/usr/lib/wine/aarch64-windows
+  $STAGE/build-wow64/usr/lib/wine/aarch64-windows
+
+The ARM64EC module is required for x86-64 Windows applications. The WoW64
+module is experimental and does not imply validated 32-bit game support.
+EOF
