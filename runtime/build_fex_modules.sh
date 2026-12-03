@@ -33,7 +33,10 @@ TOOLCHAIN_URL="$(read_lock_value android_bionic_build fex_llvm_mingw url)"
 
 mkdir -p "$WORK"
 if [[ ! -s "$WORK/llvm-mingw.tar.xz" ]]; then
-  curl --fail --location --retry 3 "$TOOLCHAIN_URL" --output "$WORK/llvm-mingw.tar.xz"
+  partial="$WORK/llvm-mingw.tar.xz.part"
+  rm -f "$partial"
+  curl --fail --location --retry 3 "$TOOLCHAIN_URL" --output "$partial"
+  mv "$partial" "$WORK/llvm-mingw.tar.xz"
 fi
 if [[ ! -x "$TOOLCHAIN/bin/arm64ec-w64-mingw32-clang++" ]]; then
   rm -rf "$WORK/llvm-unpack"
