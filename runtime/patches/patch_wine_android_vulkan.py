@@ -25,8 +25,8 @@ replace_once(
 )
 replace_once(
     "dlls/ntdll/unix/loader.c",
-    '    char error[1024];\\n',
-    '    char error[1024];\\n    error[0] = 0;\\n'
+    '    char error[1024];\n',
+    '    char error[1024];\n    error[0] = 0;\n'
 )
 replace_once(
     "dlls/wineandroid.drv/Makefile.in",
