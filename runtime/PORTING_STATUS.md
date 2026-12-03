@@ -11,6 +11,7 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [x] Add candidate pinned FEX and ARM64EC Wine source revisions.
 - [x] Add an ARM64 Linux source-build script for Wine and the FEX Windows modules.
 - [x] Add a minimal Android JNI host library and encoder-window ownership boundary.
+- [x] Add an Android NDK CI workflow to compile the ARM64 JNI bridge (workflow run still pending).
 - [ ] Connect the JNI launch/status methods to the packaged Wine/FEX runtime (launch currently returns `-ENOSYS`).
 - [ ] Validate the candidate FEX/Wine pair on an ARM64 Linux worker.
 - [ ] Verify Wine loads FEX's ARM64EC module and execute a minimal x86-64 Windows test program.
