@@ -226,6 +226,7 @@ UINT ANDROID_VulkanInit(UINT version, void *vulkan_handle,
     if (android_vulkan_loader)
         android_get_instance_proc_addr =
             (PFN_vkGetInstanceProcAddr)dlsym(android_vulkan_loader, "vkGetInstanceProcAddr");
+    if (!android_get_instance_proc_addr) android_vulkan_loader = NULL;
     *driver_funcs = &android_vulkan_driver_funcs;
     return STATUS_SUCCESS;
 }
