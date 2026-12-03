@@ -18,7 +18,9 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [ ] Validate the 32-bit WoW64 module separately; it is experimental and not part of the initial game target.
 - [x] Add a pinned DXVK ARM64EC Meson cross file and build script.
 - [x] Add a pinned VKD3D-Proton ARM64EC Meson cross file and build script.
-- [ ] Execute both graphics builds on an ARM64 Linux worker and validate their PE outputs.
+- [x] Add a Wine-prefix setup helper for the FEX ARM64EC module and graphics DLL overrides.
+- [x] Add CI structural checks for source pins, cross files, and shell-script syntax.
+- [ ] Execute Wine/FEX and both graphics builds on an ARM64 Linux worker and validate their PE outputs.
 - [ ] Define and implement the Android/Wine Unix-side host bridge.
 - [ ] Implement and validate Vulkan presentation to the MediaCodec encoder path.
 - [ ] Package runtime files, Wine prefix template, licenses, and runtime configuration.
