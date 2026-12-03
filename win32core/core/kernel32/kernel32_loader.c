@@ -4,8 +4,8 @@
 #include <stdint.h>
 #include <string.h>
 #include <strings.h>
-#include "../../ntdll/ntdll_syscalls.h"
-#include "../../loader/pe_loader.h"
+#include "ntdll/ntdll_syscalls.h"
+#include "loader/pe_loader.h"
 
 static void* g_module_handles[256] = {0};
 static int g_module_count = 0;
