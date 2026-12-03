@@ -12,22 +12,11 @@ android {
         minSdk = 30
         targetSdk = 35
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
-        externalNativeBuild {
-            cmake {
-                arguments += listOf("-DANDROID_STL=c++_shared")
-                cppFlags += listOf("-std=c++17")
-            }
-        }
     }
 
-    externalNativeBuild {
-        cmake {
-            path = file("../win32core/build/CMakeLists.txt")
-            version = "3.22.1"
-        }
-    }
-
+    // Native runtime artifacts will be packaged after the ARM64 Wine/FEX
+    // runtime and Android host bridge are built. Do not compile legacy win32core.
     sourceSets["main"].jniLibs.srcDir("src/main/jniLibs")
 }
