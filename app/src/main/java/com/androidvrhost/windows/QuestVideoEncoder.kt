@@ -1,6 +1,7 @@
 package com.androidvrhost.windows
 
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.view.Surface
 import java.nio.ByteBuffer
@@ -47,31 +48,33 @@ object QuestVideoEncoder {
             ).apply {
                 setInteger(
                     MediaFormat.KEY_COLOR_FORMAT,
-                    MediaCodecInfoSurface.COLOR_FORMAT
+                    MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
                 )
                 setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, iFrameIntervalSeconds)
             }
 
-            createdCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-            createdCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            createdSurface = createdCodec.createInputSurface()
-            createdCodec.start()
+            val newCodec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            createdCodec = newCodec
+            newCodec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val newSurface = newCodec.createInputSurface()
+            createdSurface = newSurface
+            newCodec.start()
 
             // Install the native window before launching DXVK/game rendering.
-            if (!Win32CoreBridge.setEncoderSurface(createdSurface)) {
-                createdCodec.stop()
-                createdCodec.release()
-                createdSurface.release()
+            if (!Win32CoreBridge.setEncoderSurface(newSurface)) {
+                newCodec.stop()
+                newCodec.release()
+                newSurface.release()
                 return false
             }
 
-            codec = createdCodec
-            inputSurface = createdSurface
+            codec = newCodec
+            inputSurface = newSurface
             draining = true
 
-            val activeCodec = createdCodec
+            val activeCodec = newCodec
             drainThread = Thread(
                 { drainEncodedOutput(activeCodec) },
                 "QuestVideoEncoder"
@@ -166,7 +169,4 @@ object QuestVideoEncoder {
         }
     }
 
-    private object MediaCodecInfoSurface {
-        const val COLOR_FORMAT = 0x7F000789 // COLOR_FormatSurface
-    }
 }
