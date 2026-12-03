@@ -2,7 +2,7 @@
 
 #include <dlfcn.h>
 #include <stdint.h>
-#include <mutex>
+#include <pthread.h>
 #include <strings.h>
 
 namespace {
@@ -19,7 +19,7 @@ DxvkModule g_modules[] = {
     { "d3d10core.dll",  "libdxvk_d3d10core.so",  nullptr },
 };
 
-std::mutex g_moduleMutex;
+pthread_mutex_t g_moduleMutex = PTHREAD_MUTEX_INITIALIZER;
 
 void* resolveFromModule(const char* dllName, const char* symbolName) {
     if (!dllName || !symbolName)
@@ -36,15 +36,14 @@ void* resolveFromModule(const char* dllName, const char* symbolName) {
         if (strcasecmp(dllName, module.dll) != 0)
             continue;
 
-        std::lock_guard<std::mutex> lock(g_moduleMutex);
+        pthread_mutex_lock(&g_moduleMutex);
 
-        if (!module.handle) {
+        if (!module.handle)
             module.handle = dlopen(module.soname, RTLD_NOW | RTLD_LOCAL);
-            if (!module.handle)
-                return nullptr;
-        }
 
-        return dlsym(module.handle, symbolName);
+        void* address = module.handle ? dlsym(module.handle, symbolName) : nullptr;
+        pthread_mutex_unlock(&g_moduleMutex);
+        return address;
     }
 
     /* DXVK does not provide d3d10.dll or d3d10_1.dll export shims.
