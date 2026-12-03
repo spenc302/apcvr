@@ -28,7 +28,7 @@ find_dll() {
   printf '%s\n' "$found"
 }
 
-FEX_ROOT="$STAGE/fex-build-arm64ec"
+FEX_ROOT="$STAGE/fex-arm64ec/build-arm64ec"
 DXVK_ROOT="$STAGE/dxvk-arm64ec"
 VKD3D_ROOT="$STAGE/vkd3d-arm64ec"
 
