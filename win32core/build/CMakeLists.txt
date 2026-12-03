@@ -86,6 +86,8 @@ target_compile_options(win32core PRIVATE
     -Wl,--no-undefined
     -DANDROID
     -D__ANDROID_API__=30
+    -DDXVK_WSI_ANDROID
+    -DVK_USE_PLATFORM_ANDROID_KHR
 )
 
 # Find DXVK static libs
