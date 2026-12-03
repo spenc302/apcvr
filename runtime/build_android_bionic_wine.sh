@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNTIME="$ROOT/runtime"
-WORK="\${APCVR_BIONIC_WORK:-$RUNTIME/work/android-bionic}"
-STAGE="\${APCVR_BIONIC_STAGE:-$RUNTIME/stage/android-bionic-wine}"
+WORK="${APCVR_BIONIC_WORK:-$RUNTIME/work/android-bionic}"
+STAGE="${APCVR_BIONIC_STAGE:-$RUNTIME/stage/android-bionic-wine}"
 LOCK="$RUNTIME/sources.lock.json"
 BUILD_HOME="$WORK/home"
 SOURCE="$WORK/wine"
