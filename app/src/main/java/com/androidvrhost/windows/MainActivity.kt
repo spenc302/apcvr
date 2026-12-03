@@ -31,8 +31,9 @@ class MainActivity : Activity() {
         gamesDirectory.mkdirs()
         defaultPrefix.mkdirs()
 
-        bridgeReady = Win32CoreBridge.initialize(this)
-        Win32CoreBridge.setRuntimeDirectory(defaultRuntime)
+        val nativeBridgeLoaded = Win32CoreBridge.initialize(this)
+        if (nativeBridgeLoaded) Win32CoreBridge.setRuntimeDirectory(defaultRuntime)
+        bridgeReady = true
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -50,10 +51,10 @@ class MainActivity : Activity() {
         })
 
         status = TextView(this).apply {
-            text = if (bridgeReady) {
-                "Native host bridge loaded. Import a runtime bundle to continue."
+            text = if (nativeBridgeLoaded) {
+                "Android Wine activity and optional native host bridge are ready. Import a runtime bundle."
             } else {
-                "Native host bridge failed to load."
+                "Android Wine activity is ready. Optional native bridge did not load."
             }
             textSize = 14f
         }
@@ -84,6 +85,7 @@ class MainActivity : Activity() {
         prefixPath = EditText(this).apply {
             setSingleLine(true)
             setText(defaultPrefix.absolutePath)
+            isEnabled = false
         }
         content.addView(prefixPath, params())
 
@@ -249,10 +251,6 @@ class MainActivity : Activity() {
     }
 
     private fun startWineActivity(mode: String, target: String?, requestCode: Int) {
-        if (!bridgeReady) {
-            showMessage("Native bridge is unavailable.")
-            return
-        }
         if (!File(defaultRuntime, "lib/wine/aarch64-unix/ntdll.so").isFile) {
             showMessage("Import a complete Android/Bionic runtime bundle first.")
             return
