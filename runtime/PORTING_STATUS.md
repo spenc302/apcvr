@@ -10,6 +10,8 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [x] Stop building the old handcrafted `win32core` target as part of the Android app.
 - [x] Add candidate pinned FEX and ARM64EC Wine source revisions.
 - [x] Add an ARM64 Linux source-build script for Wine and the FEX Windows modules.
+- [x] Add a minimal Android JNI host library and encoder-window ownership boundary.
+- [ ] Connect the JNI launch/status methods to the packaged Wine/FEX runtime (launch currently returns `-ENOSYS`).
 - [ ] Validate the candidate FEX/Wine pair on an ARM64 Linux worker.
 - [ ] Verify Wine loads FEX's ARM64EC module and execute a minimal x86-64 Windows test program.
 - [ ] Validate the 32-bit WoW64 module separately; it is experimental and not part of the initial game target.
