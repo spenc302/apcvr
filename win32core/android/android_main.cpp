@@ -1,6 +1,8 @@
 #include <jni.h>
 #include <android/log.h>
 #include <android/native_activity.h>
+#include <android/native_window_jni.h>
+#include "wsi/wsi_android.h"
 #include "../../loader/pe_loader.h"
 #include "../../ntdll/ntdll_syscalls.h"
 #include "../../handle/handle_table.h"
@@ -71,6 +73,26 @@ extern "C" {
         env->ReleaseStringUTFChars(prefixPath, prefix_path);
         env->DeleteGlobalRef(g_activity);
         return result;
+    }
+
+    JNIEXPORT jboolean JNICALL Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetEncoderSurface(
+        JNIEnv* env, jobject, jobject surface) {
+        ANativeWindow* window = nullptr;
+
+        if (surface != nullptr) {
+            window = ANativeWindow_fromSurface(env, surface);
+            if (window == nullptr) {
+                LOGI("Could not obtain ANativeWindow from encoder Surface");
+                return JNI_FALSE;
+            }
+        }
+
+        dxvk::wsi::setAndroidNativeWindow(window);
+
+        if (window != nullptr)
+            ANativeWindow_release(window);
+
+        return JNI_TRUE;
     }
 
     JNIEXPORT void JNICALL Java_com_androidvrhost_windows_Win32CoreBridge_nativeInjectHaptic(
