@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <dlfcn.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <strings.h>
 #include "../../ntdll/ntdll_syscalls.h"
@@ -130,7 +131,7 @@ void call_dll_entry(HMODULE hModule, DWORD reason, LPVOID reserved) {
 
 /* PE import resolver for the built-in kernel32 surface. */
 void* kernel32_get_export(const char* name) {
-    if (!name) return NULL;
+    if (!name || (uintptr_t)name <= 0xffff) return NULL;
 
 #define K32_EXPORT(symbol) if (strcasecmp(name, #symbol) == 0) return (void*)symbol
     K32_EXPORT(CreateFileW);
