@@ -19,7 +19,11 @@ built and smoke-tested together before being promoted to a supported runtime.
 - CMake, Ninja, Make, Git, Python 3
 - Wine build dependencies for the selected distribution
 - An ARM64-hosted `llvm-mingw` toolchain with ARM64EC and AArch64 Windows
-  targets; set `LLVM_MINGW_BIN` to its `bin` directory
+  targets and the prefixed Clang/Clang++ plus binutils drivers; set
+  `LLVM_MINGW_BIN` to its `bin` directory
+- The generic `clang` and `clang++` drivers from that toolchain must also be
+  on `PATH`; Wine's documented `--with-mingw=clang` configure mode uses them
+  to target each enabled PE architecture
 - Enough disk space for two FEX build trees and a Wine build tree
 
 ## Run
