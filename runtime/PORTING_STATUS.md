@@ -22,7 +22,7 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [x] Add a pinned VKD3D-Proton ARM64EC Meson cross file and build script.
 - [x] Add a Wine-prefix setup helper for the FEX ARM64EC module and graphics DLL overrides.
 - [x] Add CI structural checks for source pins, cross files, and shell-script syntax.
-- [ ] Execute Wine/FEX and both graphics builds on an ARM64 Linux worker and validate their PE outputs.
+- [ ] Execute the Bionic Wine build on a cloud worker, build FEX and both graphics components, and validate their outputs.
 - [ ] Run and validate the Android/Bionic Wine build on a cloud worker; the separate glibc broker path is retained only as fallback.
 - [ ] Define and implement the Android/Wine Unix-side host bridge.
 - [ ] Implement and validate Vulkan presentation to the MediaCodec encoder path.
@@ -33,7 +33,7 @@ Last architecture/build-scaffold update: 2026-12-03.
 ## Explicitly not complete
 
 The repository now contains candidate source pins and build-stage scripts, but
-no FEX binary, ARM64EC Wine binary, Wine prefix, Windows-format DXVK/VKD3D DLL,
+no FEX binary, Android/Bionic ARM64EC Wine binary, Wine prefix, Windows-format DXVK/VKD3D DLL,
 or complete Android Vulkan/MediaCodec bridge has been built here. The
 candidate FEX/Wine pair has not been proven compatible. The old PE loader does
 not make x86-64 Windows games executable on ARM64 and is not a fallback.
