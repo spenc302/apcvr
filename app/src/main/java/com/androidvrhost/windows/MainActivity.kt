@@ -87,8 +87,9 @@ class MainActivity : Activity() {
         content.addView(prefixPath, params())
 
         content.addView(actionButton("Initialize / configure Wine prefix") {
+            val prefix = prefixPath.text.toString().trim()
             runBackground("Initializing Wine prefix…") {
-                val result = Win32CoreBridge.initializePrefix(prefixPath.text.toString())
+                val result = Win32CoreBridge.initializePrefix(prefix)
                 if (result == 0) "Wine prefix initialized and ARM64EC DLLs configured."
                 else "Prefix initialization failed: $result"
             }
