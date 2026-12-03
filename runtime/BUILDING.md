@@ -29,6 +29,21 @@ window/input bridge and runtime `LD_LIBRARY_PATH`. The build does not yet
 include FEX, DXVK, VKD3D-Proton, or the complete dependency closure, and it
 does not make game launch functional.
 
+## FEX ARM64EC module build
+
+FEX's Windows PE modules are built separately on an ARM64 Linux cloud worker,
+using the pinned ARM64-hosted llvm-mingw package:
+
+```bash
+bash runtime/build_fex_modules.sh
+```
+
+The manual workflow is `.github/workflows/fex-arm64ec.yml`. It stages the
+ARM64EC module (required for x86-64 Windows code) and the separate AArch64
+WoW64 module (experimental). The ARM64EC module must be installed into the
+Bionic Wine prefix and verified by actually launching a minimal x86-64 Windows
+program; successful compilation alone is not runtime validation.
+
 ## Glibc reference build (not the Android target)
 
 ## Pinned source inputs
