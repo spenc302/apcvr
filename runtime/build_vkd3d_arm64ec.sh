@@ -22,9 +22,13 @@ if [[ -z "${LLVM_MINGW_BIN:-}" ]]; then
   exit 2
 fi
 export PATH="$LLVM_MINGW_BIN:$PATH"
-for tool in arm64ec-w64-mingw32-gcc arm64ec-w64-mingw32-g++ arm64ec-w64-mingw32-ar arm64ec-w64-mingw32-widl; do
+for tool in arm64ec-w64-mingw32-clang arm64ec-w64-mingw32-clang++ arm64ec-w64-mingw32-ar; do
   command -v "$tool" >/dev/null || { echo "Missing ARM64EC tool: $tool" >&2; exit 2; }
 done
+if ! command -v widl >/dev/null && ! command -v widl-stable >/dev/null && ! command -v arm64ec-w64-mingw32-widl >/dev/null; then
+  echo "Missing host WIDL or llvm-mingw ARM64EC WIDL fallback." >&2
+  exit 2
+fi
 
 mkdir -p "$WORK" "$STAGE"
 if [[ ! -d "$SOURCE/.git" ]]; then
