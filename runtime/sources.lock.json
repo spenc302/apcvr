@@ -12,6 +12,11 @@
       "url": "https://github.com/bylaws/wine.git",
       "ref": "upstream-arm64ec",
       "commit": "a6844d10622fc1a973ec1f22fc4f78a0fcd6cb29"
+    },
+    "dxvk": {
+      "url": "https://github.com/spenc302/dxvk.git",
+      "ref": "Patch",
+      "commit": "d50d07972917e91e8dbcf1cd526c4c7fe06fbc3c"
     }
   },
   "toolchain": {
