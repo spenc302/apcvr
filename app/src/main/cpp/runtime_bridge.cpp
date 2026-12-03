@@ -7,6 +7,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <filesystem>
 #include <mutex>
 #include <spawn.h>
 #include <string>
@@ -139,6 +140,41 @@ void reap_game(pid_t child) {
                         static_cast<int>(child), exit_code);
 }
 
+int run_waiting_process(
+    const std::string& executable,
+    const std::vector<std::string>& arguments,
+    const std::vector<std::string>& environment) {
+    std::vector<char*> argv;
+    argv.reserve(arguments.size() + 2);
+    argv.push_back(const_cast<char*>(executable.c_str()));
+    for (const auto& argument : arguments) {
+        argv.push_back(const_cast<char*>(argument.c_str()));
+    }
+    argv.push_back(nullptr);
+
+    std::vector<char*> envp;
+    envp.reserve(environment.size() + 1);
+    for (const auto& item : environment) {
+        envp.push_back(const_cast<char*>(item.c_str()));
+    }
+    envp.push_back(nullptr);
+
+    pid_t child = -1;
+    const int spawned = posix_spawn(
+        &child, executable.c_str(), nullptr, nullptr, argv.data(), envp.data());
+    if (spawned != 0) return -spawned;
+
+    int status = 0;
+    pid_t waited;
+    do {
+        waited = waitpid(child, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    if (waited < 0) return -errno;
+    if (WIFEXITED(status)) return WEXITSTATUS(status);
+    if (WIFSIGNALED(status)) return 128 + WTERMSIG(status);
+    return -ECHILD;
+}
+
 jobject make_status(JNIEnv* env, bool running, jint pid,
                     jint exit_code, const std::string& error) {
     jclass status_class = env->FindClass(
@@ -242,6 +278,95 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
     __android_log_print(ANDROID_LOG_INFO, kTag,
                         "Started Wine process %d for %s",
                         static_cast<int>(child), game_file.c_str());
+    return 0;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_Win32CoreBridge_nativeInitializePrefix(
+    JNIEnv* env, jobject /* thiz */, jstring runtime_path, jstring prefix_path) {
+    if (!runtime_path || !prefix_path) return -EINVAL;
+    UtfChars runtime(env, runtime_path);
+    UtfChars prefix(env, prefix_path);
+    if (!runtime.get() || !prefix.get()) return -ENOMEM;
+
+    const std::string runtime_dir(runtime.get());
+    const std::string prefix_dir(prefix.get());
+    const std::string bin = join_path(runtime_dir, "bin");
+    const std::string wine = join_path(bin, "wine");
+    const std::string wineboot = join_path(bin, "wineboot");
+    const std::string temp = join_path(runtime_dir, "tmp");
+
+    if (access(wine.c_str(), X_OK) != 0) return -errno;
+    if (access(wineboot.c_str(), X_OK) != 0) return -errno;
+    if (mkdir(temp.c_str(), 0700) != 0 && errno != EEXIST) return -errno;
+    if (mkdir(prefix_dir.c_str(), 0700) != 0 && errno != EEXIST) return -errno;
+
+    {
+        std::lock_guard<std::mutex> lock(g_state_mutex);
+        if (g_game_pid > 0) return -EBUSY;
+    }
+
+    const auto environment = make_environment(runtime_dir, prefix_dir);
+    const int boot_result = run_waiting_process(wineboot, {"-u"}, environment);
+    if (boot_result != 0) {
+        __android_log_print(ANDROID_LOG_ERROR, kTag,
+                            "wineboot failed with status %d", boot_result);
+        return boot_result < 0 ? boot_result : -ECHILD;
+    }
+
+    try {
+        const std::filesystem::path dll_source =
+            std::filesystem::path(runtime_dir) / "lib" / "apcvr-dlls";
+        const std::filesystem::path system32 =
+            std::filesystem::path(prefix_dir) / "drive_c" / "windows" / "system32";
+        std::filesystem::create_directories(system32);
+
+        const char* dlls[] = {
+            "libarm64ecfex.dll", "dxgi.dll", "d3d8.dll", "d3d9.dll",
+            "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll"
+        };
+        for (const char* name : dlls) {
+            const auto source = dll_source / name;
+            if (!std::filesystem::is_regular_file(source)) {
+                __android_log_print(ANDROID_LOG_ERROR, kTag,
+                                    "Required runtime DLL missing: %s", source.c_str());
+                return -ENOENT;
+            }
+            std::filesystem::copy_file(
+                source, system32 / name,
+                std::filesystem::copy_options::overwrite_existing);
+        }
+    } catch (const std::filesystem::filesystem_error& error) {
+        __android_log_print(ANDROID_LOG_ERROR, kTag,
+                            "Could not install prefix DLLs: %s", error.what());
+        return -EIO;
+    }
+
+    const auto set_registry = [&](const std::vector<std::string>& args) {
+        std::vector<std::string> command = {"reg"};
+        command.insert(command.end(), args.begin(), args.end());
+        return run_waiting_process(wine, command, environment);
+    };
+
+    int result = set_registry({
+        "add", "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Wow64\\amd64",
+        "/ve", "/d", "libarm64ecfex.dll", "/f"
+    });
+    if (result != 0) return result < 0 ? result : -ECHILD;
+
+    const char* overrides[] = {
+        "dxgi", "d3d8", "d3d9", "d3d10core", "d3d11", "d3d12", "d3d12core"
+    };
+    for (const char* dll : overrides) {
+        result = set_registry({
+            "add", "HKEY_CURRENT_USER\\Software\\Wine\\DllOverrides",
+            "/v", dll, "/d", "native", "/f"
+        });
+        if (result != 0) return result < 0 ? result : -ECHILD;
+    }
+
+    __android_log_print(ANDROID_LOG_INFO, kTag,
+                        "Wine prefix initialized and ARM64EC DLLs configured");
     return 0;
 }
 
