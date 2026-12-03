@@ -8,7 +8,7 @@ set(CMAKE_CXX_STANDARD 17)
 # Shared library: libwin32core.so
 add_library(win32core SHARED
     # ntdll - syscall layer
-    core/ntdll/ntdll_syscalls.S
+    core/ntdll/ntdll_syscalls.c
     core/ntdll/ntdll_exports.c
     
     # kernel32 - Win32 API personality
