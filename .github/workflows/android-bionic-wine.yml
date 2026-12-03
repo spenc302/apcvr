@@ -1,0 +1,39 @@
+name: Android Bionic Wine build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-arm64ec-wine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h
+
+      - name: Install Wine build dependencies
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git wget curl unzip flex bison gettext \
+            autoconf automake libtool pkg-config mingw-w64 \
+            gcc-multilib g++-multilib libfreetype6-dev libpng-dev zlib1g-dev
+
+      - name: Build Android/Bionic Wine with ARM64EC support
+        run: bash runtime/build_android_bionic_wine.sh
+
+      - name: Upload Android/Bionic Wine build
+        uses: actions/upload-artifact@v4
+        with:
+          name: apcvr-android-bionic-wine-arm64ec
+          path: runtime/stage/android-bionic-wine/**
+          if-no-files-found: error
+          retention-days: 7
