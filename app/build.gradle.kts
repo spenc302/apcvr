@@ -17,7 +17,7 @@ android {
 
         externalNativeBuild {
             cmake {
-                cppFlags += listOf("-std=c++17")
+                cppFlags += "-std=c++17"
             }
         }
     }
