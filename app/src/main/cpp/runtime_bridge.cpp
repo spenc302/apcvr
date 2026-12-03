@@ -4,6 +4,7 @@
 #include <android/log.h>
 
 #include <cerrno>
+#include <chrono>
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
@@ -175,6 +176,8 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
     const std::string prefix_dir(prefix.get());
     const std::string runtime_dir(runtime.get());
     const std::string wine = join_path(join_path(runtime_dir, "bin"), "wine");
+    const std::string temp_dir = join_path(runtime_dir, "tmp");
+    if (mkdir(temp_dir.c_str(), 0700) != 0 && errno != EEXIST) return -errno;
 
     if (access(wine.c_str(), X_OK) != 0) {
         const int error = errno;
