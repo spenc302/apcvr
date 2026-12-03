@@ -79,8 +79,9 @@ presentation, native-window ownership, encoder integration, and input must
 cross the boundary through explicit IPC and transferable handles; never pass
 raw Bionic pointers into a glibc process.
 
-The JNI library currently only retains an `ANativeWindow` reference and
-returns `-ENOSYS` for game launch. The encoder surface must be treated as an
+The JNI library retains an `ANativeWindow` reference, initializes a Wine prefix,
+installs the staged ARM64EC DLLs and registry overrides, and can spawn, monitor,
+and stop the Wine process. The runtime bundle is not yet validated on device. The encoder surface must be treated as an
 external producer surface with explicit ownership. Verify Vulkan surface
 support. If direct presentation is unavailable, implement a GPU copy/interop
 stage into a Vulkan-presentable Android surface or a GLES/EGL path. Never
