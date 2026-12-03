@@ -1,6 +1,11 @@
 name: FEX ARM64EC module build
 
 on:
+  push:
+    paths:
+      - "runtime/build_fex_modules.sh"
+      - "runtime/sources.lock.json"
+      - ".github/workflows/fex-arm64ec.yml"
   workflow_dispatch:
 
 permissions:
