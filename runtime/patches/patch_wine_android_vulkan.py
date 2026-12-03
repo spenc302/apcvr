@@ -222,6 +222,10 @@ UINT ANDROID_VulkanInit(UINT version, void *vulkan_handle,
             version, WINE_VULKAN_DRIVER_VERSION);
         return STATUS_INVALID_PARAMETER;
     }
+    android_vulkan_loader = vulkan_handle;
+    if (android_vulkan_loader)
+        android_get_instance_proc_addr =
+            (PFN_vkGetInstanceProcAddr)dlsym(android_vulkan_loader, "vkGetInstanceProcAddr");
     *driver_funcs = &android_vulkan_driver_funcs;
     return STATUS_SUCCESS;
 }
