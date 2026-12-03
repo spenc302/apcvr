@@ -13,9 +13,9 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [x] Pin the GameNative Android/Bionic Wine source and its NDK, llvm-mingw, and Termux sysroot build inputs.
 - [x] Add an Android/Bionic Wine build scaffold using the upstream ARM64EC build scripts.
 - [x] Add a separate ARM64 cloud build script and manual workflow for FEX PE modules.
-- [x] Add a minimal Android JNI host library and encoder-window ownership boundary.
+- [x] Add a minimal Android JNI host library, encoder-window ownership boundary, and basic launcher UI.
 - [x] Add an Android NDK CI workflow to compile the ARM64 JNI bridge (workflow run still pending).
-- [ ] Connect the JNI launch/status methods to the packaged Wine/FEX runtime (launch currently returns `-ENOSYS`).
+- [x] Add JNI Wine process launch/stop/status lifecycle and prefix initialization (requires a complete runtime bundle; game launch remains unvalidated).
 - [ ] Validate the candidate FEX/Wine pair on an ARM64 Linux worker.
 - [ ] Verify Wine loads FEX's ARM64EC module and execute a minimal x86-64 Windows test program.
 - [ ] Validate the 32-bit WoW64 module separately; it is experimental and not part of the initial game target.
@@ -26,16 +26,15 @@ Last architecture/build-scaffold update: 2026-12-03.
 - [ ] Execute the Bionic Wine build on a cloud worker, build FEX and both graphics components, and validate their outputs.
 - [ ] Run and validate the Android/Bionic Wine build and FEX ARM64EC module builds on cloud workers; the separate glibc broker path is retained only as fallback.
 - [ ] Define and implement the Android/Wine Unix-side host bridge.
-- [ ] Implement and validate Vulkan presentation to the MediaCodec encoder path.
+- [ ] Implement and validate Vulkan presentation to the MediaCodec encoder path; the current JNI only retains the encoder `ANativeWindow`.
 - [ ] Package runtime files, Wine prefix template, licenses, and runtime configuration.
 - [ ] Add ARM64 Linux CI build and artifact verification.
 - [ ] Complete game launch lifecycle, logging, controller mapping, and Quest transport integration.
 
 ## Explicitly not complete
 
-The repository now contains candidate source pins and build-stage scripts, but
-no FEX binary, Android/Bionic ARM64EC Wine binary, Wine prefix, Windows-format DXVK/VKD3D DLL,
-or complete Android Vulkan/MediaCodec bridge has been built here. The
+The repository now contains candidate source pins, cloud build workflows, and process lifecycle code, but
+no validated complete runtime bundle, device-tested Wine prefix, or complete Android Vulkan/MediaCodec bridge has been produced. The
 candidate FEX/Wine pair has not been proven compatible. The old PE loader does
 not make x86-64 Windows games executable on ARM64 and is not a fallback.
 
