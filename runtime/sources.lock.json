@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "status": "provisional-build-pins",
+  "note": "FEX tag is pinned. Wine fork branch head is pinned as observed on 2026-12-03; validate compatibility with this FEX revision before shipping.",
+  "sources": {
+    "fex": {
+      "url": "https://github.com/FEX-Emu/FEX.git",
+      "ref": "FEX-2611.1",
+      "commit": "4f9c1f1e36443d22d7655477e34f51b95b685bf1"
+    },
+    "wine": {
+      "url": "https://github.com/bylaws/wine.git",
+      "ref": "upstream-arm64ec",
+      "commit": "a6844d10622fc1a973ec1f22fc4f78a0fcd6cb29"
+    }
+  },
+  "toolchain": {
+    "name": "llvm-mingw",
+    "required": true,
+    "pathEnv": "LLVM_MINGW_BIN",
+    "note": "Install the ARM64-hosted llvm-mingw toolchain and put its bin directory in LLVM_MINGW_BIN."
+  }
+}
