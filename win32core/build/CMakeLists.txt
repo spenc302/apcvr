@@ -11,6 +11,8 @@ add_library(win32core SHARED
     ../core/kernel32/kernel32_file.c
     ../core/loader/pe_loader.c
     ../core/handle/handle_table.c
+    ../core/tls/tls_state.c
+    ../core/sync/sync_primitives.c
     ../graphics/d3d11/d3d11_device.cpp
     ../graphics/dxgi/dxgi_factory.cpp
     ../graphics/vulkan_icd/icd_swapchain.cpp
@@ -27,6 +29,8 @@ target_include_directories(win32core PRIVATE
     ../core/kernel32
     ../core/loader
     ../core/handle
+    ../core/tls
+    ../core/sync
     ../graphics/d3d11
     ../graphics/dxgi
     ../graphics/vulkan_icd
@@ -41,6 +45,7 @@ target_include_directories(win32core PRIVATE
 find_library(log-lib log)
 find_library(android-lib android)
 target_link_libraries(win32core PRIVATE ${log-lib} ${android-lib})
+target_link_options(win32core PRIVATE "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/../exports.map")
 
 set_target_properties(win32core PROPERTIES
     OUTPUT_NAME win32core
