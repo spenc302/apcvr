@@ -1,8 +1,8 @@
 #include <windows.h>
 #include <pthread.h>
 #include <sched.h>
-#include "../../ntdll/ntdll_syscalls.h"
-#include "../../handle/handle_table.h"
+#include "ntdll/ntdll_syscalls.h"
+#include "handle/handle_table.h"
 
 extern handle_table_t g_handle_table;
 
