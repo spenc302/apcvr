@@ -22,6 +22,17 @@ for path in "$WINE/bin/wine" "$WINE/bin/wineboot" "$WINE/bin/wineserver" \
   [[ -e "$path" ]] || { echo "Required runtime build output missing: $path" >&2; exit 2; }
 done
 
+for license in "$WINE/licenses/wine-LICENSE" \
+               "$FEX/licenses/fex-LICENSE" \
+               "$OPENXR/licenses/openxr-sdk-LICENSE" \
+               "$STAGE/graphics-licenses/dxvk-LICENSE" \
+               "$STAGE/graphics-licenses/vkd3d-proton-LICENSE"; do
+  [[ -s "$license" ]] || {
+    echo "Required third-party license file missing: $license" >&2
+    exit 2
+  }
+done
+
 rm -rf "$BUNDLE" "$ARCHIVE"
 mkdir -p "$BUNDLE" "$BUNDLE/lib/apcvr-dlls" "$BUNDLE/licenses"
 cp -a "$WINE/bin" "$BUNDLE/"
