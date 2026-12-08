@@ -22,7 +22,6 @@ package org.winehq.wine;
 
 import android.annotation.TargetApi;
 import android.app.Activity;
-import android.content.Intent;
 import android.app.ProgressDialog;
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -256,10 +255,6 @@ public class WineActivity extends Activity
                 progress_dialog.dismiss();
                 progress_dialog = null;
             }
-            Intent result = new Intent();
-            if (error != null) result.putExtra("apcvr_error", error);
-            result.putExtra("apcvr_wine_pid", android.os.Process.myPid());
-            setResult(error == null || error.length() == 0 ? RESULT_OK : RESULT_CANCELED, result);
             finish();
         }});
     }
