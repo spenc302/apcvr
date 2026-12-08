@@ -67,6 +67,9 @@ object QuestUdpTransport {
         socket = null
         address = null
         stereoSideBySide = false
+        lastFormatPayload = null
+        lastFormatFlags = 0
+        lastFormatSentAtMs = 0L
     }
 
 
