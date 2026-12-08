@@ -149,7 +149,7 @@ script = script.replace('''    for patch in "${PATCHES[@]}"; do
     done''')
 if 'patch_file="./android/patches/$patch"' not in script:
     raise SystemExit("Could not install strict Wine patch application loop.")
-if '#!/bin/bash\\nset -e\\n' not in script:
+if '#!/bin/bash\nset -e\n' not in script:
     raise SystemExit("Could not enable fail-fast behavior in the Wine build helper.")
 build_script.write_text(script)
 
