@@ -1,11 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-feature
+        android:name="android.hardware.vr.headtracking"
+        android:required="true"
+        android:version="1" />
     <application
         android:allowBackup="false"
         android:label="AP-CVR Quest Receiver"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar">
+        <meta-data android:name="com.oculus.vr.focusaware" android:value="true" />
         <activity
             android:name=".QuestReceiverActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
@@ -13,6 +18,7 @@
             android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
+                <category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
