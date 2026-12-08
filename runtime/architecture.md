@@ -69,12 +69,24 @@ Wine/Vulkan side through supported Wine interfaces.
 The Quest-side OpenXR client has its own Android OpenXR runtime, two eye
 swapchains, and a video compositor. It accepts a mono mirror or an encoded
 side-by-side stereo frame and samples the corresponding half for each eye.
-This does not provide a Windows OpenXR runtime to the game. A phone-side
-Windows ARM64EC OpenXR runtime/provider must still expose the Windows OpenXR
-API to the game, consume its actual left/right swapchains, obtain tracking and
-action state from the Quest IPC channel, and produce the SBS encoder input.
-That provider is a major outstanding implementation item; the Quest receiver
-must not be mistaken for it.
+
+The phone-side Windows OpenXR provider now exists as source under
+`runtime/openxr_provider/`. It is a Windows ARM64EC DLL that negotiates with
+the Windows OpenXR loader, advertises `XR_KHR_D3D11_enable`, exposes a
+stereo HMD/session, creates D3D11 swapchain textures, implements reference
+spaces and common action states, and maps Quest controller haptics back to
+the headset. Quest tracking is read from the existing 29-float shared mapping.
+The runtime manifest is copied beside the DLL into the Wine prefix and
+registered at `HKLM\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime`.
+
+At `xrEndFrame`, the provider copies the two released D3D11 eye images into a
+side-by-side RGBA shared frame file. The Android EGL frame renderer consumes
+that file and submits new frames to the existing MediaCodec input surface.
+This is an initial D3D11-only implementation. It uses CPU readback and may
+be a significant performance bottleneck; it is not a low-latency GPU interop
+path. D3D12 and Vulkan OpenXR graphics bindings, additional OpenXR extensions,
+and broader game compatibility remain unimplemented. All provider and frame
+transport changes are source-only and have not been built or device-verified.
 
 The Android-native WSI work in the DXVK fork is not the primary game presentation
 path. The Windows ARM64EC DXVK DLLs use Wine's Android Vulkan user-driver WSI.
