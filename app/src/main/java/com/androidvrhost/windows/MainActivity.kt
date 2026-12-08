@@ -1,10 +1,12 @@
 package com.androidvrhost.windows
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.Manifest
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.SystemClock
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -16,6 +18,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
+import java.util.Properties
 import java.util.zip.ZipInputStream
 import org.winehq.wine.WineActivity
 
@@ -29,6 +32,7 @@ class MainActivity : Activity() {
     private var bridgeReady = false
     private var questStreaming = false
     private var questStartupInProgress = false
+    @Volatile private var wineMonitorActive = false
 
     private val gamesDirectory by lazy { File(filesDir, "games") }
     private val defaultPrefix by lazy { File(filesDir, "wine-prefix") }
@@ -139,7 +143,7 @@ class MainActivity : Activity() {
                     target.parentFile?.mkdirs()
                     source.copyTo(target, overwrite = true)
                     val windowsPath = "c:\\apcvr\\" + target.name
-                    startWineActivity(windowsPath, REQUEST_WINE_GAME)
+                    startWineActivity(windowsPath)
                 } catch (error: Exception) {
                     showMessage(error.message ?: "Could not prepare the game file.")
                 }
@@ -260,7 +264,7 @@ class MainActivity : Activity() {
                 questStartupInProgress = false
                 if (frameInputReady) {
                     questStreaming = true
-                    startWineActivity("c:\\apcvr\\" + target.name, REQUEST_WINE_GAME)
+                    startWineActivity("c:\\apcvr\\" + target.name)
                 } else {
                     stopQuestStream("Quest game-stream startup failed: " +
                         (startupError ?: "unknown initialization error"))
@@ -371,33 +375,6 @@ class MainActivity : Activity() {
             }
             return
         }
-        when (requestCode) {
-            REQUEST_WINE_GAME -> {
-                val resultMessage = if (resultCode == RESULT_OK) {
-                    "Wine session ended."
-                } else {
-                    data?.getStringExtra("apcvr_error") ?: "Wine session ended with an error."
-                }
-                val winePid = data?.getIntExtra("apcvr_wine_pid", -1) ?: -1
-                Thread {
-                    val shutdownStatus = if (bridgeReady) {
-                        Win32CoreBridge.terminateWineSession(defaultPrefix.absolutePath)
-                    } else {
-                        -38
-                    }
-                    if (winePid > 0 && winePid != android.os.Process.myPid()) {
-                        android.os.Process.killProcess(winePid)
-                    }
-                    val finalMessage = if (shutdownStatus == 0 || shutdownStatus == -38) {
-                        resultMessage
-                    } else {
-                        "$resultMessage (Wine shutdown status $shutdownStatus)"
-                    }
-                    runOnUiThread { stopQuestStream(finalMessage) }
-                }.start()
-                return
-            }
-        }
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         when (requestCode) {
@@ -472,7 +449,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startWineActivity(target: String, requestCode: Int) {
+    private fun startWineActivity(target: String) {
         if (!File(defaultRuntime, "lib/wine/aarch64-unix/ntdll.so").isFile) {
             showMessage("Import a complete Android/Bionic runtime bundle first.")
             return
@@ -499,7 +476,99 @@ class MainActivity : Activity() {
                 putExtra("apcvr_quest_haptic_port", videoPort + 2)
             }
         }
-        startActivityForResult(intent, requestCode)
+        val sessionMarker = File(filesDir, WINE_SESSION_MARKER)
+        sessionMarker.delete()
+        try {
+            startActivity(intent)
+            monitorWineProcess(sessionMarker)
+        } catch (error: Exception) {
+            stopQuestStream("Could not launch Wine: " +
+                (error.message ?: error.javaClass.simpleName))
+        }
+    }
+
+    private fun isWineProcessRunning(pid: Int): Boolean {
+        if (pid <= 0) return false
+        val expectedName = "$packageName:wine"
+        val manager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        val listed = manager.runningAppProcesses?.any {
+            it.pid == pid && it.processName == expectedName
+        } == true
+        if (listed) return true
+        return try {
+            val cmdline = File("/proc/$pid/cmdline").readBytes()
+                .toString(Charsets.UTF_8).trimEnd('\u0000')
+            cmdline == expectedName
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun monitorWineProcess(marker: File) {
+        if (wineMonitorActive) return
+        wineMonitorActive = true
+        Thread {
+            val deadline = SystemClock.elapsedRealtime() + WINE_START_TIMEOUT_MS
+            var pid = -1
+            var processObserved = false
+            var terminalMessage: String? = null
+
+            while (terminalMessage == null) {
+                try {
+                    if (marker.isFile) {
+                        val state = Properties()
+                        marker.inputStream().use { state.load(it) }
+                        pid = state.getProperty("pid")?.toIntOrNull() ?: pid
+                        val phase = state.getProperty("state", "")
+                        val detail = state.getProperty("message", "")
+                        if (phase == "failed" || phase == "ended" || phase == "stopped") {
+                            terminalMessage = detail.ifBlank {
+                                if (phase == "failed") "Wine failed to start."
+                                else "Wine session ended."
+                            }
+                            break
+                        }
+                    }
+
+                    if (pid > 0) {
+                        val running = isWineProcessRunning(pid)
+                        if (running) {
+                            processObserved = true
+                        } else if (processObserved) {
+                            terminalMessage = "Wine process exited; the game session has ended."
+                            break
+                        }
+                    }
+
+                    if (SystemClock.elapsedRealtime() >= deadline && !processObserved) {
+                        terminalMessage = "Wine process did not start within the expected time."
+                        break
+                    }
+                    Thread.sleep(WINE_MONITOR_INTERVAL_MS)
+                } catch (error: Exception) {
+                    terminalMessage = "Wine process monitoring failed: " +
+                        (error.message ?: error.javaClass.simpleName)
+                }
+            }
+
+            val shutdownStatus = if (bridgeReady) {
+                Win32CoreBridge.terminateWineSession(defaultPrefix.absolutePath)
+            } else {
+                -38
+            }
+            if (pid > 0 && isWineProcessRunning(pid)) {
+                android.os.Process.killProcess(pid)
+            }
+            val finalMessage = if (shutdownStatus == 0 || shutdownStatus == -38) {
+                terminalMessage ?: "Wine session ended."
+            } else {
+                "\${terminalMessage ?: "Wine session ended."} (wineserver shutdown status $shutdownStatus)"
+            }
+            runOnUiThread {
+                wineMonitorActive = false
+                stopQuestStream(finalMessage)
+            }
+        }.start()
     }
 
     private fun queryDisplayName(uri: Uri): String {
@@ -530,7 +599,9 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_GAME = 1001
         private const val REQUEST_RUNTIME = 1002
-        private const val REQUEST_WINE_GAME = 1103
+        private const val WINE_SESSION_MARKER = "wine-session.properties"
+        private const val WINE_START_TIMEOUT_MS = 30000L
+        private const val WINE_MONITOR_INTERVAL_MS = 500L
         private const val REQUEST_AUDIO_PERMISSION = 1201
         private const val REQUEST_AUDIO_PROJECTION = 1202
     }
