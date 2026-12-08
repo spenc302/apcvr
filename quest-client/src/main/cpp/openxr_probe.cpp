@@ -773,6 +773,53 @@ Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeInitialize(
     return env->NewStringUTF(g_render_status.c_str());
 }
 
+
+extern "C" JNIEXPORT jfloatArray JNICALL
+Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativePollControllerState(
+    JNIEnv* env, jobject /* thiz */) {
+    ControllerState state;
+    {
+        std::lock_guard<std::mutex> lock(g_input_mutex);
+        state = g_controller_state;
+    }
+    const jfloat values[] = {
+        static_cast<jfloat>(state.buttons),
+        state.left_x, state.left_y, state.right_x, state.right_y,
+        state.left_trigger, state.right_trigger,
+        state.head_qx, state.head_qy, state.head_qz, state.head_qw,
+        state.left_pose.position.x, state.left_pose.position.y, state.left_pose.position.z,
+        state.left_pose.orientation.x, state.left_pose.orientation.y,
+        state.left_pose.orientation.z, state.left_pose.orientation.w,
+        state.right_pose.position.x, state.right_pose.position.y, state.right_pose.position.z,
+        state.right_pose.orientation.x, state.right_pose.orientation.y,
+        state.right_pose.orientation.z, state.right_pose.orientation.w
+    };
+    jfloatArray result = env->NewFloatArray(25);
+    if (result) env->SetFloatArrayRegion(result, 0, 25, values);
+    return result;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeQueueHaptic(
+    JNIEnv* /* env */, jobject /* thiz */, jint controller,
+    jfloat amplitude, jlong duration_ms) {
+    if (!g_actions_active.load() || controller < 0 || controller > 1)
+        return JNI_FALSE;
+    const float bounded_amplitude = amplitude < 0.0f ? 0.0f :
+                                    amplitude > 1.0f ? 1.0f : amplitude;
+    const int64_t bounded_duration = duration_ms < 1 ? 1 :
+                                     duration_ms > 1000 ? 1000 : duration_ms;
+    if (controller == 0) {
+        g_haptic_left_amplitude.store(bounded_amplitude);
+        g_haptic_left_duration.store(bounded_duration * 1000000LL);
+    } else {
+        g_haptic_right_amplitude.store(bounded_amplitude);
+        g_haptic_right_duration.store(bounded_duration * 1000000LL);
+    }
+    g_pending_haptics.fetch_or(1u << controller);
+    return JNI_TRUE;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeShutdown(
     JNIEnv* /* env */, jobject /* thiz */) {
