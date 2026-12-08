@@ -24,6 +24,10 @@ PY
 }
 FEX_URL="$(read_lock_value sources fex url)"
 FEX_COMMIT="$(read_lock_value sources fex commit)"
+WINE_URL="$(read_lock_value sources wine_android_bionic url)"
+WINE_COMMIT="$(read_lock_value sources wine_android_bionic commit)"
+WINE_WORK="${APCVR_BIONIC_WORK:-$RUNTIME/work/android-bionic}"
+WINE_SOURCE="$WINE_WORK/wine"
 HOST_ARCH="$(uname -m)"
 case "$HOST_ARCH" in
   x86_64)
@@ -75,6 +79,16 @@ git -C "$SOURCE" reset --hard "$FEX_COMMIT"
 git -C "$SOURCE" clean -fdx
 git -C "$SOURCE" submodule update --init --recursive
 test "$(git -C "$SOURCE" rev-parse HEAD)" = "$FEX_COMMIT"
+
+mkdir -p "$WINE_WORK"
+if [[ ! -d "$WINE_SOURCE/.git" ]]; then
+  git clone --filter=blob:none "$WINE_URL" "$WINE_SOURCE"
+fi
+git -C "$WINE_SOURCE" fetch --depth=1 origin "$WINE_COMMIT"
+git -C "$WINE_SOURCE" checkout --detach "$WINE_COMMIT"
+git -C "$WINE_SOURCE" reset --hard "$WINE_COMMIT"
+test "$(git -C "$WINE_SOURCE" rev-parse HEAD)" = "$WINE_COMMIT"
+python3 "$RUNTIME/patches/verify_wine_fex_abi.py" "$WINE_SOURCE" "$SOURCE"
 
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
