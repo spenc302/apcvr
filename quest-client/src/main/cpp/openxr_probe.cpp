@@ -267,10 +267,16 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
     glGenFramebuffers(1, &framebuffer);
     bool session_running = false;
     bool session_begun = false;
+    bool exit_requested = false;
     XrSessionState session_state = XR_SESSION_STATE_UNKNOWN;
     set_status("OpenXR stereo session and per-eye swapchains created; waiting for headset focus.");
 
-    while (!g_stop.load()) {
+    while (true) {
+        if (g_stop.load() && session_running && !exit_requested) {
+            xrRequestExitSession(session);
+            exit_requested = true;
+        }
+        if (g_stop.load() && !session_running) break;
         XrEventDataBuffer event{XR_TYPE_EVENT_DATA_BUFFER};
         while (xrPollEvent(instance, &event) == XR_SUCCESS) {
             if (event.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
@@ -289,9 +295,11 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
                     xrEndSession(session);
                     session_begun = false;
                     session_running = false;
+                    if (g_stop.load()) exit_requested = true;
                 } else if (session_state == XR_SESSION_STATE_EXITING ||
                            session_state == XR_SESSION_STATE_LOSS_PENDING) {
                     g_stop.store(true);
+                    session_running = false;
                 }
             }
             event = {XR_TYPE_EVENT_DATA_BUFFER};
@@ -392,7 +400,6 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
         xrEndFrame(session, &end_info);
     }
 
-    if (session_begun) xrEndSession(session);
     glDeleteFramebuffers(1, &framebuffer);
     destroy_xr_session(session, local_space, swapchains);
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
