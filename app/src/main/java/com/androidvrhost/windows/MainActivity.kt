@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var questPort: EditText
     private var bridgeReady = false
     private var questStreaming = false
+    private var questStartupInProgress = false
 
     private val gamesDirectory by lazy { File(filesDir, "games") }
     private val defaultPrefix by lazy { File(filesDir, "wine-prefix") }
@@ -209,45 +210,72 @@ class MainActivity : Activity() {
         try { source.copyTo(target, overwrite = true) } catch (error: Exception) {
             showMessage(error.message ?: "Could not prepare the game file."); return
         }
+        if (questStreaming || questStartupInProgress) return
+        questStartupInProgress = true
         Thread {
-            QuestVideoEncoder.stop()
-            val transportReady = QuestUdpTransport.start(host, port, stereoSideBySide = true)
-            val inputReady = transportReady && QuestInputReceiver.start(port + 1)
-            val encoderReady = inputReady && QuestVideoEncoder.start(3664, 1920, 18000000, 60, attachNativeWindow = false)
-            val framePath = File(defaultRuntime, "openxr-frame.bin").absolutePath
-            val frameInputReady = encoderReady && QuestVideoEncoder.startStereoFrameInput(framePath)
+            var frameInputReady = false
+            var startupError: String? = null
+            try {
+                QuestVideoEncoder.stop()
+                val transportReady = QuestUdpTransport.start(host, port, stereoSideBySide = true)
+                check(transportReady) { "Could not start Quest video transport." }
+                check(QuestInputReceiver.start(port + 1)) { "Could not bind Quest controller input port." }
+                check(QuestVideoEncoder.start(3664, 1920, 18000000, 60, attachNativeWindow = false)) {
+                    "Could not initialize the stereo video encoder."
+                }
+                val framePath = File(defaultRuntime, "openxr-frame.bin").absolutePath
+                frameInputReady = QuestVideoEncoder.startStereoFrameInput(framePath)
+                if (!frameInputReady) {
+                    startupError = QuestVideoEncoder.testPatternError
+                        ?: "Could not initialize the OpenXR shared-frame input."
+                }
+            } catch (error: Exception) {
+                startupError = error.message ?: error.javaClass.simpleName
+            }
             runOnUiThread {
+                questStartupInProgress = false
                 if (frameInputReady) {
                     questStreaming = true
                     startWineActivity("game", "c:\\apcvr\\" + target.name, REQUEST_WINE_GAME)
                 } else {
-                    val reason = QuestVideoEncoder.testPatternError
-                    stopQuestStream(reason?.let { "OpenXR frame input failed: $it" }
-                        ?: "Could not initialize the Quest stereo encoder/transport.")
+                    stopQuestStream("Quest game-stream startup failed: " +
+                        (startupError ?: "unknown initialization error"))
                 }
             }
         }.start()
     }
     private fun startQuestTestStream() {
-        if (questStreaming) return
+        if (questStreaming || questStartupInProgress) return
         val host = questHost.text.toString().trim()
         val port = questPort.text.toString().trim().toIntOrNull()
         if (host.isBlank() || port == null || port !in 1..65532) {
             showMessage("Enter a Quest IP address and video UDP port from 1 to 65532."); return
         }
+        if (questStartupInProgress) return
+        questStartupInProgress = true
         Thread {
-            val transportReady = QuestUdpTransport.start(host, port)
-            val inputReady = transportReady && QuestInputReceiver.start(port + 1)
-            val encoderReady = inputReady && QuestVideoEncoder.start(1280, 720, 8000000, 30, attachNativeWindow = false)
-            val patternReady = encoderReady && QuestVideoEncoder.startTestPattern()
+            var patternReady = false
+            var startupError: String? = null
+            try {
+                check(QuestUdpTransport.start(host, port)) { "Could not start Quest video transport." }
+                check(QuestInputReceiver.start(port + 1)) { "Could not bind Quest controller input port." }
+                check(QuestVideoEncoder.start(1280, 720, 8000000, 30, attachNativeWindow = false)) {
+                    "Could not initialize the Quest video encoder."
+                }
+                patternReady = QuestVideoEncoder.startTestPattern()
+                if (!patternReady) {
+                    startupError = QuestVideoEncoder.testPatternError
+                        ?: "EGL test-pattern renderer could not start."
+                }
+            } catch (error: Exception) {
+                startupError = error.message ?: error.javaClass.simpleName
+            }
             runOnUiThread {
+                questStartupInProgress = false
                 questStreaming = patternReady
                 if (patternReady) status.text = "Sending 1280×720 test pattern to $host:$port. 2D transport test only; not game capture or stereo VR."
-                else {
-                    val reason = QuestVideoEncoder.testPatternError
-                    stopQuestStream(reason?.let { "Test pattern failed: $it" }
-                        ?: "Could not initialize the Quest encoder or UDP transport.")
-                }
+                else stopQuestStream("Quest test-stream startup failed: " +
+                    (startupError ?: "unknown initialization error"))
             }
         }.start()
     }
@@ -259,6 +287,7 @@ class MainActivity : Activity() {
         QuestInputReceiver.stop()
         stopService(Intent(this, QuestAudioCaptureService::class.java))
         questStreaming = false
+        questStartupInProgress = false
         if (::status.isInitialized) status.text = message
     }
 
