@@ -529,7 +529,7 @@ apcvr_send_quest_haptic(int controller, float amplitude, uint32_t duration_ms) {
 /*
  * Stable C ABI for the Wine Android driver / future XInput bridge.
  * Values: button mask, sticks/triggers, headset quaternion, then left and
- * right controller position/quaternion (25 floats total).
+ * right controller position/quaternion plus phone receive time (26 floats total).
  */
 extern "C" __attribute__((visibility("default"))) int
 apcvr_read_quest_controller_state(float* output, size_t count) {
