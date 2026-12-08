@@ -47,12 +47,34 @@ The AArch64 WoW64 module is a distinct 32-bit x86 compatibility path. It is
 not required for the initial x86-64 game target and is treated as experimental
 until a real 32-bit application is validated end-to-end.
 
+## Quest tracking and input IPC
+
+The Quest app sends headset orientation and position, both controller poses,
+sticks, triggers, and buttons to the phone over the control UDP channel. The
+phone JNI bridge writes a fixed 29-float state record into a file-backed shared
+mapping under the app-private runtime directory. Wine's XInput Unix side reads
+that mapping with a sequence counter and rejects stale samples. XInput rumble
+is sent directly from Wine to the Quest haptic UDP endpoint; the endpoint is
+passed to WineActivity as environment configuration. This avoids relying on
+JNI symbols or native pointers crossing a process boundary. The IPC path is
+source-integrated but not built or verified.
+
 ## Graphics loading
 
 The game imports Windows DLL names such as `dxgi.dll` and `d3d11.dll`. Wine
 loads the Windows-format ARM64EC DXVK DLLs through its standard DLL loading and
 override rules. The Windows-format DXVK code reaches the native ARM64
 Wine/Vulkan side through supported Wine interfaces.
+
+The Quest-side OpenXR client has its own Android OpenXR runtime, two eye
+swapchains, and a video compositor. It accepts a mono mirror or an encoded
+side-by-side stereo frame and samples the corresponding half for each eye.
+This does not provide a Windows OpenXR runtime to the game. A phone-side
+Windows ARM64EC OpenXR runtime/provider must still expose the Windows OpenXR
+API to the game, consume its actual left/right swapchains, obtain tracking and
+action state from the Quest IPC channel, and produce the SBS encoder input.
+That provider is a major outstanding implementation item; the Quest receiver
+must not be mistaken for it.
 
 The Android-native WSI work in the DXVK fork is not the primary game presentation
 path. The Windows ARM64EC DXVK DLLs use Wine's Android Vulkan user-driver WSI.
