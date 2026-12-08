@@ -41,6 +41,7 @@ struct ControllerState {
 std::mutex g_input_mutex;
 ControllerState g_controller_state;
 std::atomic<bool> g_actions_active{false};
+std::atomic<bool> g_stereo_side_by_side{false};
 std::atomic<uint32_t> g_pending_haptics{0};
 std::atomic<float> g_haptic_left_amplitude{0};
 std::atomic<float> g_haptic_right_amplitude{0};
@@ -352,13 +353,15 @@ GLuint create_video_program() {
         uniform samplerExternalOES videoTexture;
         uniform mat4 textureTransform;
         uniform float eyeIndex;
+        uniform float stereoMode;
         in vec2 vTexCoord;
         out vec4 fragmentColor;
         void main() {
             vec4 transformed = textureTransform * vec4(vTexCoord, 0.0, 1.0);
-            vec2 eyeUv = vec2(transformed.x * 0.5 + eyeIndex * 0.5,
-                              transformed.y);
-            fragmentColor = texture(videoTexture, eyeUv);
+            float sampleX = stereoMode > 0.5
+                ? transformed.x * 0.5 + eyeIndex * 0.5
+                : transformed.x;
+            fragmentColor = texture(videoTexture, vec2(sampleX, transformed.y));
         }
     )";
     GLuint vertex = compile_shader(GL_VERTEX_SHADER, vertex_source);
@@ -871,9 +874,11 @@ void render_loop(XrInstance instance, XrSystemId system_id, JavaVM* vm, jobject 
                     const GLint sampler = glGetUniformLocation(video_program, "videoTexture");
                     const GLint transform = glGetUniformLocation(video_program, "textureTransform");
                     const GLint eye_uniform = glGetUniformLocation(video_program, "eyeIndex");
+                    const GLint stereo_uniform = glGetUniformLocation(video_program, "stereoMode");
                     glUniform1i(sampler, 0);
                     glUniformMatrix4fv(transform, 1, GL_FALSE, texture_matrix);
                     glUniform1f(eye_uniform, static_cast<GLfloat>(eye));
+                    glUniform1f(stereo_uniform, g_stereo_side_by_side.load() ? 1.0f : 0.0f);
                     glBindVertexArray(video_vao);
                     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
                     glBindVertexArray(0);
@@ -1055,6 +1060,12 @@ Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeInitialize(
     return env->NewStringUTF(g_render_status.c_str());
 }
 
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeSetStereoSideBySide(
+    JNIEnv* /* env */, jobject /* thiz */, jboolean enabled) {
+    g_stereo_side_by_side.store(enabled == JNI_TRUE);
+}
 
 extern "C" JNIEXPORT jfloatArray JNICALL
 Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativePollControllerState(
