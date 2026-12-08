@@ -88,14 +88,18 @@ path. D3D12 and Vulkan OpenXR graphics bindings, additional OpenXR extensions,
 and broader game compatibility remain unimplemented. All provider and frame
 transport changes are source-only and have not been built or device-verified.
 
-The Android-native WSI work in the DXVK fork is not the primary game presentation
-path. The Windows ARM64EC DXVK DLLs use Wine's Android Vulkan user-driver WSI.
-The current source patch attempts to acquire the MediaCodec encoder
-ANativeWindow through the app JNI bridge, with the Wine window as a fallback.
-This is still experimental: the driver patch has not been compiled, the
-symbol lookup has not been exercised across Android linker namespaces, and
-the MediaCodec input surface may not be Vulkan-presentable on the target GPU.
-Android ELF DXVK builds and Windows ARM64EC DXVK DLL builds are different artifacts.
+The Android-native WSI work in the DXVK fork is not the primary Quest
+presentation path. The Windows ARM64EC DXVK DLLs use Wine's Android Vulkan
+user-driver WSI against the WineActivity window inside the isolated `:wine`
+process. The MediaCodec input Surface belongs to the main phone-host process
+and is deliberately not passed as a raw native pointer across that process
+boundary. The OpenXR provider writes side-by-side eye images to the shared
+frame file; the main-process `QuestStereoFrameRenderer` consumes that file
+and renders into the MediaCodec Surface. This avoids depending on an
+unavailable cross-process JNI symbol lookup or assuming that a MediaCodec
+Surface is directly Vulkan-presentable. The optional direct native-window
+attachment remains for the alternate in-process launcher only. Android ELF
+DXVK builds and Windows ARM64EC DXVK DLL builds are different artifacts.
 
 ## Android host boundary — Bionic Wine is the preferred path
 
@@ -106,8 +110,9 @@ GameNative Wine Android/Bionic branch and includes
 NDK for Wine's Unix ELF side, ARM64EC/AArch64/i386 PE targets, llvm-mingw, and
 a Termux sysroot. APCVR patches the upstream build helper to enable
 `wineandroid.drv` and adds a Vulkan Android-surface implementation. The
-Android driver obtains the MediaCodec encoder native window through a symbol
-exported by the app JNI library, with the Wine Activity window as a fallback.
+Android driver obtains the WineActivity window from the Wine window
+implementation inside the `:wine` process. The main-process MediaCodec surface
+is reached only through the shared OpenXR frame-file renderer described above.
 This is source integration only; it has not been compiled or validated.
 
 This is a more direct fit than loading Bionic libraries into a separate glibc
@@ -120,10 +125,12 @@ presentation, native-window ownership, encoder integration, and input must
 cross the boundary through explicit IPC and transferable handles; never pass
 raw Bionic pointers into a glibc process.
 
-The Wine source-build path now applies an Android Vulkan WSI patch to `wineandroid.drv`, mapping Win32 Vulkan surfaces to `VK_KHR_android_surface` over the Android driver's native window. This patch is experimental and has not yet passed a Wine build or device test. The app JNI library retains an `ANativeWindow` reference and exposes it
-to the Wine Android driver. The normal launcher path starts
-`org.winehq.wine.WineActivity`, loads the Bionic Wine `ntdll.so` into the
-Android app process, and enters Wine through its `wine_init` JNI entry point.
+The Wine source-build path now applies an Android Vulkan WSI patch to `wineandroid.drv`, mapping Win32 Vulkan surfaces to `VK_KHR_android_surface` over the Android driver's native window. This patch is experimental and has not yet passed a Wine build or device test.
+The normal launcher path starts `org.winehq.wine.WineActivity` in the dedicated
+`:wine` process, loads the Bionic Wine `ntdll.so` there, and enters Wine through
+its `wine_init` JNI entry point. The Android WSI uses that process's own
+WineActivity window; the host process's encoder surface is never passed as a
+native pointer into Wine.
 The separate `Win32CoreBridge.nativeLaunchGame` helper remains an alternate
 `posix_spawn` launcher and is not the path used by the current MainActivity
 game button. The Quest XInput state channel uses a file-backed shared mapping
