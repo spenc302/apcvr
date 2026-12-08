@@ -351,11 +351,14 @@ GLuint create_video_program() {
         precision mediump float;
         uniform samplerExternalOES videoTexture;
         uniform mat4 textureTransform;
+        uniform float eyeIndex;
         in vec2 vTexCoord;
         out vec4 fragmentColor;
         void main() {
             vec4 transformed = textureTransform * vec4(vTexCoord, 0.0, 1.0);
-            fragmentColor = texture(videoTexture, transformed.xy);
+            vec2 eyeUv = vec2(transformed.x * 0.5 + eyeIndex * 0.5,
+                              transformed.y);
+            fragmentColor = texture(videoTexture, eyeUv);
         }
     )";
     GLuint vertex = compile_shader(GL_VERTEX_SHADER, vertex_source);
@@ -867,8 +870,10 @@ void render_loop(XrInstance instance, XrSystemId system_id, JavaVM* vm, jobject 
                     glBindTexture(GL_TEXTURE_EXTERNAL_OES, video_texture);
                     const GLint sampler = glGetUniformLocation(video_program, "videoTexture");
                     const GLint transform = glGetUniformLocation(video_program, "textureTransform");
+                    const GLint eye_uniform = glGetUniformLocation(video_program, "eyeIndex");
                     glUniform1i(sampler, 0);
                     glUniformMatrix4fv(transform, 1, GL_FALSE, texture_matrix);
+                    glUniform1f(eye_uniform, static_cast<GLfloat>(eye));
                     glBindVertexArray(video_vao);
                     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
                     glBindVertexArray(0);
