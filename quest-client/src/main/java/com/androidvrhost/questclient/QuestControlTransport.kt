@@ -25,7 +25,7 @@ object QuestControlTransport {
     private const val VERSION = 1
     private const val TYPE_CONTROLLER = 3
     private const val TYPE_HAPTIC = 4
-    private const val CONTROL_PACKET_SIZE = 66
+    private const val CONTROL_PACKET_SIZE = 122
 
     private val sequence = AtomicInteger()
     @Volatile private var target: InetAddress? = null
@@ -58,7 +58,7 @@ object QuestControlTransport {
                     val controller = input.get().toInt() and 0xff
                     val amplitude = input.float.coerceIn(0f, 1f)
                     val duration = input.int.coerceIn(1, 1000)
-                    vibrate(context, controller, amplitude, duration)
+                    if (!QuestOpenXrBridge.queueHaptic(controller, amplitude, duration.toLong())) {\n                        vibrate(context, controller, amplitude, duration)\n                    }
                 } catch (_: Exception) {
                     if (running) continue
                 }
@@ -84,7 +84,13 @@ object QuestControlTransport {
         rightX: Float, rightY: Float,
         leftTrigger: Float = 0f, rightTrigger: Float = 0f,
         headX: Float = 0f, headY: Float = 0f,
-        headZ: Float = 0f, headW: Float = 1f
+        headZ: Float = 0f, headW: Float = 1f,
+        leftPosX: Float = 0f, leftPosY: Float = 0f, leftPosZ: Float = 0f,
+        leftQuatX: Float = 0f, leftQuatY: Float = 0f,
+        leftQuatZ: Float = 0f, leftQuatW: Float = 1f,
+        rightPosX: Float = 0f, rightPosY: Float = 0f, rightPosZ: Float = 0f,
+        rightQuatX: Float = 0f, rightQuatY: Float = 0f,
+        rightQuatZ: Float = 0f, rightQuatW: Float = 1f
     ) {
         val address = target ?: return
         val socket = sender ?: return
@@ -103,6 +109,10 @@ object QuestControlTransport {
             .putFloat(leftTrigger.coerceIn(0f, 1f))
             .putFloat(rightTrigger.coerceIn(0f, 1f))
             .putFloat(headX).putFloat(headY).putFloat(headZ).putFloat(headW)
+            .putFloat(leftPosX).putFloat(leftPosY).putFloat(leftPosZ)
+            .putFloat(leftQuatX).putFloat(leftQuatY).putFloat(leftQuatZ).putFloat(leftQuatW)
+            .putFloat(rightPosX).putFloat(rightPosY).putFloat(rightPosZ)
+            .putFloat(rightQuatX).putFloat(rightQuatY).putFloat(rightQuatZ).putFloat(rightQuatW)
             .array()
         try {
             socket.send(DatagramPacket(packet, packet.size, address, phoneControlPort))
