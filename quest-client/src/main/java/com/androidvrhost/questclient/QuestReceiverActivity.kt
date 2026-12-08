@@ -198,6 +198,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
             openXrAttempted = true
             Thread {
                 val xrStatus = QuestOpenXrBridge.initialize(this)
+                pendingFormat?.let { QuestOpenXrBridge.setStereoSideBySide(it.stereoSideBySide) }
                 runOnUiThread {
                     if (::status.isInitialized) {
                         status.text = xrStatus + " OpenXR stereo session is initialized; decoded game video is not yet composited into the eye swapchains."
@@ -459,6 +460,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         if (complete.third == TYPE_FORMAT) {
             parseFormat(complete.second, assembly.flags)?.let { format ->
                 pendingFormat = format
+                QuestOpenXrBridge.setStereoSideBySide(format.stereoSideBySide)
                 (xrOutputSurface ?: outputSurface)?.let { configureDecoder(format, it) }
             }
         } else if (complete.third == TYPE_VIDEO) {
