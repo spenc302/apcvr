@@ -4,8 +4,8 @@ import android.app.Activity
 import android.util.Log
 
 /**
- * Loads the Khronos Android OpenXR loader and queries the Quest HMD runtime.
- * This is a runtime-discovery milestone, not yet a running XR session.
+ * Owns the Quest OpenXR stereo session, swapchains, Touch controller actions,
+ * tracked poses, and controller haptic requests.
  */
 object QuestOpenXrBridge {
     private const val TAG = "QuestOpenXrBridge"
@@ -29,7 +29,7 @@ object QuestOpenXrBridge {
     }
 
     fun pollControllerState(): FloatArray {
-        if (!loaded) return FloatArray(25)
+        if (!loaded) return FloatArray(0)
         return try {
             nativePollControllerState() ?: FloatArray(25)
         } catch (error: UnsatisfiedLinkError) {
