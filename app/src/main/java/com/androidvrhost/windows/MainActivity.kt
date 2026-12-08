@@ -61,9 +61,9 @@ class MainActivity : Activity() {
 
         status = TextView(this).apply {
             text = if (nativeBridgeLoaded) {
-                "Android Wine activity and optional native host bridge are ready. Import a runtime bundle."
+                "Android host bridge is ready. Import a runtime bundle, then initialize the Wine prefix."
             } else {
-                "Android Wine activity is ready. Optional native bridge did not load."
+                "Native host bridge failed to load. Prefix initialization and Quest tracking are unavailable."
             }
             textSize = 14f
         }
