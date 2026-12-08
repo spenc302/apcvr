@@ -2,6 +2,7 @@
 #include <android/log.h>
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
+#include <GLES2/gl2ext.h>
 
 #define XR_USE_PLATFORM_ANDROID
 #define XR_USE_GRAPHICS_API_OPENGL_ES
@@ -26,6 +27,8 @@ XrSystemId g_system = XR_NULL_SYSTEM_ID;
 std::thread g_render_thread;
 std::atomic<bool> g_stop{false};
 std::string g_render_status = "OpenXR not initialized";
+JavaVM* g_java_vm = nullptr;
+jobject g_activity_global = nullptr;
 
 struct ControllerState {
     uint32_t buttons = 0;
@@ -306,6 +309,148 @@ void sync_controller_state(XrSession session, XrTime display_time,
         g_controller_state = state;
     }
     apply_pending_haptics(session, actions);
+}
+
+
+GLuint compile_shader(GLenum type, const char* source) {
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    GLint compiled = GL_FALSE;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+    if (compiled != GL_TRUE) {
+        GLint length = 0;
+        glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &length);
+        std::vector<char> log(static_cast<size_t>(length) + 1);
+        glGetShaderInfoLog(shader, length, nullptr, log.data());
+        __android_log_print(ANDROID_LOG_ERROR, kTag, "GLES shader compile failed: %s", log.data());
+        glDeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+GLuint create_video_program() {
+    static const char vertex_source[] = R"(
+        #version 300 es
+        out vec2 vTexCoord;
+        const vec2 positions[4] = vec2[4](
+            vec2(-1.0, -1.0), vec2(1.0, -1.0),
+            vec2(-1.0,  1.0), vec2(1.0,  1.0));
+        const vec2 coordinates[4] = vec2[4](
+            vec2(0.0, 1.0), vec2(1.0, 1.0),
+            vec2(0.0, 0.0), vec2(1.0, 0.0));
+        void main() {
+            gl_Position = vec4(positions[gl_VertexID], 0.0, 1.0);
+            vTexCoord = coordinates[gl_VertexID];
+        }
+    )";
+    static const char fragment_source[] = R"(
+        #version 300 es
+        #extension GL_OES_EGL_image_external_essl3 : require
+        precision mediump float;
+        uniform samplerExternalOES videoTexture;
+        uniform mat4 textureTransform;
+        in vec2 vTexCoord;
+        out vec4 fragmentColor;
+        void main() {
+            vec4 transformed = textureTransform * vec4(vTexCoord, 0.0, 1.0);
+            fragmentColor = texture(videoTexture, transformed.xy);
+        }
+    )";
+    GLuint vertex = compile_shader(GL_VERTEX_SHADER, vertex_source);
+    GLuint fragment = compile_shader(GL_FRAGMENT_SHADER, fragment_source);
+    if (!vertex || !fragment) {
+        if (vertex) glDeleteShader(vertex);
+        if (fragment) glDeleteShader(fragment);
+        return 0;
+    }
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vertex);
+    glAttachShader(program, fragment);
+    glLinkProgram(program);
+    glDeleteShader(vertex);
+    glDeleteShader(fragment);
+    GLint linked = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (linked != GL_TRUE) {
+        glDeleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+
+bool create_decoder_surface(JavaVM* vm, JNIEnv* env, jobject activity,
+                            GLuint texture, jobject* surface_texture_global,
+                            jobject* surface_global) {
+    jclass texture_class = env->FindClass("android/graphics/SurfaceTexture");
+    if (!texture_class) return false;
+    jmethodID texture_ctor = env->GetMethodID(texture_class, "<init>", "(I)V");
+    jmethodID set_size = env->GetMethodID(texture_class, "setDefaultBufferSize", "(II)V");
+    if (!texture_ctor || !set_size) {
+        env->DeleteLocalRef(texture_class);
+        return false;
+    }
+    jobject texture_object = env->NewObject(texture_class, texture_ctor,
+                                             static_cast<jint>(texture));
+    if (!texture_object) {
+        env->DeleteLocalRef(texture_class);
+        return false;
+    }
+    env->CallVoidMethod(texture_object, set_size, 1920, 1080);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        env->DeleteLocalRef(texture_object);
+        env->DeleteLocalRef(texture_class);
+        return false;
+    }
+
+    jclass surface_class = env->FindClass("android/view/Surface");
+    jmethodID surface_ctor = surface_class ?
+        env->GetMethodID(surface_class, "<init>", "(Landroid/graphics/SurfaceTexture;)V") : nullptr;
+    jobject surface_object = surface_ctor ?
+        env->NewObject(surface_class, surface_ctor, texture_object) : nullptr;
+    if (!surface_object) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(texture_object);
+        if (surface_class) env->DeleteLocalRef(surface_class);
+        env->DeleteLocalRef(texture_class);
+        return false;
+    }
+
+    *surface_texture_global = env->NewGlobalRef(texture_object);
+    *surface_global = env->NewGlobalRef(surface_object);
+    jclass activity_class = env->GetObjectClass(activity);
+    jmethodID callback = activity_class ? env->GetMethodID(
+        activity_class, "onOpenXrVideoSurfaceReady", "(Landroid/view/Surface;)V") : nullptr;
+    if (callback) {
+        env->CallVoidMethod(activity, callback, surface_object);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    if (activity_class) env->DeleteLocalRef(activity_class);
+    env->DeleteLocalRef(surface_object);
+    env->DeleteLocalRef(texture_object);
+    if (surface_class) env->DeleteLocalRef(surface_class);
+    env->DeleteLocalRef(texture_class);
+    return *surface_texture_global && *surface_global;
+}
+
+void update_video_texture(JNIEnv* env, jobject surface_texture,
+                          jmethodID update_method, jmethodID matrix_method,
+                          jfloatArray matrix_array, GLfloat* matrix) {
+    if (!surface_texture) return;
+    env->CallVoidMethod(surface_texture, update_method);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
+    env->CallVoidMethod(surface_texture, matrix_method, matrix_array);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
+    env->GetFloatArrayRegion(matrix_array, 0, 16, matrix);
+    if (env->ExceptionCheck()) env->ExceptionClear();
 }
 
 void destroy_xr_session(XrSession session, XrSpace space,
