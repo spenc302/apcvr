@@ -274,8 +274,10 @@ bool is_left_path(XrInstance instance, XrPath path)
 {
     if (!path) return false;
     auto it = instance->pathNames.find(path);
-    return it != instance->pathNames.end() &&
-           it->second.find("/left/") != std::string::npos;
+    if (it == instance->pathNames.end()) return false;
+    const std::string& name = it->second;
+    return name == "/user/hand/left" ||
+           name.rfind("/user/hand/left/", 0) == 0;
 }
 
 std::string path_name(XrInstance instance, XrPath path)
@@ -1308,7 +1310,7 @@ XrResult XRAPI_CALL xrGetInputSourceLocalizedName(
         return XR_ERROR_VALIDATION_FAILURE;
     const std::string path = path_name(session->instance, info->sourcePath);
     if (path.empty()) return XR_ERROR_PATH_INVALID;
-    const char* name = path.find("/left/") != std::string::npos
+    const char* name = is_left_path(session->instance, info->sourcePath)
         ? "Left Touch Controller" : "Right Touch Controller";
     const uint32_t required = static_cast<uint32_t>(std::strlen(name) + 1);
     *count = required;
