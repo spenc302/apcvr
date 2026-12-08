@@ -459,10 +459,10 @@ class MainActivity : Activity() {
             return
         }
 
-        val questStateFile = if (mode == "game" && questStreaming) {
+        val questStateFile = if (questStreaming) {
             Win32CoreBridge.prepareQuestIpc(defaultRuntime.absolutePath)
         } else null
-        if (mode == "game" && questStreaming && questStateFile == null) {
+        if (questStreaming && questStateFile == null) {
             stopQuestStream("Could not prepare the shared Quest tracking channel.")
             showMessage("Could not prepare the shared Quest tracking channel.")
             return
