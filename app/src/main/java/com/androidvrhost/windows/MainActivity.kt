@@ -552,8 +552,7 @@ class MainActivity : Activity() {
                         }
                     }
 
-                    if (SystemClock.elapsedRealtime() >= deadline && !processObserved &&
-                        runningStateSeenAt == 0L) {
+                    if (SystemClock.elapsedRealtime() >= deadline && !processObserved) {
                         terminalMessage = "Wine process did not start within the expected time."
                         break
                     }
