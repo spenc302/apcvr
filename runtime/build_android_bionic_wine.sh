@@ -138,8 +138,13 @@ script = script.replace('''    for patch in "${PATCHES[@]}"; do
         git apply "$patch_file"
       elif git apply --reverse --check "$patch_file" 2>/dev/null; then
         echo "Patch already present: $patch"
+      elif [[ "$patch" == "dlls_ntdll_unix_loader_c.patch" ]] &&
+           grep -A4 'case IMAGE_FILE_MACHINE_AMD64:' dlls/ntdll/unix/loader.c |
+             grep -q 'return "/aarch64-windows";'; then
+        echo "Equivalent ARM64EC PE search-path fix already installed."
       else
-        echo "Skipping patch that does not match this Wine revision: $patch"
+        echo "Required Wine patch does not match this pinned source: $patch" >&2
+        exit 1
       fi
     done''')
 build_script.write_text(script)
