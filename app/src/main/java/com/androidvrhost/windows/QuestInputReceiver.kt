@@ -55,6 +55,7 @@ object QuestInputReceiver {
 
     private val running = AtomicBoolean(false)
     @Volatile private var socket: DatagramSocket? = null
+    private var receiverThread: Thread? = null
     @Volatile var latestState: QuestControllerState? = null
         private set
     @Volatile var onState: ((QuestControllerState) -> Unit)? = null
@@ -72,7 +73,8 @@ object QuestInputReceiver {
             socket = active
             latestState = null
             running.set(true)
-            Thread({ receiveLoop(active) }, "APCVR-Quest-Input").start()
+            receiverThread = Thread({ receiveLoop(active) }, "APCVR-Quest-Input")
+                .also { it.start() }
             true
         } catch (error: Exception) {
             Log.e(TAG, "Could not bind Quest input UDP port $port", error)
@@ -86,6 +88,13 @@ object QuestInputReceiver {
         running.set(false)
         socket?.close()
         socket = null
+        val worker = receiverThread
+        receiverThread = null
+        if (worker != null && worker !== Thread.currentThread()) {
+            try { worker.join(500) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
     }
 
     private fun receiveLoop(active: DatagramSocket) {
