@@ -464,6 +464,30 @@ void destroy_xr_session(XrSession session, XrSpace space,
 }
 
 void render_loop(XrInstance instance, XrSystemId system_id, JavaVM* vm, jobject activity) {
+    PFN_xrGetOpenGLESGraphicsRequirementsKHR get_graphics_requirements = nullptr;
+    XrResult requirements_result = xrGetInstanceProcAddr(
+        instance, "xrGetOpenGLESGraphicsRequirementsKHR",
+        reinterpret_cast<PFN_xrVoidFunction*>(&get_graphics_requirements));
+    if (XR_FAILED(requirements_result) || !get_graphics_requirements) {
+        set_status("OpenXR runtime does not expose GLES graphics requirements.");
+        return;
+    }
+    XrGraphicsRequirementsOpenGLESKHR graphics_requirements{
+        XR_TYPE_GRAPHICS_REQUIREMENTS_OPENGL_ES_KHR
+    };
+    requirements_result = get_graphics_requirements(
+        instance, system_id, &graphics_requirements);
+    if (XR_FAILED(requirements_result)) {
+        set_status(xr_error("xrGetOpenGLESGraphicsRequirementsKHR", requirements_result));
+        return;
+    }
+    const XrVersion requested_gles = XR_MAKE_VERSION(3, 0, 0);
+    if (requested_gles < graphics_requirements.minApiVersionSupported ||
+        requested_gles > graphics_requirements.maxApiVersionSupported) {
+        set_status("Quest OpenXR runtime does not support the requested GLES 3.0 context.");
+        return;
+    }
+
     EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     EGLContext context = EGL_NO_CONTEXT;
     EGLSurface pbuffer = EGL_NO_SURFACE;
@@ -491,7 +515,11 @@ void render_loop(XrInstance instance, XrSystemId system_id, JavaVM* vm, jobject 
         return;
     }
 
-    eglBindAPI(EGL_OPENGL_ES_API);
+    if (!eglBindAPI(EGL_OPENGL_ES_API)) {
+        set_status("Could not bind the EGL OpenGL ES API.");
+        eglTerminate(display);
+        return;
+    }
     const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
     context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
     const EGLint pbuffer_attributes[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
@@ -792,7 +820,8 @@ void render_loop(XrInstance instance, XrSystemId system_id, JavaVM* vm, jobject 
         };
         projection_layer.space = local_space;
         bool rendered = XR_SUCCEEDED(result) && located_count == view_count &&
-            (view_state.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0;
+            (view_state.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0 &&
+            (view_state.viewStateFlags & XR_VIEW_STATE_POSITION_VALID_BIT) != 0;
 
         if (video_surface_ready && jni_env) {
             update_video_texture(jni_env, video_texture_global, update_tex_image,
