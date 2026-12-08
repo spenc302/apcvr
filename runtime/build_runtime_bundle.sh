@@ -8,6 +8,7 @@ WINE="$STAGE/android-bionic-wine"
 FEX="$STAGE/fex-arm64ec"
 DXVK="$STAGE/dxvk-arm64ec"
 VKD3D="$STAGE/vkd3d-arm64ec"
+OPENXR="$STAGE/openxr-apcvr"
 BUNDLE="$STAGE/apcvr-runtime"
 ARCHIVE="$STAGE/apcvr-runtime.zip"
 
@@ -15,7 +16,9 @@ for path in "$WINE/bin/wine" "$WINE/bin/wineboot" "$WINE/bin/wineserver" \
             "$WINE/lib/wine/aarch64-unix/ntdll.so" \
             "$WINE/lib/wine/aarch64-unix/wineandroid.so" \
             "$WINE/lib/wine/aarch64-windows/wineandroid.drv" \
-            "$FEX/build-arm64ec/usr/lib/wine/aarch64-windows/libarm64ecfex.dll"; do
+            "$FEX/build-arm64ec/usr/lib/wine/aarch64-windows/libarm64ecfex.dll" \
+            "$OPENXR/lib/apcvr-dlls/openxr_apcvr.dll" \
+            "$OPENXR/lib/apcvr-dlls/openxr_apcvr.json"; do
   [[ -e "$path" ]] || { echo "Required runtime build output missing: $path" >&2; exit 2; }
 done
 
@@ -32,6 +35,8 @@ copy_dll() {
   install -m 0644 "$found" "$BUNDLE/lib/apcvr-dlls/$name"
 }
 copy_dll "$FEX/build-arm64ec" libarm64ecfex.dll
+install -m 0644 "$OPENXR/lib/apcvr-dlls/openxr_apcvr.dll" "$BUNDLE/lib/apcvr-dlls/openxr_apcvr.dll"
+install -m 0644 "$OPENXR/lib/apcvr-dlls/openxr_apcvr.json" "$BUNDLE/lib/apcvr-dlls/openxr_apcvr.json"
 for dll in dxgi.dll d3d8.dll d3d9.dll d3d10.dll d3d10core.dll d3d11.dll; do
   copy_dll "$DXVK" "$dll"
 done
@@ -58,6 +63,12 @@ manifest={
   "host_abi": "Android Bionic AArch64",
   "windows_abi": "ARM64EC",
   "sources": lock["sources"],
+  "openxr_runtime": {
+    "dll": "lib/apcvr-dlls/openxr_apcvr.dll",
+    "manifest": "lib/apcvr-dlls/openxr_apcvr.json",
+    "graphics_binding": "XR_KHR_D3D11_enable",
+    "frame_transport": "APCX shared-file RGBA side-by-side"
+  },
   "notes": [
     "This bundle contains build outputs only; it does not certify game compatibility.",
     "Android Vulkan presentation and Quest transport still require device-side validation."
