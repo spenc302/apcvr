@@ -279,6 +279,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         socket = null
         phoneAddress = null
         QuestControlTransport.stop()
+        QuestAudioReceiver.stop()
         receiverThread?.join(500)
         receiverThread = null
         synchronized(assemblies) { assemblies.clear() }
@@ -320,6 +321,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
                 if (packet.address != phoneAddress) {
                     phoneAddress = packet.address
                     QuestControlTransport.start(this, packet.address, receiverPort)
+                    QuestAudioReceiver.start(receiverPort + 3)
                     runOnUiThread { status.text = "Phone connected: ${packet.address.hostAddress}. Video UDP $receiverPort; controller uplink ${receiverPort + 1}." }
                 }
                 handlePacket(packet.data, packet.length)
