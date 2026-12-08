@@ -22,7 +22,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Fix the native prefix initializer's environment-builder call so it matches the Quest IPC-aware environment contract.
 - [x] Install the APCVR OpenXR provider DLL/manifest and register its ActiveRuntime path in the native prefix initializer.
 - [x] Route prefix creation, FEX/DXVK/VKD3D installation, and OpenXR registry registration through the native helper rather than repeatedly entering Wine through the Android Activity.
-- [x] Isolate each interactive Wine session in a dedicated Android process and return its PID so the host can stop wineserver and retire the session process cleanly.
+- [x] Isolate each interactive Wine session in a dedicated Android process and publish its PID/state through an app-private session marker so the host can monitor and retire it.
 - [x] Replace Activity-result-dependent Wine teardown with an app-private session marker and host-side monitoring of the isolated `:wine` process, accounting for Wine's native `exit()` path.
 - [x] Trace and document the pinned ARM64 Wine startup sequence: `start_main_thread`, per-thread signal-stack setup, wineserver handshake, `signal_start_thread`, and pthread-backed Windows thread creation. No separate ARM64 signal thread is required by this Wine implementation.
 - [x] Add a pinned-source lifecycle guard for the ARM64 Wine startup ordering and initialize the Android JNI entry point's return-error buffer.
