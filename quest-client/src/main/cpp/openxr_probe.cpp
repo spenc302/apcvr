@@ -426,6 +426,8 @@ bool create_decoder_surface(JNIEnv* env, jobject activity,
     if (callback) {
         env->CallVoidMethod(activity, callback, surface_object);
         if (env->ExceptionCheck()) env->ExceptionClear();
+    } else if (env->ExceptionCheck()) {
+        env->ExceptionClear();
     }
     if (activity_class) env->DeleteLocalRef(activity_class);
     env->DeleteLocalRef(surface_object);
@@ -910,7 +912,6 @@ void render_loop(XrInstance instance, XrSystemId system_id, JavaVM* vm, jobject 
     glDeleteFramebuffers(1, &framebuffer);
     if (video_program) glDeleteProgram(video_program);
     if (video_vao) glDeleteVertexArrays(1, &video_vao);
-    if (video_texture) glDeleteTextures(1, &video_texture);
     if (jni_env) {
         if (video_surface_global) {
             jclass surface_class = jni_env->GetObjectClass(video_surface_global);
@@ -930,6 +931,7 @@ void render_loop(XrInstance instance, XrSystemId system_id, JavaVM* vm, jobject 
         }
         if (texture_matrix_array) jni_env->DeleteLocalRef(texture_matrix_array);
     }
+    if (video_texture) glDeleteTextures(1, &video_texture);
     if (attached_to_vm) vm->DetachCurrentThread();
     if (actions_ready) { g_actions_active.store(false); destroy_openxr_actions(actions); }
     destroy_xr_session(session, local_space, swapchains);
@@ -1032,6 +1034,8 @@ Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeInitialize(
     }
 
     g_stop.store(false);
+    g_pending_haptics.store(0);
+    g_actions_active.store(false);
     g_render_status = "OpenXR HMD runtime found. Starting stereo session and per-eye swapchains.";
     g_java_vm = vm;
     g_activity_global = env->NewGlobalRef(activity);
@@ -1039,6 +1043,7 @@ Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeInitialize(
         xrDestroyInstance(g_instance);
         g_instance = XR_NULL_HANDLE;
         g_system = XR_NULL_SYSTEM_ID;
+        g_java_vm = nullptr;
         return env->NewStringUTF("Could not retain Quest Activity for the OpenXR render thread.");
     }
     g_render_thread = std::thread(render_loop, g_instance, g_system, g_java_vm, g_activity_global);
