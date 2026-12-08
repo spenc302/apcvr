@@ -76,6 +76,7 @@ object QuestControlTransport {
             target = null
             sender = null
             hapticSocket = null
+            hapticThread = null
             newSender.close()
             try { newHapticSocket?.close() } catch (_: Exception) {}
             throw error
