@@ -2,7 +2,6 @@ package com.androidvrhost.windows
 
 import android.content.Context
 import android.util.Log
-import android.view.Surface
 import java.io.File
 
 object Win32CoreBridge {
@@ -22,7 +21,6 @@ object Win32CoreBridge {
     external fun nativeStopGame(): Int
     external fun nativeInitializePrefix(runtimePath: String, prefixPath: String): Int
     external fun nativeTerminateWineSession(runtimePath: String, prefixPath: String): Int
-    external fun nativeSetEncoderSurface(surface: Surface?): Boolean
     private external fun nativeSetQuestControllerState(values: FloatArray)
     private external fun nativeSetQuestEndpoint(host: String, videoPort: Int): Int
     private external fun nativePrepareQuestIpc(runtimePath: String): String?
@@ -119,16 +117,6 @@ object Win32CoreBridge {
         QuestVideoEncoder.stop()
         questOutputActive = false
         return result
-    }
-
-    fun setEncoderSurface(surface: Surface?): Boolean {
-        if (!loaded) return false
-        return try {
-            nativeSetEncoderSurface(surface)
-        } catch (error: UnsatisfiedLinkError) {
-            Log.e(TAG, "Encoder surface JNI method unavailable", error)
-            false
-        }
     }
 
     fun prepareQuestIpc(runtimeDirectory: String): String? {
