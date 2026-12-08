@@ -187,7 +187,11 @@ class MainActivity : Activity() {
             runOnUiThread {
                 questStreaming = patternReady
                 if (patternReady) status.text = "Sending 1280×720 test pattern to $host:$port. 2D transport test only; not game capture or stereo VR."
-                else stopQuestStream("Could not start Quest test stream. Check encoder and network support.")
+                else {
+                    val reason = QuestVideoEncoder.testPatternError
+                    stopQuestStream(reason?.let { "Test pattern failed: $it" }
+                        ?: "Could not initialize the Quest encoder or UDP transport.")
+                }
             }
         }.start()
     }
