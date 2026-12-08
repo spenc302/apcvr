@@ -45,7 +45,7 @@ data class QuestControllerState(
     )
 }
 
-/** Receives Quest controller telemetry; the Wine XInput adapter consumes this state in a later integration step. */
+/** Receives Quest headset/controller telemetry for the JNI bridge and Wine XInput adapter. */
 object QuestInputReceiver {
     private const val TAG = "QuestInputReceiver"
     private const val MAGIC = 0x41504349
