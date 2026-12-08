@@ -187,6 +187,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
             while (expired.hasNext()) {
                 if (now - expired.next().value.lastUpdatedMs > ASSEMBLY_TIMEOUT_MS) expired.remove()
             }
+            if (type == TYPE_FORMAT && packetIndex == 0) assemblies.remove(frameId)
             val current = assemblies.getOrPut(frameId) {
                 Assembly(type, flags, ptsUs, packetCount)
             }
@@ -220,7 +221,9 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
             val width = input.int
             val height = input.int
             val csd0Size = input.int
-            if (width <= 0 || height <= 0 || csd0Size < 0 || csd0Size > input.remaining()) return null
+            if (width <= 0 || height <= 0 || width > MAX_VIDEO_DIMENSION ||
+                height > MAX_VIDEO_DIMENSION || csd0Size < 0 ||
+                csd0Size > input.remaining()) return null
             val csd0 = ByteArray(csd0Size).also { input.get(it) }
             val csd1Size = input.int
             if (csd1Size < 0 || csd1Size > input.remaining()) return null
@@ -300,6 +303,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
         private const val TYPE_FORMAT = 1
         private const val TYPE_VIDEO = 2
         private const val HEADER_SIZE = 26
+        private const val MAX_VIDEO_DIMENSION = 4096
         private const val MAX_PACKET_BYTES = 1174
         private const val MAX_PACKET_COUNT = 4096
         private const val MAX_FRAME_BYTES = 4 * 1024 * 1024
