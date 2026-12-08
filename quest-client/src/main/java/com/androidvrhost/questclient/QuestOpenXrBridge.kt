@@ -38,6 +38,15 @@ object QuestOpenXrBridge {
         }
     }
 
+    fun setStereoSideBySide(enabled: Boolean) {
+        if (!loaded) return
+        try {
+            nativeSetStereoSideBySide(enabled)
+        } catch (error: UnsatisfiedLinkError) {
+            Log.e(TAG, "OpenXR stereo-layout entry point unavailable", error)
+        }
+    }
+
     fun queueHaptic(controller: Int, amplitude: Float, durationMs: Long): Boolean {
         if (!loaded) return false
         return try {
@@ -60,6 +69,7 @@ object QuestOpenXrBridge {
 
     private external fun nativeInitialize(activity: Activity): String
     private external fun nativePollControllerState(): FloatArray
+    private external fun nativeSetStereoSideBySide(enabled: Boolean)
     private external fun nativeQueueHaptic(controller: Int, amplitude: Float, durationMs: Long): Boolean
     private external fun nativeShutdown()
 }
