@@ -18,7 +18,8 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add an experimental Wine Android Vulkan WSI source patch mapping Win32 surfaces to Android native windows.
 - [x] Add candidate DXVK and VKD3D-Proton ARM64EC cross files and build scripts.
 - [x] Add a Wine-prefix setup helper for the FEX ARM64EC module and graphics DLL overrides.
-- [x] Add CI structural checks for source pins, cross files, and shell-script syntax.
+- [x] Add CI structural checks for source pins, cross files, and shell-script syntax (manual-only during implementation).
+- [x] Add a Google Colab notebook and x86_64 build orchestrator for the phone APK, Quest APK, Bionic Wine, FEX, graphics DLLs, and runtime bundle.
 
 ## Quest video transport
 
@@ -35,8 +36,9 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add a source-level Wine Vulkan WSI route that acquires the encoder `ANativeWindow` through the native bridge.
 - [x] Add a phone launcher path that starts the encoder/transport before starting a Wine game session.
 - [ ] Compile and verify the MediaCodec input surface as a Vulkan-presentable Android surface; confirm the runtime bridge symbol resolves in Wine's linker namespace.
-- [ ] Add packet-loss recovery, keyframe requests, and stereo/OpenXR presentation with tracking/controller transport.
-- [ ] Replace the 2D receiver with stereo/OpenXR presentation and add headset tracking and controller transport.
+- [x] Add receiver-side keyframe gating and recovery after incomplete/dropped access units (periodic encoder keyframes are used; no reverse keyframe-request channel yet).
+- [ ] Add audio transport from the phone host to the Quest.
+- [ ] Replace the 2D receiver with stereo/OpenXR presentation and add headset tracking, controller input, and haptic transport.
 
 ## Runtime and graphics validation still outstanding
 
@@ -59,6 +61,6 @@ The repository contains source implementations for Android/Bionic Wine, FEX ARM6
 1. Complete source-level integration of the phone encoder, UDP transport, Quest receiver, and Wine Vulkan surface handoff.
 2. Finish WineActivity/JNI process, surface, and lifecycle integration; resolve remaining Bionic Wine runtime mismatches.
 3. Reconcile FEX, DXVK, and VKD3D-Proton pinned sources and make the build scripts/package layout internally consistent.
-4. Finish Google Colab build orchestration and runtime artifact assembly.
-5. Only after source implementation is complete, perform the first builds and device validation.
-6. Add stereo/OpenXR, headset tracking, and controller/haptic transport.
+4. Complete Quest audio, stereo/OpenXR rendering, tracking, controller input, and haptics.
+5. Finish source-level runtime packaging and Google Colab build orchestration.
+6. Only after source implementation is complete, perform the first builds and device validation.
