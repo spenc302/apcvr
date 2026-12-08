@@ -25,6 +25,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Isolate each interactive Wine session in a dedicated Android process and return its PID so the host can stop wineserver and retire the session process cleanly.
 - [x] Replace Activity-result-dependent Wine teardown with an app-private session marker and host-side monitoring of the isolated `:wine` process, accounting for Wine's native `exit()` path.
 - [x] Trace and document the pinned ARM64 Wine startup sequence: `start_main_thread`, per-thread signal-stack setup, wineserver handshake, `signal_start_thread`, and pthread-backed Windows thread creation. No separate ARM64 signal thread is required by this Wine implementation.
+- [x] Add a pinned-source lifecycle guard for the ARM64 Wine startup ordering and initialize the Android JNI entry point's return-error buffer.
 - [x] Keep native prefix setup, wineserver shutdown, and WineActivity on the same app HOME/TMPDIR/WINEDLLPATH contract.
 - [x] Add opt-in Wine debug logging through the app-private `winedebug` configuration file and `apcvr-wine.log` output.
 - [x] Include DXVK D3D10 and D3D10Core consistently in the standalone prefix setup helper.
