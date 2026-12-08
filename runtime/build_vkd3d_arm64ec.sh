@@ -68,6 +68,12 @@ for dll in d3d12.dll d3d12core.dll; do
   verify_arm64ec_dll "$dll"
 done
 printf '%s\n' "$COMMIT" > "$STAGE/vkd3d-proton-source-commit.txt"
+mkdir -p "$ROOT/runtime/stage/graphics-licenses"
+for license in LICENSE COPYING; do
+  if [[ -f "$SOURCE/$license" ]]; then
+    install -m 0644 "$SOURCE/$license" "$ROOT/runtime/stage/graphics-licenses/vkd3d-proton-$license"
+  fi
+done
 
 echo "VKD3D-Proton ARM64EC build staged and PE machine types checked at: $STAGE"
 echo "Verify PE architecture, Wine loading, and Vulkan initialization before packaging."
