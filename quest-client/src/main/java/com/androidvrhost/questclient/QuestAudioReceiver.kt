@@ -157,17 +157,19 @@ object QuestAudioReceiver {
         }
     }
 
-    private fun parseFormat(payload: ByteArray): AudioFormatData? = try {
-        val input = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
-        val rate = input.int
-        val channels = input.int
-        val csdSize = input.int
-        if (rate !in 8000..192000 || channels !in 1..2 ||
-            csdSize < 0 || csdSize > input.remaining()) return null
-        val csd = ByteArray(csdSize).also { input.get(it) }
-        AudioFormatData(rate, channels, csd)
-    } catch (_: Exception) {
-        null
+    private fun parseFormat(payload: ByteArray): AudioFormatData? {
+        return try {
+            val input = ByteBuffer.wrap(payload).order(ByteOrder.BIG_ENDIAN)
+            val rate = input.int
+            val channels = input.int
+            val csdSize = input.int
+            if (rate !in 8000..192000 || channels !in 1..2 ||
+                csdSize < 0 || csdSize > input.remaining()) return null
+            val csd = ByteArray(csdSize).also { input.get(it) }
+            AudioFormatData(rate, channels, csd)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     @Synchronized
