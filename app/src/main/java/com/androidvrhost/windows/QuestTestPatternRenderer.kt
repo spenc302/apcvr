@@ -27,16 +27,16 @@ internal class QuestTestPatternRenderer(private val target: Surface) {
     fun start(): Boolean {
         if (!target.isValid || !running.compareAndSet(false, true)) return false
         val initialized = CountDownLatch(1)
-        var startupSucceeded = false
+        val startupSucceeded = AtomicBoolean(false)
         worker = Thread({
-            startupSucceeded = renderLoop(initialized)
+            renderLoop(initialized, startupSucceeded)
         }, "APCVR-EGL-TestPattern").also { it.start() }
 
         if (!initialized.await(5, TimeUnit.SECONDS)) {
             stop()
             return false
         }
-        if (!startupSucceeded) {
+        if (!startupSucceeded.get()) {
             stop()
             return false
         }
@@ -56,7 +56,7 @@ internal class QuestTestPatternRenderer(private val target: Surface) {
         }
     }
 
-    private fun renderLoop(initialized: CountDownLatch): Boolean {
+    private fun renderLoop(initialized: CountDownLatch, startupSucceeded: AtomicBoolean) {
         var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
         var context: EGLContext = EGL14.EGL_NO_CONTEXT
         var windowSurface: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -121,6 +121,7 @@ internal class QuestTestPatternRenderer(private val target: Surface) {
             vertices.position(0)
 
             success = true
+            startupSucceeded.set(true)
             startupReported = true
             initialized.countDown()
             val startNanos = System.nanoTime()
@@ -159,7 +160,6 @@ internal class QuestTestPatternRenderer(private val target: Surface) {
             }
             running.set(false)
         }
-        return success
     }
 
     private fun createProgram(): Int {
