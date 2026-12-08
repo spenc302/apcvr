@@ -217,6 +217,7 @@ Android/Bionic Wine build staged at:
   $STAGE
 
 This is not yet a complete APCVR runtime. The FEX ARM64EC module, DXVK and
-VKD3D-Proton DLLs, Android surface/encoder bridge, and runtime dependency
-closure must still be built and validated before game launch can work.
+VKD3D-Proton DLLs, runtime dependency closure, and the Android Vulkan-to-
+MediaCodec surface handoff must still be built and validated before game
+launch can work.
 EOF
