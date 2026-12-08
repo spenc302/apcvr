@@ -64,6 +64,7 @@ vulkan_source = r'''/*
 #include "winbase.h"
 #include "android.h"
 #include "wine/debug.h"
+#define VK_USE_PLATFORM_ANDROID_KHR
 #include "wine/vulkan.h"
 #include "wine/vulkan_driver.h"
 #include <vulkan/vulkan_android.h>
