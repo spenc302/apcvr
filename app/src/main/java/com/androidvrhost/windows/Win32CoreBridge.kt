@@ -121,7 +121,7 @@ object Win32CoreBridge {
         controller: Int,
         amplitude: Float,
         durationMs: Long
-    ) = nativeInjectHaptic(sessionId, controller, amplitude, durationMs)
+    ) = QuestUdpTransport.sendHaptic(controller, amplitude, durationMs)
 
     fun getGameStatus(sessionId: String): GameStatus {
         check(loaded) { "APCVR native host bridge is not initialized" }
