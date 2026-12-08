@@ -139,7 +139,7 @@ class MainActivity : Activity() {
                     target.parentFile?.mkdirs()
                     source.copyTo(target, overwrite = true)
                     val windowsPath = "c:\\apcvr\\" + target.name
-                    startWineActivity("game", windowsPath, REQUEST_WINE_GAME)
+                    startWineActivity(windowsPath, REQUEST_WINE_GAME)
                 } catch (error: Exception) {
                     showMessage(error.message ?: "Could not prepare the game file.")
                 }
@@ -246,7 +246,7 @@ class MainActivity : Activity() {
                 questStartupInProgress = false
                 if (frameInputReady) {
                     questStreaming = true
-                    startWineActivity("game", "c:\\apcvr\\" + target.name, REQUEST_WINE_GAME)
+                    startWineActivity("c:\\apcvr\\" + target.name, REQUEST_WINE_GAME)
                 } else {
                     stopQuestStream("Quest game-stream startup failed: " +
                         (startupError ?: "unknown initialization error"))
@@ -437,7 +437,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startWineActivity(mode: String, target: String?, requestCode: Int) {
+    private fun startWineActivity(target: String, requestCode: Int) {
         if (!File(defaultRuntime, "lib/wine/aarch64-unix/ntdll.so").isFile) {
             showMessage("Import a complete Android/Bionic runtime bundle first.")
             return
@@ -452,14 +452,9 @@ class MainActivity : Activity() {
             return
         }
 
-        status.text = when (mode) {
-            "prefix" -> "Initializing Wine prefix…"
-            "configure" -> "Configuring ARM64EC and graphics DLLs…"
-            else -> "Starting Windows game…"
-        }
+        status.text = "Starting Windows game…"
         val intent = Intent(this, WineActivity::class.java).apply {
-            putExtra("apcvr_mode", mode)
-            if (target != null) putExtra("apcvr_target", target)
+            putExtra("apcvr_target", target)
             if (questStateFile != null) {
                 putExtra("apcvr_quest_state_file", questStateFile)
                 putExtra("apcvr_quest_frame_file",
