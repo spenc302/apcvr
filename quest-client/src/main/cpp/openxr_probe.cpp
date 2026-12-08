@@ -916,11 +916,6 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeInitialize(
     JNIEnv* env, jobject /* thiz */, jobject activity) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (g_activity_global) {
-        env->DeleteGlobalRef(g_activity_global);
-        g_activity_global = nullptr;
-    }
-    g_java_vm = nullptr;
     if (g_instance != XR_NULL_HANDLE) {
         return env->NewStringUTF(g_render_status.c_str());
     }
@@ -1074,6 +1069,11 @@ Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeShutdown(
     g_stop.store(true);
     if (g_render_thread.joinable()) g_render_thread.join();
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_activity_global) {
+        env->DeleteGlobalRef(g_activity_global);
+        g_activity_global = nullptr;
+    }
+    g_java_vm = nullptr;
     if (g_instance != XR_NULL_HANDLE) {
         xrDestroyInstance(g_instance);
         g_instance = XR_NULL_HANDLE;
