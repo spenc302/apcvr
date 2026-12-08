@@ -357,10 +357,14 @@ class MainActivity : Activity() {
                 return
             }
             REQUEST_WINE_CONFIG -> {
-                status.text = if (resultCode == RESULT_OK) {
+                val marker = File(defaultPrefix, "drive_c/apcvr/prefix-configured.flag")
+                val configured = resultCode == RESULT_OK && marker.isFile
+                marker.delete()
+                status.text = if (configured) {
                     "Wine prefix configured for FEX ARM64EC, DXVK/VKD3D, and the APCVR OpenXR runtime."
                 } else {
-                    data?.getStringExtra("apcvr_error") ?: "Wine prefix configuration failed."
+                    data?.getStringExtra("apcvr_error")
+                        ?: "Wine prefix configuration did not complete successfully."
                 }
                 return
             }
@@ -516,12 +520,16 @@ class MainActivity : Activity() {
         registryCommands +=
             "reg add \"HKLM\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime\" /ve /d \"C:\\windows\\system32\\openxr_apcvr.json\" /f"
 
+        val marker = File(appDirectory, "prefix-configured.flag")
+        marker.delete()
         val configure = File(appDirectory, "configure.cmd")
         configure.writeText(
             "@echo off\r\n" +
             registryCommands.joinToString("") { command ->
                 "$command\r\nif errorlevel 1 exit /b 1\r\n"
             } +
+            "echo configured> C:\\apcvr\\prefix-configured.flag\r\n" +
+            "if errorlevel 1 exit /b 1\r\n" +
             "exit /b 0\r\n"
         )
     }
