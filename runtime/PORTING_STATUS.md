@@ -18,6 +18,9 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add an experimental Wine Android Vulkan WSI source patch mapping Win32 surfaces to Android native windows.
 - [x] Add candidate DXVK and VKD3D-Proton ARM64EC cross files and build scripts.
 - [x] Add a Wine-prefix setup helper for the FEX ARM64EC module and graphics DLL overrides.
+- [x] Fix the native prefix initializer's environment-builder call so it matches the Quest IPC-aware environment contract.
+- [x] Install the APCVR OpenXR provider DLL/manifest and register its ActiveRuntime path in the native prefix initializer.
+- [x] Include DXVK D3D10 and D3D10Core consistently in the standalone prefix setup helper.
 - [x] Keep DXVK's `d3d10.dll` in the runtime bundle, Wine prefix copy list, and native/legacy DLL override registration.
 - [x] Add CI structural checks for source pins, cross files, and shell-script syntax (manual-only during implementation).
 - [x] Add a Google Colab notebook and x86_64 build orchestrator for the phone APK, Quest APK, Bionic Wine, FEX, graphics DLLs, and runtime bundle.
