@@ -30,7 +30,9 @@ if ! command -v widl >/dev/null && ! command -v widl-stable >/dev/null && ! comm
   exit 2
 fi
 
-mkdir -p "$WORK" "$STAGE"
+mkdir -p "$WORK"
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
 if [[ ! -d "$SOURCE/.git" ]]; then
   git clone --recurse-submodules "$URL" "$SOURCE"
 fi
