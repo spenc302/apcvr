@@ -27,6 +27,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var outputSurface: Surface? = null
     @Volatile private var decoder: MediaCodec? = null
     @Volatile private var pendingFormat: VideoFormat? = null
+    @Volatile private var needsKeyFrame = true
     private var receiverThread: Thread? = null
     private var socket: DatagramSocket? = null
 
@@ -185,7 +186,11 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
             val now = SystemClock.elapsedRealtime()
             val expired = assemblies.entries.iterator()
             while (expired.hasNext()) {
-                if (now - expired.next().value.lastUpdatedMs > ASSEMBLY_TIMEOUT_MS) expired.remove()
+                val stale = expired.next().value
+                if (now - stale.lastUpdatedMs > ASSEMBLY_TIMEOUT_MS) {
+                    if (stale.type == TYPE_VIDEO) needsKeyFrame = true
+                    expired.remove()
+                }
             }
             if (type == TYPE_FORMAT && packetIndex == 0) assemblies.remove(frameId)
             val current = assemblies.getOrPut(frameId) {
@@ -247,6 +252,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
             newDecoder.configure(mediaFormat, surface, null, 0)
             newDecoder.start()
             decoder = newDecoder
+            needsKeyFrame = true
             runOnUiThread {
                 status.text = "Receiving " + format.width + "×" + format.height + " video from phone"
             }
@@ -257,6 +263,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
 
     private fun decodeFrame(bytes: ByteArray, ptsUs: Long, flags: Int) {
         val activeDecoder = decoder ?: return
+        val isKeyFrame = (flags and 1) != 0
+        if (needsKeyFrame && !isKeyFrame) return
         try {
             val inputIndex = activeDecoder.dequeueInputBuffer(5000)
             if (inputIndex >= 0) {
@@ -264,11 +272,15 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
                 input.clear()
                 if (bytes.size <= input.remaining()) {
                     input.put(bytes)
-                    val codecFlags = if ((flags and 1) != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                    val codecFlags = if (isKeyFrame) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                     activeDecoder.queueInputBuffer(inputIndex, 0, bytes.size, ptsUs, codecFlags)
+                    if (isKeyFrame) needsKeyFrame = false
                 } else {
                     activeDecoder.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0)
+                    needsKeyFrame = true
                 }
+            } else if (isKeyFrame) {
+                needsKeyFrame = true
             }
             val info = MediaCodec.BufferInfo()
             while (true) {
@@ -277,6 +289,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
                 activeDecoder.releaseOutputBuffer(outputIndex, true)
             }
         } catch (_: Exception) {
+            needsKeyFrame = true
             // Drop a damaged access unit without terminating the receive loop.
         }
     }
