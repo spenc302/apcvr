@@ -20,7 +20,10 @@ class MainActivity : Activity() {
     private lateinit var prefixPath: EditText
     private lateinit var runtimePath: EditText
     private lateinit var status: TextView
+    private lateinit var questHost: EditText
+    private lateinit var questPort: EditText
     private var bridgeReady = false
+    private var questStreaming = false
 
     private val gamesDirectory by lazy { File(filesDir, "games") }
     private val defaultPrefix by lazy { File(filesDir, "wine-prefix") }
@@ -33,7 +36,7 @@ class MainActivity : Activity() {
 
         val nativeBridgeLoaded = Win32CoreBridge.initialize(this)
         if (nativeBridgeLoaded) Win32CoreBridge.setRuntimeDirectory(defaultRuntime)
-        bridgeReady = true
+        bridgeReady = nativeBridgeLoaded
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -93,6 +96,15 @@ class MainActivity : Activity() {
             startWineActivity("prefix", null, REQUEST_WINE_PREFIX)
         })
 
+        content.addView(TextView(this).apply { text = "Quest receiver IP address" })
+        questHost = EditText(this).apply { setSingleLine(true); hint = "Quest IP address" }
+        content.addView(questHost, params())
+        content.addView(TextView(this).apply { text = "Quest UDP port" })
+        questPort = EditText(this).apply { setSingleLine(true); setText("9944"); inputType = android.text.InputType.TYPE_CLASS_NUMBER }
+        content.addView(questPort, params())
+        content.addView(actionButton("Start Quest video test stream") { startQuestTestStream() })
+        content.addView(actionButton("Stop Quest video stream") { stopQuestStream("Quest stream stopped.") })
+
         content.addView(actionButton("Launch Windows game") {
             val executable = gamePath.text.toString().trim()
             if (executable.isBlank()) {
@@ -121,11 +133,37 @@ class MainActivity : Activity() {
     }
 
     private fun actionButton(label: String, action: () -> Unit) =
-        Button(this).apply {
-            text = label
-            isEnabled = bridgeReady
-            setOnClickListener { action() }
+        Button(this).apply { text = label; setOnClickListener { action() } }
+
+    private fun startQuestTestStream() {
+        if (!bridgeReady) { showMessage("Native Android bridge unavailable."); return }
+        if (questStreaming) return
+        val host = questHost.text.toString().trim()
+        val port = questPort.text.toString().trim().toIntOrNull()
+        if (host.isBlank() || port == null || port !in 1..65535) {
+            showMessage("Enter a Quest IP address and UDP port from 1 to 65535."); return
         }
+        Thread {
+            val transportReady = QuestUdpTransport.start(host, port)
+            val encoderReady = transportReady && QuestVideoEncoder.start(1280, 720, 8000000, 30)
+            val patternReady = encoderReady && QuestVideoEncoder.startTestPattern()
+            runOnUiThread {
+                questStreaming = patternReady
+                if (patternReady) status.text = "Sending 1280×720 test pattern to $host:$port. 2D transport test only; not game capture or stereo VR."
+                else stopQuestStream("Could not start Quest test stream. Check encoder and network support.")
+            }
+        }.start()
+    }
+
+    private fun stopQuestStream(message: String) {
+        QuestVideoEncoder.stopTestPattern()
+        QuestVideoEncoder.stop()
+        QuestUdpTransport.stop()
+        questStreaming = false
+        if (::status.isInitialized) status.text = message
+    }
+
+    override fun onDestroy() { stopQuestStream("Phone host closed."); super.onDestroy() }
 
     private fun params() = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
