@@ -205,7 +205,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
                 pendingFormat?.let { QuestOpenXrBridge.setStereoSideBySide(it.stereoSideBySide) }
                 runOnUiThread {
                     if (::status.isInitialized) {
-                        status.text = xrStatus + " OpenXR stereo session is initialized; decoded game video is not yet composited into the eye swapchains."
+                        status.text = xrStatus + " OpenXR compositor is ready; true game stereo still requires the phone-side Windows OpenXR runtime and SBS producer."
                     }
                 }
             }.start()
@@ -262,7 +262,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
             if (isFinishing || isDestroyed) return@runOnUiThread
             xrOutputSurface = surface
             pendingFormat?.let { configureDecoder(it, surface) }
-            status.text = "OpenXR stereo mirror ready. The same mono video frame is shown to both eyes."
+            status.text = "OpenXR video surface ready. Mono mirror is supported; side-by-side stereo is split per eye when announced by the phone."
         }
     }
 
