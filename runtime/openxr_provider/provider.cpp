@@ -205,10 +205,15 @@ bool map_frame_output()
         FILE_ATTRIBUTE_NORMAL, nullptr);
     if (g_frameFile == INVALID_HANDLE_VALUE) return false;
 
-    LARGE_INTEGER size;
+    LARGE_INTEGER size{};
     size.QuadPart = sizeof(SharedFrameHeader) + kMaxFrameBytes;
-    if (!SetFilePointerEx(g_frameFile, size, nullptr, FILE_BEGIN) ||
-        !SetEndOfFile(g_frameFile)) return false;
+    LARGE_INTEGER currentSize{};
+    if (!GetFileSizeEx(g_frameFile, &currentSize)) return false;
+    if (currentSize.QuadPart < size.QuadPart)
+    {
+        if (!SetFilePointerEx(g_frameFile, size, nullptr, FILE_BEGIN) ||
+            !SetEndOfFile(g_frameFile)) return false;
+    }
     g_frameMapping = CreateFileMappingA(g_frameFile, nullptr, PAGE_READWRITE,
         0, 0, nullptr);
     if (!g_frameMapping) return false;
