@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Reads the phone-side OpenXR provider's published side-by-side RGBA frame
  * and presents it to the existing MediaCodec input Surface through EGL.
  *
- * The provider writes a 32-byte APCX header followed by tightly packed RGBA.
+ * The provider writes a 40-byte APCX header followed by tightly packed RGBA.
  * Sequence values are odd while a frame is being written and even when stable.
  */
 internal class QuestStereoFrameRenderer(
