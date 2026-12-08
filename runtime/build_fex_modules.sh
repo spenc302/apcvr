@@ -41,16 +41,17 @@ case "$HOST_ARCH" in
 esac
 
 mkdir -p "$WORK"
-if [[ ! -s "$WORK/llvm-mingw.tar.xz" ]]; then
-  partial="$WORK/llvm-mingw.tar.xz.part"
+TOOLCHAIN_ARCHIVE="$WORK/llvm-mingw-$HOST_ARCH.tar.xz"
+if [[ ! -s "$TOOLCHAIN_ARCHIVE" ]]; then
+  partial="$TOOLCHAIN_ARCHIVE.part"
   rm -f "$partial"
   curl --fail --location --retry 3 "$TOOLCHAIN_URL" --output "$partial"
-  mv "$partial" "$WORK/llvm-mingw.tar.xz"
+  mv "$partial" "$TOOLCHAIN_ARCHIVE"
 fi
 if [[ ! -x "$TOOLCHAIN/bin/arm64ec-w64-mingw32-clang++" ]]; then
   rm -rf "$WORK/llvm-unpack"
   mkdir -p "$WORK/llvm-unpack"
-  tar -xJf "$WORK/llvm-mingw.tar.xz" -C "$WORK/llvm-unpack"
+  tar -xJf "$TOOLCHAIN_ARCHIVE" -C "$WORK/llvm-unpack"
   found="$(find "$WORK/llvm-unpack" -mindepth 1 -maxdepth 1 -type d | head -n1)"
   [[ -n "$found" ]] || { echo "Could not locate extracted llvm-mingw directory." >&2; exit 2; }
   rm -rf "$TOOLCHAIN"
