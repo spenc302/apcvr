@@ -183,6 +183,7 @@ object QuestAudioReceiver {
                 mediaFormat.setByteBuffer("csd-0", ByteBuffer.wrap(format.csd0))
             }
             val newDecoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            decoder = newDecoder
             newDecoder.configure(mediaFormat, null, null, 0)
             newDecoder.start()
             val channelMask = if (format.channels == 1) {
@@ -211,9 +212,8 @@ object QuestAudioReceiver {
                 .setBufferSizeInBytes(minimum * 3)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
-            track.play()
-            decoder = newDecoder
             audioTrack = track
+            track.play()
         } catch (error: Exception) {
             Log.e(TAG, "AAC decoder setup failed", error)
             releaseAudio()
