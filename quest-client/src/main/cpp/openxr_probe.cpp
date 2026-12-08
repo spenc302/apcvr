@@ -9,6 +9,7 @@
 #include <openxr/openxr_platform.h>
 
 #include <atomic>
+#include <cstring>
 #include <chrono>
 #include <mutex>
 #include <sstream>
@@ -25,6 +26,22 @@ XrSystemId g_system = XR_NULL_SYSTEM_ID;
 std::thread g_render_thread;
 std::atomic<bool> g_stop{false};
 std::string g_render_status = "OpenXR not initialized";
+
+struct ControllerState {
+    uint32_t buttons = 0;
+    float left_x = 0, left_y = 0, right_x = 0, right_y = 0;
+    float left_trigger = 0, right_trigger = 0;
+    float head_qx = 0, head_qy = 0, head_qz = 0, head_qw = 1;
+    XrPosef left_pose{{0, 0, 0, 1}, {0, 0, 0}};
+    XrPosef right_pose{{0, 0, 0, 1}, {0, 0, 0}};
+};
+std::mutex g_input_mutex;
+ControllerState g_controller_state;
+std::atomic<uint32_t> g_pending_haptics{0};
+std::atomic<float> g_haptic_left_amplitude{0};
+std::atomic<float> g_haptic_right_amplitude{0};
+std::atomic<int64_t> g_haptic_left_duration{0};
+std::atomic<int64_t> g_haptic_right_duration{0};
 
 std::string xr_error(const char* operation, XrResult result) {
     std::ostringstream out;
@@ -52,6 +69,242 @@ void set_status(const std::string& value) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_render_status = value;
     __android_log_print(ANDROID_LOG_INFO, kTag, "%s", value.c_str());
+}
+
+
+struct OpenXrActions {
+    XrActionSet set = XR_NULL_HANDLE;
+    XrAction pose = XR_NULL_HANDLE;
+    XrAction stick = XR_NULL_HANDLE;
+    XrAction trigger = XR_NULL_HANDLE;
+    XrAction grip = XR_NULL_HANDLE;
+    XrAction a = XR_NULL_HANDLE;
+    XrAction b = XR_NULL_HANDLE;
+    XrAction x = XR_NULL_HANDLE;
+    XrAction y = XR_NULL_HANDLE;
+    XrAction menu = XR_NULL_HANDLE;
+    XrAction thumbstick_click = XR_NULL_HANDLE;
+    XrAction haptic = XR_NULL_HANDLE;
+    XrSpace left_pose_space = XR_NULL_HANDLE;
+    XrSpace right_pose_space = XR_NULL_HANDLE;
+    XrPath left_hand = XR_NULL_PATH;
+    XrPath right_hand = XR_NULL_PATH;
+};
+
+bool create_action(OpenXrActions& actions, XrInstance instance,
+                   const char* name, const char* localized,
+                   XrActionType type, XrAction* output) {
+    XrActionCreateInfo info{XR_TYPE_ACTION_CREATE_INFO};
+    std::strncpy(info.actionName, name, XR_MAX_ACTION_NAME_SIZE - 1);
+    std::strncpy(info.localizedActionName, localized,
+                 XR_MAX_LOCALIZED_ACTION_NAME_SIZE - 1);
+    info.actionType = type;
+    const XrPath hands[] = {actions.left_hand, actions.right_hand};
+    info.countSubactionPaths = 2;
+    info.subactionPaths = hands;
+    return XR_SUCCEEDED(xrCreateAction(actions.set, &info, output));
+}
+
+bool create_openxr_actions(XrInstance instance, XrSession session,
+                           OpenXrActions& actions) {
+    if (XR_FAILED(xrStringToPath(instance, "/user/hand/left", &actions.left_hand)) ||
+        XR_FAILED(xrStringToPath(instance, "/user/hand/right", &actions.right_hand)))
+        return false;
+
+    XrActionSetCreateInfo set_info{XR_TYPE_ACTION_SET_CREATE_INFO};
+    std::strncpy(set_info.actionSetName, "apcvr_gameplay",
+                 XR_MAX_ACTION_SET_NAME_SIZE - 1);
+    std::strncpy(set_info.localizedActionSetName, "AP-CVR Gameplay",
+                 XR_MAX_LOCALIZED_ACTION_SET_NAME_SIZE - 1);
+    set_info.priority = 0;
+    if (XR_FAILED(xrCreateActionSet(instance, &set_info, &actions.set))) return false;
+
+    if (!create_action(actions, instance, "hand_pose", "Hand Pose",
+                       XR_ACTION_TYPE_POSE_INPUT, &actions.pose) ||
+        !create_action(actions, instance, "thumbstick", "Thumbstick",
+                       XR_ACTION_TYPE_VECTOR2F_INPUT, &actions.stick) ||
+        !create_action(actions, instance, "trigger", "Trigger",
+                       XR_ACTION_TYPE_FLOAT_INPUT, &actions.trigger) ||
+        !create_action(actions, instance, "grip", "Grip",
+                       XR_ACTION_TYPE_FLOAT_INPUT, &actions.grip) ||
+        !create_action(actions, instance, "button_a", "Button A",
+                       XR_ACTION_TYPE_BOOLEAN_INPUT, &actions.a) ||
+        !create_action(actions, instance, "button_b", "Button B",
+                       XR_ACTION_TYPE_BOOLEAN_INPUT, &actions.b) ||
+        !create_action(actions, instance, "button_x", "Button X",
+                       XR_ACTION_TYPE_BOOLEAN_INPUT, &actions.x) ||
+        !create_action(actions, instance, "button_y", "Button Y",
+                       XR_ACTION_TYPE_BOOLEAN_INPUT, &actions.y) ||
+        !create_action(actions, instance, "menu", "Menu",
+                       XR_ACTION_TYPE_BOOLEAN_INPUT, &actions.menu) ||
+        !create_action(actions, instance, "stick_click", "Thumbstick Click",
+                       XR_ACTION_TYPE_BOOLEAN_INPUT, &actions.thumbstick_click) ||
+        !create_action(actions, instance, "controller_haptic", "Controller Haptic",
+                       XR_ACTION_TYPE_VIBRATION_OUTPUT, &actions.haptic))
+        return false;
+
+    XrPath profile = XR_NULL_PATH;
+    if (XR_FAILED(xrStringToPath(instance,
+            "/interaction_profiles/oculus/touch_controller", &profile))) return false;
+
+    std::vector<XrActionSuggestedBinding> bindings;
+    auto add_binding = [&](XrAction action, const char* path) {
+        XrPath value = XR_NULL_PATH;
+        if (XR_SUCCEEDED(xrStringToPath(instance, path, &value)))
+            bindings.push_back({action, value});
+    };
+    add_binding(actions.pose, "/user/hand/left/input/grip/pose");
+    add_binding(actions.pose, "/user/hand/right/input/grip/pose");
+    add_binding(actions.stick, "/user/hand/left/input/thumbstick");
+    add_binding(actions.stick, "/user/hand/right/input/thumbstick");
+    add_binding(actions.trigger, "/user/hand/left/input/trigger/value");
+    add_binding(actions.trigger, "/user/hand/right/input/trigger/value");
+    add_binding(actions.grip, "/user/hand/left/input/squeeze/value");
+    add_binding(actions.grip, "/user/hand/right/input/squeeze/value");
+    add_binding(actions.a, "/user/hand/right/input/a/click");
+    add_binding(actions.b, "/user/hand/right/input/b/click");
+    add_binding(actions.x, "/user/hand/left/input/x/click");
+    add_binding(actions.y, "/user/hand/left/input/y/click");
+    add_binding(actions.menu, "/user/hand/left/input/menu/click");
+    add_binding(actions.thumbstick_click, "/user/hand/left/input/thumbstick/click");
+    add_binding(actions.thumbstick_click, "/user/hand/right/input/thumbstick/click");
+    add_binding(actions.haptic, "/user/hand/left/output/haptic");
+    add_binding(actions.haptic, "/user/hand/right/output/haptic");
+
+    XrInteractionProfileSuggestedBinding suggested{
+        XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING
+    };
+    suggested.interactionProfile = profile;
+    suggested.countSuggestedBindings = static_cast<uint32_t>(bindings.size());
+    suggested.suggestedBindings = bindings.data();
+    if (XR_FAILED(xrSuggestInteractionProfileBindings(instance, &suggested)))
+        return false;
+
+    XrSessionActionSetsAttachInfo attach{
+        XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO
+    };
+    attach.countActionSets = 1;
+    attach.actionSets = &actions.set;
+    if (XR_FAILED(xrAttachSessionActionSets(session, &attach))) return false;
+
+    XrActionSpaceCreateInfo space_info{XR_TYPE_ACTION_SPACE_CREATE_INFO};
+    space_info.action = actions.pose;
+    space_info.poseInActionSpace.orientation.w = 1.0f;
+    space_info.subactionPath = actions.left_hand;
+    if (XR_FAILED(xrCreateActionSpace(session, &space_info, &actions.left_pose_space)))
+        return false;
+    space_info.subactionPath = actions.right_hand;
+    if (XR_FAILED(xrCreateActionSpace(session, &space_info, &actions.right_pose_space)))
+        return false;
+    return true;
+}
+
+void destroy_openxr_actions(OpenXrActions& actions) {
+    if (actions.left_pose_space) xrDestroySpace(actions.left_pose_space);
+    if (actions.right_pose_space) xrDestroySpace(actions.right_pose_space);
+    if (actions.set) xrDestroyActionSet(actions.set);
+    actions = {};
+}
+
+bool get_boolean(XrSession session, XrAction action, XrPath hand) {
+    XrActionStateGetInfo get_info{XR_TYPE_ACTION_STATE_GET_INFO};
+    get_info.action = action;
+    get_info.subactionPath = hand;
+    XrActionStateBoolean state{XR_TYPE_ACTION_STATE_BOOLEAN};
+    return XR_SUCCEEDED(xrGetActionStateBoolean(session, &get_info, &state)) &&
+           state.isActive && state.currentState;
+}
+
+float get_float(XrSession session, XrAction action, XrPath hand) {
+    XrActionStateGetInfo get_info{XR_TYPE_ACTION_STATE_GET_INFO};
+    get_info.action = action;
+    get_info.subactionPath = hand;
+    XrActionStateFloat state{XR_TYPE_ACTION_STATE_FLOAT};
+    return XR_SUCCEEDED(xrGetActionStateFloat(session, &get_info, &state)) &&
+           state.isActive ? state.currentState : 0.0f;
+}
+
+XrVector2f get_vector2(XrSession session, XrAction action, XrPath hand) {
+    XrActionStateGetInfo get_info{XR_TYPE_ACTION_STATE_GET_INFO};
+    get_info.action = action;
+    get_info.subactionPath = hand;
+    XrActionStateVector2f state{XR_TYPE_ACTION_STATE_VECTOR2F};
+    if (XR_SUCCEEDED(xrGetActionStateVector2f(session, &get_info, &state)) &&
+        state.isActive) return state.currentState;
+    return {0.0f, 0.0f};
+}
+
+void apply_pending_haptics(XrSession session, const OpenXrActions& actions) {
+    const uint32_t pending = g_pending_haptics.exchange(0);
+    for (int hand = 0; hand < 2; ++hand) {
+        if (!(pending & (1u << hand))) continue;
+        const float amplitude = hand == 0 ?
+            g_haptic_left_amplitude.load() : g_haptic_right_amplitude.load();
+        const int64_t duration = hand == 0 ?
+            g_haptic_left_duration.load() : g_haptic_right_duration.load();
+        XrHapticVibration vibration{XR_TYPE_HAPTIC_VIBRATION};
+        vibration.duration = duration;
+        vibration.frequency = XR_FREQUENCY_UNSPECIFIED;
+        vibration.amplitude = amplitude;
+        XrHapticActionInfo info{XR_TYPE_HAPTIC_ACTION_INFO};
+        info.action = actions.haptic;
+        info.subactionPath = hand == 0 ? actions.left_hand : actions.right_hand;
+        xrApplyHapticFeedback(session, &info,
+            reinterpret_cast<const XrHapticBaseHeader*>(&vibration));
+    }
+}
+
+void sync_controller_state(XrSession session, XrTime display_time,
+                           XrSpace base_space, const OpenXrActions& actions,
+                           const XrView& head_view) {
+    XrActiveActionSet active{actions.set, XR_NULL_PATH};
+    XrActionsSyncInfo sync{XR_TYPE_ACTIONS_SYNC_INFO};
+    sync.countActiveActionSets = 1;
+    sync.activeActionSets = &active;
+    xrSyncActions(session, &sync);
+
+    ControllerState state;
+    const XrVector2f left = get_vector2(session, actions.stick, actions.left_hand);
+    const XrVector2f right = get_vector2(session, actions.stick, actions.right_hand);
+    state.left_x = left.x;
+    state.left_y = left.y;
+    state.right_x = right.x;
+    state.right_y = right.y;
+    state.left_trigger = get_float(session, actions.trigger, actions.left_hand);
+    state.right_trigger = get_float(session, actions.trigger, actions.right_hand);
+    if (get_boolean(session, actions.a, actions.right_hand)) state.buttons |= 1u << 0;
+    if (get_boolean(session, actions.b, actions.right_hand)) state.buttons |= 1u << 1;
+    if (get_boolean(session, actions.x, actions.left_hand)) state.buttons |= 1u << 2;
+    if (get_boolean(session, actions.y, actions.left_hand)) state.buttons |= 1u << 3;
+    if (get_float(session, actions.grip, actions.left_hand) > 0.5f) state.buttons |= 1u << 4;
+    if (get_float(session, actions.grip, actions.right_hand) > 0.5f) state.buttons |= 1u << 5;
+    if (get_boolean(session, actions.menu, actions.left_hand)) state.buttons |= 1u << 6;
+    if (get_boolean(session, actions.thumbstick_click, actions.left_hand)) state.buttons |= 1u << 7;
+    if (get_boolean(session, actions.thumbstick_click, actions.right_hand)) state.buttons |= 1u << 8;
+
+    state.head_qx = head_view.pose.orientation.x;
+    state.head_qy = head_view.pose.orientation.y;
+    state.head_qz = head_view.pose.orientation.z;
+    state.head_qw = head_view.pose.orientation.w;
+
+    XrSpaceLocation left_location{XR_TYPE_SPACE_LOCATION};
+    if (XR_SUCCEEDED(xrLocateSpace(actions.left_pose_space, base_space,
+                                   display_time, &left_location)) &&
+        (left_location.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) &&
+        (left_location.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT))
+        state.left_pose = left_location.pose;
+    XrSpaceLocation right_location{XR_TYPE_SPACE_LOCATION};
+    if (XR_SUCCEEDED(xrLocateSpace(actions.right_pose_space, base_space,
+                                   display_time, &right_location)) &&
+        (right_location.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) &&
+        (right_location.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT))
+        state.right_pose = right_location.pose;
+
+    {
+        std::lock_guard<std::mutex> lock(g_input_mutex);
+        g_controller_state = state;
+    }
+    apply_pending_haptics(session, actions);
 }
 
 void destroy_xr_session(XrSession session, XrSpace space,
