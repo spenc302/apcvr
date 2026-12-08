@@ -73,7 +73,11 @@ struct quest_haptic_params
 (root / "dlls/xinput1_3/unixlib.h").write_text(unix_header)
 
 unix_source = r'''/*
- * Quest-backed XInput Unix bridge.
+ * Quest tracking IPC for the Wine XInput Unix side.
+ *
+ * Wine is exec'd as a separate process, so it cannot call JNI symbols from
+ * the Android app process. Tracking is read from a shared mmap file and
+ * haptics are sent directly to the Quest control UDP port.
  */
 #if 0
 #pragma makedep unix
@@ -81,12 +85,18 @@ unix_source = r'''/*
 
 #include "config.h"
 
-#include <dlfcn.h>
+#include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <pthread.h>
-#include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "ntstatus.h"
 #define WIN32_NO_STATUS
@@ -94,34 +104,54 @@ unix_source = r'''/*
 #include "wine/unixlib.h"
 #include "unixlib.h"
 
-#ifndef RTLD_NOLOAD
-#define RTLD_NOLOAD 0
-#endif
-
-typedef int (*read_quest_state_fn)(float *, size_t);
-typedef int (*send_quest_haptic_fn)(int, float, uint32_t);
+struct quest_shared_state
+{
+    uint32_t sequence;
+    float values[29];
+};
 
 static pthread_once_t init_once = PTHREAD_ONCE_INIT;
-static void *host_bridge;
-static read_quest_state_fn read_quest_state;
-static send_quest_haptic_fn send_quest_haptic;
+static struct quest_shared_state *shared_state;
+static int haptic_socket = -1;
+static struct sockaddr_in haptic_target;
+static int transport_ready;
 
-static void load_host_bridge(void)
+static void load_transport(void)
 {
-    read_quest_state = (read_quest_state_fn)dlsym(
-        RTLD_DEFAULT, "apcvr_read_quest_controller_state");
-    send_quest_haptic = (send_quest_haptic_fn)dlsym(
-        RTLD_DEFAULT, "apcvr_send_quest_haptic");
+    const char *state_path = getenv("APCVR_QUEST_STATE_FILE");
+    const char *haptic_host = getenv("APCVR_QUEST_HAPTIC_HOST");
+    const char *haptic_port = getenv("APCVR_QUEST_HAPTIC_PORT");
+    struct stat st;
+    long port;
 
-    if (read_quest_state && send_quest_haptic) return;
-    host_bridge = dlopen("libapcvr_runtime.so", RTLD_NOW | RTLD_NOLOAD);
-    if (!host_bridge) return;
-    if (!read_quest_state)
-        read_quest_state = (read_quest_state_fn)dlsym(
-            host_bridge, "apcvr_read_quest_controller_state");
-    if (!send_quest_haptic)
-        send_quest_haptic = (send_quest_haptic_fn)dlsym(
-            host_bridge, "apcvr_send_quest_haptic");
+    if (state_path && *state_path)
+    {
+        int fd = open(state_path, O_RDONLY | O_CLOEXEC);
+        if (fd >= 0)
+        {
+            if (!fstat(fd, &st) && st.st_size >= (off_t)sizeof(*shared_state))
+            {
+                void *mapping = mmap(NULL, sizeof(*shared_state), PROT_READ,
+                                     MAP_SHARED, fd, 0);
+                if (mapping != MAP_FAILED) shared_state = mapping;
+            }
+            close(fd);
+        }
+    }
+
+    if (!haptic_host || !*haptic_host || !haptic_port || !*haptic_port)
+        return;
+    port = strtol(haptic_port, NULL, 10);
+    if (port < 1 || port > 65535) return;
+
+    memset(&haptic_target, 0, sizeof(haptic_target));
+    haptic_target.sin_family = AF_INET;
+    haptic_target.sin_port = htons((uint16_t)port);
+    if (inet_pton(AF_INET, haptic_host, &haptic_target.sin_addr) != 1)
+        return;
+    haptic_socket = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (haptic_socket < 0) return;
+    transport_ready = 1;
 }
 
 static NTSTATUS WINAPI get_quest_state(void *args)
@@ -129,12 +159,26 @@ static NTSTATUS WINAPI get_quest_state(void *args)
     struct quest_state_params *params = args;
     struct timespec now;
     double now_ms;
-    int ret;
+    unsigned int attempt;
+    int copied = 0;
 
-    pthread_once(&init_once, load_host_bridge);
-    if (!read_quest_state) return STATUS_DEVICE_NOT_CONNECTED;
-    ret = read_quest_state(params->values, 29);
-    if (ret != 29) return STATUS_DEVICE_NOT_CONNECTED;
+    pthread_once(&init_once, load_transport);
+    if (!shared_state) return STATUS_DEVICE_NOT_CONNECTED;
+
+    for (attempt = 0; attempt < 8; ++attempt)
+    {
+        uint32_t before = __atomic_load_n(&shared_state->sequence, __ATOMIC_ACQUIRE);
+        uint32_t after;
+        if (before & 1u) continue;
+        memcpy(params->values, shared_state->values, sizeof(params->values));
+        after = __atomic_load_n(&shared_state->sequence, __ATOMIC_ACQUIRE);
+        if (before == after && !(after & 1u))
+        {
+            copied = 1;
+            break;
+        }
+    }
+    if (!copied) return STATUS_DEVICE_NOT_CONNECTED;
 
     if (clock_gettime(CLOCK_BOOTTIME, &now))
         return STATUS_DEVICE_NOT_CONNECTED;
@@ -147,13 +191,29 @@ static NTSTATUS WINAPI get_quest_state(void *args)
 static NTSTATUS WINAPI set_quest_haptic(void *args)
 {
     const struct quest_haptic_params *params = args;
-    int ret;
+    unsigned char packet[15];
+    uint32_t magic = htonl(0x41504349);
+    uint32_t amplitude_bits;
+    uint32_t duration_network;
+    ssize_t sent;
 
-    pthread_once(&init_once, load_host_bridge);
-    if (!send_quest_haptic) return STATUS_DEVICE_NOT_CONNECTED;
-    ret = send_quest_haptic(params->controller, params->amplitude,
-                            params->duration_ms);
-    return ret == 0 ? STATUS_SUCCESS : STATUS_DEVICE_NOT_CONNECTED;
+    pthread_once(&init_once, load_transport);
+    if (!transport_ready || haptic_socket < 0)
+        return STATUS_DEVICE_NOT_CONNECTED;
+
+    memcpy(&amplitude_bits, &params->amplitude, sizeof(amplitude_bits));
+    amplitude_bits = htonl(amplitude_bits);
+    duration_network = htonl(params->duration_ms);
+    memcpy(packet, &magic, sizeof(magic));
+    packet[4] = 1;
+    packet[5] = 4;
+    packet[6] = (unsigned char)params->controller;
+    memcpy(packet + 7, &amplitude_bits, sizeof(amplitude_bits));
+    memcpy(packet + 11, &duration_network, sizeof(duration_network));
+
+    sent = sendto(haptic_socket, packet, sizeof(packet), 0,
+                  (const struct sockaddr *)&haptic_target, sizeof(haptic_target));
+    return sent == sizeof(packet) ? STATUS_SUCCESS : STATUS_DEVICE_NOT_CONNECTED;
 }
 
 const unixlib_entry_t __wine_unix_call_funcs[] =
