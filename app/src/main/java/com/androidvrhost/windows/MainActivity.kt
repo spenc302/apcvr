@@ -105,6 +105,7 @@ class MainActivity : Activity() {
         content.addView(actionButton("Start Quest video test stream") { startQuestTestStream() })
         content.addView(actionButton("Stop Quest video stream") { stopQuestStream("Quest stream stopped.") })
 
+        content.addView(actionButton("Launch Windows game to Quest") { launchGameToQuest() })
         content.addView(actionButton("Launch Windows game") {
             val executable = gamePath.text.toString().trim()
             if (executable.isBlank()) {
@@ -135,6 +136,35 @@ class MainActivity : Activity() {
     private fun actionButton(label: String, action: () -> Unit) =
         Button(this).apply { text = label; setOnClickListener { action() } }
 
+    private fun launchGameToQuest() {
+        if (!bridgeReady) { showMessage("Native Android bridge unavailable."); return }
+        val executable = gamePath.text.toString().trim()
+        if (executable.isBlank()) { showMessage("Choose a Windows executable first."); return }
+        val host = questHost.text.toString().trim()
+        val port = questPort.text.toString().trim().toIntOrNull()
+        if (host.isBlank() || port == null || port !in 1..65535) {
+            showMessage("Enter the Quest IP address and UDP port first."); return
+        }
+        val source = File(executable)
+        if (!source.isFile) { showMessage("Selected game file is missing."); return }
+        val target = File(defaultPrefix, "drive_c/apcvr/" + source.name)
+        target.parentFile?.mkdirs()
+        try { source.copyTo(target, overwrite = true) } catch (error: Exception) {
+            showMessage(error.message ?: "Could not prepare the game file."); return
+        }
+        Thread {
+            val transportReady = QuestUdpTransport.start(host, port)
+            val encoderReady = transportReady && QuestVideoEncoder.start(2560, 1440, 16000000, 72, attachNativeWindow = true)
+            runOnUiThread {
+                if (encoderReady) {
+                    questStreaming = true
+                    startWineActivity("game", "c:\\apcvr\\" + target.name, REQUEST_WINE_GAME)
+                } else {
+                    stopQuestStream("Could not initialize the Quest encoder/transport.")
+                }
+            }
+        }.start()
+    }
     private fun startQuestTestStream() {
         if (questStreaming) return
         val host = questHost.text.toString().trim()
