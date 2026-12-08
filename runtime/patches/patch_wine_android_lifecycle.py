@@ -52,6 +52,31 @@ require_order("start_main_thread", main_body, [
 ])
 
 server_text = server.read_text()
+pipe_start = server_text.find("static int init_thread_pipe(void)")
+pipe_end = server_text.find("process_exit_wrapper", pipe_start)
+if pipe_start < 0 or pipe_end < 0:
+    raise SystemExit("Could not locate Wine per-thread signal-stack and pipe setup.")
+pipe_body = server_text[pipe_start:pipe_end]
+require_order("init_thread_pipe", pipe_body, [
+    "sigaltstack(",
+    "server_pipe( reply_pipe )",
+    "server_pipe( ntdll_get_thread_data()->wait_fd )",
+    "wine_server_send_fd( reply_pipe[1] )",
+])
+
+process_start = server_text.find("size_t server_init_process(void)")
+process_end = server_text.find("void server_init_process_done", process_start)
+if process_start < 0 or process_end < 0:
+    raise SystemExit("Could not locate server_init_process.")
+process_body = server_text[process_start:process_end]
+require_order("server_init_process", process_body, [
+    "fd_socket = server_connect();",
+    "pthread_sigmask( SIG_BLOCK, &server_block_set, NULL );",
+    "reply_pipe = init_thread_pipe();",
+    "SERVER_START_REQ( init_first_thread )",
+    "wine_server_call( req )",
+])
+
 done_start = server_text.find("void server_init_process_done(void)")
 done_end = server_text.find("void server_init_thread", done_start)
 if done_start < 0 or done_end < 0:
@@ -72,6 +97,8 @@ if not match:
     raise SystemExit("Expected ARM64 signal_init_threading implementation changed.")
 if "signal_start_thread" not in signal_text or "init_syscall_frame" not in signal_text:
     raise SystemExit("ARM64 signal context trampoline is missing.")
+if "SA_SIGINFO | SA_RESTART | SA_ONSTACK" not in signal_text or "sigaction( SIGSEGV" not in signal_text:
+    raise SystemExit("ARM64 process signal-handler installation changed.")
 
 thread_text = thread.read_text()
 thread_start = thread_text.find("static void start_thread( TEB *teb )")
@@ -84,5 +111,9 @@ require_order("start_thread", thread_body, [
     "server_init_thread(",
     "signal_start_thread(",
 ])
+if "pthread_attr_setstack( &pthread_attr, thread_data->kernel_stack, kernel_stack_size )" not in thread_text:
+    raise SystemExit("Wine pthread startup no longer uses the allocated kernel stack.")
+if "pthread_create( &pthread_id" not in thread_text:
+    raise SystemExit("Wine pthread-backed Windows thread creation is missing.")
 
 print("Wine ARM64/Bionic startup lifecycle source checks passed.")
