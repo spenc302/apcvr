@@ -130,7 +130,7 @@ class MainActivity : Activity() {
         })
 
         content.addView(TextView(this).apply {
-            text = "The phone can send a 2D H.264 test stream or start a Wine game with the encoder surface attached. Vulkan presentation still requires device validation; stereo OpenXR, headset tracking, and Quest controller input are not implemented yet."
+            text = "The Quest client now has a native OpenXR stereo session/swapchain path and controller telemetry transport. The current XR renderer still clears the eye images instead of displaying decoded game video; controller telemetry is not yet mapped into Wine input. Android Vulkan-to-MediaCodec presentation and audio streaming also remain unfinished."
             textSize = 13f
         }, params())
 
@@ -200,6 +200,7 @@ class MainActivity : Activity() {
         QuestVideoEncoder.stopTestPattern()
         QuestVideoEncoder.stop()
         QuestUdpTransport.stop()
+        QuestInputReceiver.stop()
         questStreaming = false
         if (::status.isInitialized) status.text = message
     }
