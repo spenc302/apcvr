@@ -503,6 +503,16 @@ XrResult XRAPI_CALL xrDestroyInstance(XrInstance instance)
 {
     if (!instance) return XR_ERROR_HANDLE_INVALID;
     if (!instance->sessions.empty()) return XR_ERROR_CALL_ORDER_INVALID;
+    auto sets = g_instanceActionSets.find(instance);
+    if (sets != g_instanceActionSets.end())
+    {
+        for (auto* set : sets->second)
+        {
+            for (auto* action : set->actions) delete action;
+            delete set;
+        }
+        g_instanceActionSets.erase(sets);
+    }
     delete instance;
     return XR_SUCCESS;
 }
@@ -615,6 +625,20 @@ XrResult XRAPI_CALL xrGetD3D11GraphicsRequirementsKHR(
         return XR_ERROR_VALIDATION_FAILURE;
     requirements->minFeatureLevel = D3D_FEATURE_LEVEL_11_0;
     requirements->adapterLuid = {};
+    IDXGIFactory1* factory = nullptr;
+    if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1),
+                                    reinterpret_cast<void**>(&factory))))
+    {
+        IDXGIAdapter1* adapter = nullptr;
+        if (SUCCEEDED(factory->EnumAdapters1(0, &adapter)) && adapter)
+        {
+            DXGI_ADAPTER_DESC1 desc{};
+            if (SUCCEEDED(adapter->GetDesc1(&desc)))
+                requirements->adapterLuid = desc.AdapterLuid;
+            adapter->Release();
+        }
+        factory->Release();
+    }
     return XR_SUCCESS;
 }
 
@@ -1299,7 +1323,7 @@ const std::unordered_map<std::string, PFN_xrVoidFunction> g_functions = {
 
 } // namespace
 
-extern "C" __declspec(dllexport) XrResult XRAPI_CALL xrGetInstanceProcAddr(
+extern "C" XrResult XRAPI_CALL xrGetInstanceProcAddr(
     XrInstance, const char* name, PFN_xrVoidFunction* function)
 {
     if (!name || !function) return XR_ERROR_VALIDATION_FAILURE;
@@ -1310,7 +1334,7 @@ extern "C" __declspec(dllexport) XrResult XRAPI_CALL xrGetInstanceProcAddr(
     return XR_SUCCESS;
 }
 
-extern "C" __declspec(dllexport) XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
+extern "C" XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
     const XrNegotiateLoaderInfo* loaderInfo, XrNegotiateRuntimeRequest* runtimeRequest)
 {
     if (!loaderInfo || !runtimeRequest ||
