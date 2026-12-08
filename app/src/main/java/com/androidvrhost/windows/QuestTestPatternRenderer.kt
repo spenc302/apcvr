@@ -22,6 +22,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class QuestTestPatternRenderer(private val target: Surface) {
     private val running = AtomicBoolean(false)
+    @Volatile var failureReason: String? = null
+        private set
     private var worker: Thread? = null
 
     fun start(): Boolean {
@@ -32,7 +34,16 @@ internal class QuestTestPatternRenderer(private val target: Surface) {
             renderLoop(initialized, startupSucceeded)
         }, "APCVR-EGL-TestPattern").also { it.start() }
 
-        if (!initialized.await(5, TimeUnit.SECONDS)) {
+        val didInitialize = try {
+            initialized.await(5, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            failureReason = "Interrupted while initializing the EGL test renderer"
+            stop()
+            return false
+        }
+        if (!didInitialize) {
+            failureReason = "Timed out initializing the EGL test renderer"
             stop()
             return false
         }
@@ -140,7 +151,8 @@ internal class QuestTestPatternRenderer(private val target: Surface) {
                     break
                 }
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            failureReason = error.message ?: error.javaClass.simpleName
         } finally {
             if (!startupReported) initialized.countDown()
             if (display != EGL14.EGL_NO_DISPLAY) {
