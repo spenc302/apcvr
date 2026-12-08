@@ -63,6 +63,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Replace the invalid post-exec JNI symbol lookup with a shared mmap tracking-state file and a direct Wine-process UDP haptics return path; pass IPC configuration through the Wine process environment (source only; not built or verified).
 - [x] Add a pinned Wine XInput 1.3/1.4 Unixlib patch that reads Quest state from shared memory and maps XInput rumble to Quest haptic UDP packets (source only; not built or verified).
 - [x] Add a Windows ARM64EC OpenXR runtime provider with loader negotiation, `XR_KHR_D3D11_enable`, HMD/system/view/session lifecycle, D3D11 swapchain images, reference spaces, action state, and haptics (source only; not built or verified).
+- [x] Pace the phone-side OpenXR `xrWaitFrame` loop against the remote headset's 72 Hz target without adding catch-up latency after missed deadlines.
 - [x] Correct the provider's global extension enumeration signature and reject only non-empty API-layer names; keep extension discovery aligned with the OpenXR loader contract.
 - [x] Add D3D11 eye-image readback at `xrEndFrame` and publish left/right views as side-by-side RGBA into a fixed shared-frame file (source only; CPU readback performance unverified).
 - [x] Add an Android EGL consumer for the shared side-by-side frame file and route it into the existing MediaCodec encoder input surface (source only; not built or device-verified).
