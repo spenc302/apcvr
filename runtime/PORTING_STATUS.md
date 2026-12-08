@@ -52,7 +52,7 @@ Last repository reconciliation: 2026-12-08.
 
 ## Explicitly not complete
 
-The repository contains implementation scaffolding for Android/Bionic Wine, FEX ARM64EC, graphics DLL builds, WineActivity, Android Vulkan WSI, and a first-pass 2D UDP video path. It does not yet contain a validated complete runtime bundle or a device-tested Windows game session. The candidate FEX/Wine pair has not been proven compatible. The Android Vulkan driver patch has not been compiled and the JNI bridge does not route Wine/DXVK rendering to the MediaCodec encoder surface. The Quest receiver is a 2D SurfaceView prototype, not a stereo/OpenXR client. The old PE loader does not make x86-64 Windows games executable on ARM64 and is not a fallback.
+The repository contains source implementations for Android/Bionic Wine, FEX ARM64EC, graphics DLL builds, WineActivity, an experimental Android Vulkan WSI-to-encoder-window handoff, phone-side H.264/UDP streaming, and a 2D Quest receiver. It does not yet contain a validated complete runtime bundle or a device-tested Windows game session. The candidate FEX/Wine pair has not been proven compatible. The Android Vulkan driver patch has not been compiled, and the MediaCodec input surface has not been proven Vulkan-presentable. The Quest receiver is a 2D SurfaceView prototype, not a stereo/OpenXR client. The old PE loader does not make x86-64 Windows games executable on ARM64 and is not a fallback.
 
 ## Next implementation order
 
