@@ -207,7 +207,7 @@ class MainActivity : Activity() {
             QuestVideoEncoder.stopTestPattern()
             val transportReady = QuestUdpTransport.start(host, port, stereoSideBySide = true)
             val inputReady = transportReady && QuestInputReceiver.start(port + 1)
-            val encoderReady = inputReady && QuestVideoEncoder.start(3664, 1920, 24000000, 72, attachNativeWindow = true)
+            val encoderReady = inputReady && QuestVideoEncoder.start(3664, 1920, 18000000, 60, attachNativeWindow = false)
             val framePath = File(defaultRuntime, "openxr-frame.bin").absolutePath
             val frameInputReady = encoderReady && QuestVideoEncoder.startStereoFrameInput(framePath)
             runOnUiThread {
