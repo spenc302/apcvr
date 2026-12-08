@@ -525,6 +525,7 @@ XrResult enumerate_values(uint32_t capacity, uint32_t* count,
 XrResult XRAPI_CALL xrEnumerateInstanceExtensionProperties(
     const char*, uint32_t capacity, uint32_t* count, XrExtensionProperties* properties)
 {
+    if (layerName) return XR_ERROR_API_LAYER_NOT_PRESENT;
     const std::vector<std::pair<const char*, uint32_t>> extensions = {
         {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_D3D11_enable_SPEC_VERSION}
     };
@@ -556,6 +557,7 @@ XrResult XRAPI_CALL xrCreateInstance(const XrInstanceCreateInfo* info, XrInstanc
     for (uint32_t i = 0; i < info->enabledExtensionCount; ++i)
     {
         const char* name = info->enabledExtensionNames[i];
+        if (!name) return XR_ERROR_VALIDATION_FAILURE;
         if (!std::strcmp(name, XR_KHR_D3D11_ENABLE_EXTENSION_NAME))
             instance->d3d11Enabled = true;
         else
@@ -932,10 +934,7 @@ XrResult XRAPI_CALL xrGetReferenceSpaceBoundsRect(
     XrSession session, XrReferenceSpaceType type, XrExtent2Df* bounds)
 {
     if (!session || !bounds) return XR_ERROR_VALIDATION_FAILURE;
-    if (type != XR_REFERENCE_SPACE_TYPE_STAGE) return XR_SPACE_BOUNDS_UNAVAILABLE;
-    bounds->width = 2.0f;
-    bounds->height = 2.0f;
-    return XR_SUCCESS;
+    return XR_SPACE_BOUNDS_UNAVAILABLE;
 }
 
 XrResult XRAPI_CALL xrCreateActionSpace(
