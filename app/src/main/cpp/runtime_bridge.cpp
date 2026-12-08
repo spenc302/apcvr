@@ -622,9 +622,9 @@ apcvr_send_quest_haptic(int controller, float amplitude, uint32_t duration_ms) {
 }
 
 /*
- * Stable C ABI for the Wine Android driver / future XInput bridge.
- * Values: button mask, sticks/triggers, headset quaternion, then left and
- * headset position, left/right controller poses, and phone receive time (29 floats total).
+ * In-process C ABI for native consumers.
+ * Wine runs after posix_spawn/exec and therefore reads the same 29-float
+ * tracking state from the shared mmap file instead of calling this symbol.
  */
 extern "C" __attribute__((visibility("default"))) int
 apcvr_read_quest_controller_state(float* output, size_t count) {
