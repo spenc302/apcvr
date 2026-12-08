@@ -70,6 +70,10 @@ verify_arm64ec_dll() {
 for dll in dxgi.dll d3d8.dll d3d9.dll d3d10.dll d3d10core.dll d3d11.dll; do
   verify_arm64ec_dll "$dll"
 done
+mkdir -p "$ROOT/runtime/stage/graphics-licenses"
+if [[ -f "$DXVK/LICENSE" ]]; then
+  install -m 0644 "$DXVK/LICENSE" "$ROOT/runtime/stage/graphics-licenses/dxvk-LICENSE"
+fi
 
 echo "DXVK ARM64EC build staged and PE machine types checked at: $STAGE"
 echo "Verify the output PE machine/ABI and Wine loading before packaging."
