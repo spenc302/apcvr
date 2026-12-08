@@ -37,7 +37,7 @@ std::mutex g_surface_mutex;
 ANativeWindow* g_encoder_window = nullptr;
 
 std::mutex g_quest_input_mutex;
-float g_quest_input_state[25] = {};
+float g_quest_input_state[26] = {};
 
 
 class UtfChars {
@@ -416,9 +416,9 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetQuestControllerState(
     JNIEnv* env, jobject /* thiz */, jfloatArray values) {
     if (!values) return;
     const jsize length = env->GetArrayLength(values);
-    if (length < 25) return;
-    jfloat local[25] = {};
-    env->GetFloatArrayRegion(values, 0, 25, local);
+    if (length < 26) return;
+    jfloat local[26] = {};
+    env->GetFloatArrayRegion(values, 0, 26, local);
     if (env->ExceptionCheck()) return;
     std::lock_guard<std::mutex> lock(g_quest_input_mutex);
     std::memcpy(g_quest_input_state, local, sizeof(g_quest_input_state));
@@ -464,10 +464,10 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserv
  */
 extern "C" __attribute__((visibility("default"))) int
 apcvr_read_quest_controller_state(float* output, size_t count) {
-    if (!output || count < 25) return -EINVAL;
+    if (!output || count < 26) return -EINVAL;
     std::lock_guard<std::mutex> lock(g_quest_input_mutex);
     std::memcpy(output, g_quest_input_state, sizeof(g_quest_input_state));
-    return 25;
+    return 26;
 }
 
 /*
