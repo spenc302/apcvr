@@ -58,7 +58,9 @@ object QuestControlTransport {
                     val controller = input.get().toInt() and 0xff
                     val amplitude = input.float.coerceIn(0f, 1f)
                     val duration = input.int.coerceIn(1, 1000)
-                    if (!QuestOpenXrBridge.queueHaptic(controller, amplitude, duration.toLong())) {\n                        vibrate(context, controller, amplitude, duration)\n                    }
+                    if (!QuestOpenXrBridge.queueHaptic(controller, amplitude, duration.toLong())) {
+                        vibrate(context, controller, amplitude, duration)
+                    }
                 } catch (_: Exception) {
                     if (running) continue
                 }
