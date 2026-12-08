@@ -1,0 +1,3 @@
+LIBRARY openxr_apcvr
+EXPORTS
+    xrNegotiateLoaderRuntimeInterface
