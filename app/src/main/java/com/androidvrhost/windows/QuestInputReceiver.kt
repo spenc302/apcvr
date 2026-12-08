@@ -1,6 +1,7 @@
 package com.androidvrhost.windows
 
 import android.util.Log
+import android.os.SystemClock
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
@@ -11,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 data class QuestControllerState(
     val sequence: Int,
     val timestampNanos: Long,
+    val receivedAtElapsedRealtimeMs: Long,
     val buttons: Long,
     val leftX: Float,
     val leftY: Float,
@@ -37,7 +39,7 @@ data class QuestControllerState(
         leftQuatX, leftQuatY, leftQuatZ, leftQuatW,
         rightPosX, rightPosY, rightPosZ,
         rightQuatX, rightQuatY, rightQuatZ, rightQuatW,
-        timestampNanos.toDouble().div(1_000_000.0).toFloat()
+        receivedAtElapsedRealtimeMs.toFloat()
     )
 }
 
@@ -99,6 +101,7 @@ object QuestInputReceiver {
                 val state = QuestControllerState(
                     sequence = input.int,
                     timestampNanos = input.long,
+                    receivedAtElapsedRealtimeMs = SystemClock.elapsedRealtime(),
                     buttons = input.long,
                     leftX = input.float.coerceIn(-1f, 1f),
                     leftY = input.float.coerceIn(-1f, 1f),
