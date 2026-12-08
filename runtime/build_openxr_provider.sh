@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNTIME="$ROOT/runtime"
-WORK="\${APCVR_OPENXR_WORK:-$RUNTIME/work/openxr-provider}"
-STAGE="\${APCVR_OPENXR_STAGE:-$RUNTIME/stage/openxr-apcvr}"
+WORK="${APCVR_OPENXR_WORK:-$RUNTIME/work/openxr-provider}"
+STAGE="${APCVR_OPENXR_STAGE:-$RUNTIME/stage/openxr-apcvr}"
 SOURCE="$WORK/OpenXR-SDK"
 BUILD="$WORK/build"
 LOCK="$RUNTIME/sources.lock.json"
@@ -12,7 +12,7 @@ LOCK="$RUNTIME/sources.lock.json"
 for tool in git cmake ninja python3; do
   command -v "$tool" >/dev/null || { echo "Missing build tool: $tool" >&2; exit 2; }
 done
-if [[ -z "\${LLVM_MINGW_BIN:-}" ]]; then
+if [[ -z "${LLVM_MINGW_BIN:-}" ]]; then
   echo "Set LLVM_MINGW_BIN to the ARM64-hosted llvm-mingw bin directory." >&2
   exit 2
 fi
