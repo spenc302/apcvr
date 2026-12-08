@@ -16,6 +16,7 @@ object QuestUdpTransport {
     private const val VERSION = 1
     private const val TYPE_FORMAT = 1
     private const val TYPE_VIDEO = 2
+    private const val FORMAT_FLAG_STEREO_SBS = 1
     private const val HEADER_SIZE = 26
     private const val DATAGRAM_LIMIT = 1200
     private const val PAYLOAD_LIMIT = DATAGRAM_LIMIT - HEADER_SIZE
@@ -26,14 +27,20 @@ object QuestUdpTransport {
     @Volatile private var socket: DatagramSocket? = null
     @Volatile private var address: InetAddress? = null
     @Volatile private var port: Int = 9944
+    @Volatile private var stereoSideBySide: Boolean = false
 
     @Synchronized
-    fun start(host: String, targetPort: Int = 9944): Boolean {
+    fun start(
+        host: String,
+        targetPort: Int = 9944,
+        stereoSideBySide: Boolean = false
+    ): Boolean {
         stop()
         return try {
             require(targetPort in 1..65535)
             address = InetAddress.getByName(host)
             port = targetPort
+            this.stereoSideBySide = stereoSideBySide
             socket = DatagramSocket()
             frameIds.set(1)
             QuestVideoEncoder.onOutputFormatChanged = { sendFormat(it) }
@@ -55,6 +62,7 @@ object QuestUdpTransport {
         socket?.close()
         socket = null
         address = null
+        stereoSideBySide = false
     }
 
 
@@ -95,7 +103,9 @@ object QuestUdpTransport {
                 .putInt(csd1.size)
                 .put(csd1)
                 .array()
-            sendPayload(TYPE_FORMAT, 0, 0, payload)
+            // Format flag 0x01 means the encoded frame is side-by-side stereo:
+            // left eye occupies the left half, right eye the right half.
+            sendPayload(TYPE_FORMAT, if (stereoSideBySide) FORMAT_FLAG_STEREO_SBS else 0, 0, payload)
         } catch (error: Exception) {
             Log.e(TAG, "Could not send codec format", error)
         }
