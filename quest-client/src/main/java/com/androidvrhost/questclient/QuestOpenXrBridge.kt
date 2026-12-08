@@ -38,6 +38,16 @@ object QuestOpenXrBridge {
         }
     }
 
+    fun setVideoSurfaceSize(width: Int, height: Int): Boolean {
+        if (!loaded) return false
+        return try {
+            nativeSetVideoSurfaceSize(width, height)
+        } catch (error: UnsatisfiedLinkError) {
+            Log.e(TAG, "OpenXR video-surface resize entry point unavailable", error)
+            false
+        }
+    }
+
     fun setStereoSideBySide(enabled: Boolean) {
         if (!loaded) return
         try {
@@ -69,6 +79,7 @@ object QuestOpenXrBridge {
 
     private external fun nativeInitialize(activity: Activity): String
     private external fun nativePollControllerState(): FloatArray
+    private external fun nativeSetVideoSurfaceSize(width: Int, height: Int): Boolean
     private external fun nativeSetStereoSideBySide(enabled: Boolean)
     private external fun nativeQueueHaptic(controller: Int, amplitude: Float, durationMs: Long): Boolean
     private external fun nativeShutdown()
