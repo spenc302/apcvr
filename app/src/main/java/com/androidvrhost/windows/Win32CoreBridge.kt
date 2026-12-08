@@ -106,7 +106,15 @@ object Win32CoreBridge {
         return result
     }
 
-    fun setEncoderSurface(surface: Surface?): Boolean = nativeSetEncoderSurface(surface)
+    fun setEncoderSurface(surface: Surface?): Boolean {
+        if (!loaded) return false
+        return try {
+            nativeSetEncoderSurface(surface)
+        } catch (error: UnsatisfiedLinkError) {
+            Log.e(TAG, "Encoder surface JNI method unavailable", error)
+            false
+        }
+    }
 
     fun injectHaptic(
         sessionId: String,
