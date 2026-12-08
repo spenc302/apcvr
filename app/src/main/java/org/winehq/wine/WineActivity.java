@@ -215,6 +215,7 @@ public class WineActivity extends Activity
             }
             Intent result = new Intent();
             if (error != null) result.putExtra("apcvr_error", error);
+            result.putExtra("apcvr_wine_pid", android.os.Process.myPid());
             setResult(error == null || error.length() == 0 ? RESULT_OK : RESULT_CANCELED, result);
             finish();
         }});
