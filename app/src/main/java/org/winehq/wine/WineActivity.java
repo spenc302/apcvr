@@ -129,9 +129,12 @@ public class WineActivity extends Activity
         HashMap<String,String> env = new HashMap<String,String>();
         env.put( "WINELOADER", loader.toString() );
         env.put( "WINEPREFIX", prefix.toString() );
-        env.put( "WINEDLLPATH", dlldir.toString() );
+        File unixDllDir = new File( dlldir, "aarch64-unix" );
+        File windowsDllDir = new File( dlldir, "aarch64-windows" );
+        env.put( "WINEDLLPATH", unixDllDir.toString() + ":" +
+                 windowsDllDir.toString() + ":" + dlldir.toString() );
         env.put( "LD_LIBRARY_PATH", libdir.toString() + ":" +
-                 new File( dlldir, "aarch64-unix" ).toString() + ":" +
+                 unixDllDir.toString() + ":" + windowsDllDir.toString() + ":" +
                  getApplicationInfo().nativeLibraryDir );
         env.put( "LC_ALL", locale );
         env.put( "LANG", locale );
