@@ -124,8 +124,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
                 text = "Apply / listen"
                 setOnClickListener {
                     val selectedPort = portInput.text.toString().toIntOrNull()
-                    if (selectedPort == null || selectedPort !in 1..65535) {
-                        status.text = "Enter a UDP port from 1 to 65535."
+                    if (selectedPort == null || selectedPort !in 1..65532) {
+                        status.text = "Enter a video UDP port from 1 to 65532."
                     } else {
                         receiverPort = selectedPort
                         stopReceiver()
@@ -270,6 +270,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     private fun startReceiver() {
         if (running) return
         running = true
+        QuestAudioReceiver.start(receiverPort + 3)
         receiverThread = Thread({ receiveLoop() }, "APCVR-Quest-UDP").also { it.start() }
     }
 
@@ -321,7 +322,6 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
                 if (packet.address != phoneAddress) {
                     phoneAddress = packet.address
                     QuestControlTransport.start(this, packet.address, receiverPort)
-                    QuestAudioReceiver.start(receiverPort + 3)
                     runOnUiThread { status.text = "Phone connected: ${packet.address.hostAddress}. Video UDP $receiverPort; controller uplink ${receiverPort + 1}." }
                 }
                 handlePacket(packet.data, packet.length)
