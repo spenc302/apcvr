@@ -1482,10 +1482,15 @@ extern "C" XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
     if (!loaderInfo || !runtimeRequest ||
         loaderInfo->structType != XR_LOADER_INTERFACE_STRUCT_LOADER_INFO ||
         runtimeRequest->structType != XR_LOADER_INTERFACE_STRUCT_RUNTIME_REQUEST ||
-        loaderInfo->minInterfaceVersion > 1 || loaderInfo->maxInterfaceVersion < 1 ||
+        loaderInfo->structVersion != XR_LOADER_INFO_STRUCT_VERSION ||
+        runtimeRequest->structVersion != XR_RUNTIME_INFO_STRUCT_VERSION ||
+        loaderInfo->structSize < sizeof(XrNegotiateLoaderInfo) ||
+        runtimeRequest->structSize < sizeof(XrNegotiateRuntimeRequest) ||
+        loaderInfo->minInterfaceVersion > XR_CURRENT_LOADER_RUNTIME_VERSION ||
+        loaderInfo->maxInterfaceVersion < XR_CURRENT_LOADER_RUNTIME_VERSION ||
         XR_VERSION_MAJOR(loaderInfo->minApiVersion) != 1)
         return XR_ERROR_INITIALIZATION_FAILED;
-    runtimeRequest->runtimeInterfaceVersion = 1;
+    runtimeRequest->runtimeInterfaceVersion = XR_CURRENT_LOADER_RUNTIME_VERSION;
     runtimeRequest->runtimeApiVersion = XR_MAKE_VERSION(1, 0, 0);
     runtimeRequest->getInstanceProcAddr = xrGetInstanceProcAddr;
     return XR_SUCCESS;
