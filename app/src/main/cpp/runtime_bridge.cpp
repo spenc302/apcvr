@@ -404,7 +404,8 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeInitializePrefix(
 
         const char* dlls[] = {
             "libarm64ecfex.dll", "dxgi.dll", "d3d8.dll", "d3d9.dll",
-            "d3d10.dll", "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll"
+            "d3d10.dll", "d3d10core.dll", "d3d11.dll", "d3d12.dll",
+            "d3d12core.dll", "openxr_apcvr.dll", "openxr_apcvr.json"
         };
         for (const char* name : dlls) {
             const auto source = dll_source / name;
@@ -432,6 +433,12 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeInitializePrefix(
     int result = set_registry({
         "add", "HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Wow64\\amd64",
         "/ve", "/d", "libarm64ecfex.dll", "/f"
+    });
+    if (result != 0) return result < 0 ? result : -ECHILD;
+
+    result = set_registry({
+        "add", "HKEY_LOCAL_MACHINE\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime",
+        "/ve", "/d", "C:\\windows\\system32\\openxr_apcvr.json", "/f"
     });
     if (result != 0) return result < 0 ? result : -ECHILD;
 
