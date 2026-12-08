@@ -23,6 +23,17 @@ replace_once(
     "SOURCES = \\\n\tmain.c \\\n\tunixlib.c\n"
 )
 
+replace_once(
+    "dlls/xinput1_4/Makefile.in",
+    "MODULE    = xinput1_4.dll\n",
+    "MODULE    = xinput1_4.dll\nUNIXLIB   = xinput1_4.so\n"
+)
+replace_once(
+    "dlls/xinput1_4/Makefile.in",
+    "SOURCES = \\\n\tmain.c\n",
+    "SOURCES = \\\n\tmain.c \\\n\tunixlib.c\n"
+)
+
 unix_header = r'''#pragma once
 #include "wine/unixlib.h"
 
@@ -192,7 +203,7 @@ static DWORD xinput_get_state(DWORD index, XINPUT_STATE *state)
     if (!state) return ERROR_BAD_ARGUMENTS;
     if (index >= XUSER_MAX_COUNT) return ERROR_BAD_ARGUMENTS;
 
-    if (index == 0 && XINPUT_CALL(get_quest_state, &params) == STATUS_SUCCESS)
+    if (index == 0 && XINPUT_CALL(get_quest_state, &params) == 0)
     {
         const DWORD buttons = (DWORD)params.values[0];
         memset(state, 0, sizeof(*state));
@@ -229,12 +240,14 @@ replace_once(
     '    TRACE("index %lu, vibration %p.\\n", index, vibration);\n\n    start_update_thread();',
     '''    TRACE("index %lu, vibration %p.\\n", index, vibration);
 
+    if (!vibration) return ERROR_BAD_ARGUMENTS;
+
     if (index == 0 && vibration)
     {
         struct quest_haptic_params left = { 0, vibration->wLeftMotorSpeed / 65535.0f, 100 };
         struct quest_haptic_params right = { 1, vibration->wRightMotorSpeed / 65535.0f, 100 };
-        if (XINPUT_CALL(set_quest_haptic, &left) == STATUS_SUCCESS &&
-            XINPUT_CALL(set_quest_haptic, &right) == STATUS_SUCCESS)
+        if (XINPUT_CALL(set_quest_haptic, &left) == 0 &&
+            XINPUT_CALL(set_quest_haptic, &right) == 0)
             return ERROR_SUCCESS;
     }
 
@@ -253,6 +266,7 @@ replace_once(
         {
             memset(caps, 0, sizeof(*caps));
             caps->Capabilities.Type = XINPUT_DEVTYPE_GAMEPAD;
+            caps->Capabilities.Flags = XINPUT_CAPS_FFB_SUPPORTED;
             caps->Capabilities.SubType = XINPUT_DEVSUBTYPE_GAMEPAD;
             caps->Capabilities.Gamepad.wButtons = 0xffff;
             caps->Capabilities.Gamepad.bLeftTrigger = 255;
