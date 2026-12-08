@@ -196,6 +196,12 @@ class MainActivity : Activity() {
         if (!File(defaultRuntime, "lib/wine/aarch64-unix/ntdll.so").isFile) {
             showMessage("Import a complete Android/Bionic runtime bundle first."); return
         }
+        val prefixSystem32 = File(defaultPrefix, "drive_c/windows/system32")
+        if (!File(prefixSystem32, "openxr_apcvr.dll").isFile ||
+            !File(prefixSystem32, "openxr_apcvr.json").isFile) {
+            showMessage("Initialize/configure the Wine prefix first so the APCVR OpenXR runtime is installed.")
+            return
+        }
         val source = File(executable)
         if (!source.isFile) { showMessage("Selected game file is missing."); return }
         val target = File(defaultPrefix, "drive_c/apcvr/" + source.name)
