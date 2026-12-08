@@ -136,7 +136,6 @@ class MainActivity : Activity() {
         Button(this).apply { text = label; setOnClickListener { action() } }
 
     private fun startQuestTestStream() {
-        if (!bridgeReady) { showMessage("Native Android bridge unavailable."); return }
         if (questStreaming) return
         val host = questHost.text.toString().trim()
         val port = questPort.text.toString().trim().toIntOrNull()
@@ -145,7 +144,7 @@ class MainActivity : Activity() {
         }
         Thread {
             val transportReady = QuestUdpTransport.start(host, port)
-            val encoderReady = transportReady && QuestVideoEncoder.start(1280, 720, 8000000, 30)
+            val encoderReady = transportReady && QuestVideoEncoder.start(1280, 720, 8000000, 30, attachNativeWindow = false)
             val patternReady = encoderReady && QuestVideoEncoder.startTestPattern()
             runOnUiThread {
                 questStreaming = patternReady
