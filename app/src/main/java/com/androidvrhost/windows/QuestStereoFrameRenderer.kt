@@ -154,6 +154,7 @@ internal class QuestStereoFrameRenderer(
             ready.countDown()
 
             while (running.get()) {
+                var frameUpdated = false
                 val firstSequence = mapped.getInt(0)
                 if (firstSequence >= 0 && (firstSequence and 1) == 0) {
                     val magic = mapped.getInt(4)
@@ -189,11 +190,12 @@ internal class QuestStereoFrameRenderer(
                                 )
                             }
                             lastFrameId = frameId
+                            frameUpdated = true
                         }
                     }
                 }
 
-                if (textureWidth > 0 && textureHeight > 0) {
+                if (frameUpdated && textureWidth > 0 && textureHeight > 0) {
                     GLES20.glUseProgram(program)
                     GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
@@ -212,7 +214,7 @@ internal class QuestStereoFrameRenderer(
                         "Could not submit stereo frame to MediaCodec"
                     }
                 }
-                try { Thread.sleep(4) } catch (_: InterruptedException) { break }
+                try { Thread.sleep(2) } catch (_: InterruptedException) { break }
             }
         } catch (error: Exception) {
             failureReason = error.message ?: error.javaClass.simpleName
