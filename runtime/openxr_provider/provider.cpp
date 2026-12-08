@@ -793,13 +793,6 @@ XrResult XRAPI_CALL xrRequestExitSession(XrSession session)
     return XR_SUCCESS;
 }
 
-XrResult XRAPI_CALL xrGetSessionState(XrSession session, XrSessionState* state)
-{
-    if (!session || !state) return XR_ERROR_VALIDATION_FAILURE;
-    *state = session->state;
-    return XR_SUCCESS;
-}
-
 XrResult XRAPI_CALL xrPollEvent(XrInstance instance, XrEventDataBuffer* event)
 {
     if (!instance || !event || event->type != XR_TYPE_EVENT_DATA_BUFFER)
@@ -1428,7 +1421,6 @@ const std::unordered_map<std::string, PFN_xrVoidFunction> g_functions = {
     XR_ENTRY(xrBeginSession),
     XR_ENTRY(xrEndSession),
     XR_ENTRY(xrRequestExitSession),
-    XR_ENTRY(xrGetSessionState),
     XR_ENTRY(xrPollEvent),
     XR_ENTRY(xrWaitFrame),
     XR_ENTRY(xrBeginFrame),
