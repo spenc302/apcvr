@@ -99,7 +99,17 @@ class MainActivity : Activity() {
         content.addView(prefixPath, params())
 
         content.addView(actionButton("Initialize / configure Wine prefix") {
-            startWineActivity("prefix", null, REQUEST_WINE_PREFIX)
+            if (!bridgeReady) {
+                showMessage("The native runtime bridge is unavailable; prefix initialization cannot start.")
+            } else {
+                runBackground("Initializing Wine prefix and installing APCVR graphics/OpenXR components…") {
+                    val result = Win32CoreBridge.initializePrefix(defaultPrefix.absolutePath)
+                    if (result != 0) {
+                        throw IllegalStateException("Wine prefix initialization failed (status $result).")
+                    }
+                    "Wine prefix initialized and configured for FEX ARM64EC, DXVK/VKD3D, and APCVR OpenXR."
+                }
+            }
         })
 
         content.addView(TextView(this).apply {
@@ -343,31 +353,6 @@ class MainActivity : Activity() {
             return
         }
         when (requestCode) {
-            REQUEST_WINE_PREFIX -> {
-                if (resultCode == RESULT_OK) {
-                    try {
-                        installPrefixDlls()
-                        startWineActivity("configure", null, REQUEST_WINE_CONFIG)
-                    } catch (error: Exception) {
-                        showMessage(error.message ?: "Could not configure the Wine prefix.")
-                    }
-                } else {
-                    status.text = data?.getStringExtra("apcvr_error") ?: "Wine prefix initialization failed."
-                }
-                return
-            }
-            REQUEST_WINE_CONFIG -> {
-                val marker = File(defaultPrefix, "drive_c/apcvr/prefix-configured.flag")
-                val configured = resultCode == RESULT_OK && marker.isFile
-                marker.delete()
-                status.text = if (configured) {
-                    "Wine prefix configured for FEX ARM64EC, DXVK/VKD3D, and the APCVR OpenXR runtime."
-                } else {
-                    data?.getStringExtra("apcvr_error")
-                        ?: "Wine prefix configuration did not complete successfully."
-                }
-                return
-            }
             REQUEST_WINE_GAME -> {
                 val resultMessage = if (resultCode == RESULT_OK) {
                     "Wine session ended."
@@ -487,53 +472,6 @@ class MainActivity : Activity() {
         startActivityForResult(intent, requestCode)
     }
 
-    private fun installPrefixDlls() {
-        val source = File(defaultRuntime, "lib/apcvr-dlls")
-        val system32 = File(defaultPrefix, "drive_c/windows/system32")
-        val appDirectory = File(defaultPrefix, "drive_c/apcvr")
-        system32.mkdirs()
-        appDirectory.mkdirs()
-
-        val names = listOf(
-            "libarm64ecfex.dll", "dxgi.dll", "d3d8.dll", "d3d9.dll",
-            "d3d10.dll", "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll",
-            "openxr_apcvr.dll"
-        )
-        names.forEach { name ->
-            val dll = File(source, name)
-            require(dll.isFile) { "Runtime bundle is missing $name." }
-            dll.copyTo(File(system32, name), overwrite = true)
-        }
-
-        val openXrManifest = File(source, "openxr_apcvr.json")
-        require(openXrManifest.isFile) { "Runtime bundle is missing openxr_apcvr.json." }
-        openXrManifest.copyTo(File(system32, "openxr_apcvr.json"), overwrite = true)
-
-        val registryCommands = mutableListOf(
-            "reg add \"HKLM\\Software\\Microsoft\\Wow64\\amd64\" /ve /d libarm64ecfex.dll /f"
-        )
-        registryCommands += listOf(
-            "dxgi", "d3d8", "d3d9", "d3d10", "d3d10core", "d3d11", "d3d12", "d3d12core"
-        ).map { dll ->
-            "reg add \"HKCU\\Software\\Wine\\DllOverrides\" /v $dll /d native /f"
-        }
-        registryCommands +=
-            "reg add \"HKLM\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime\" /ve /d \"C:\\windows\\system32\\openxr_apcvr.json\" /f"
-
-        val marker = File(appDirectory, "prefix-configured.flag")
-        marker.delete()
-        val configure = File(appDirectory, "configure.cmd")
-        configure.writeText(
-            "@echo off\r\n" +
-            registryCommands.joinToString("") { command ->
-                "$command\r\nif errorlevel 1 exit /b 1\r\n"
-            } +
-            "echo configured>C:\\apcvr\\prefix-configured.flag\r\n" +
-            "if errorlevel 1 exit /b 1\r\n" +
-            "exit /b 0\r\n"
-        )
-    }
-
     private fun queryDisplayName(uri: Uri): String {
         val cursor = contentResolver.query(uri, null, null, null, null)
         cursor?.use {
@@ -562,8 +500,6 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_GAME = 1001
         private const val REQUEST_RUNTIME = 1002
-        private const val REQUEST_WINE_PREFIX = 1101
-        private const val REQUEST_WINE_CONFIG = 1102
         private const val REQUEST_WINE_GAME = 1103
         private const val REQUEST_AUDIO_PERMISSION = 1201
         private const val REQUEST_AUDIO_PROJECTION = 1202
