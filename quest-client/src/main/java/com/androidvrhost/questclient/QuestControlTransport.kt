@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * Packet format is deliberately separate from the video-fragment protocol:
  * magic, version, type, sequence, monotonic timestamp, button mask,
- * four normalized stick/trigger axes, and a four-float head orientation.
+ * four normalized stick/trigger axes, head orientation and position, and left/right controller poses.
  * The phone listens on video-port + 1; haptics arrive on video-port + 2.
  */
 object QuestControlTransport {
