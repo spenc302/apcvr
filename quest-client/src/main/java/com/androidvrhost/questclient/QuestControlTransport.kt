@@ -25,7 +25,7 @@ object QuestControlTransport {
     private const val VERSION = 1
     private const val TYPE_CONTROLLER = 3
     private const val TYPE_HAPTIC = 4
-    private const val CONTROL_PACKET_SIZE = 122
+    private const val CONTROL_PACKET_SIZE = 134
 
     private val sequence = AtomicInteger()
     @Volatile private var target: InetAddress? = null
@@ -87,6 +87,7 @@ object QuestControlTransport {
         leftTrigger: Float = 0f, rightTrigger: Float = 0f,
         headX: Float = 0f, headY: Float = 0f,
         headZ: Float = 0f, headW: Float = 1f,
+        headPosX: Float = 0f, headPosY: Float = 0f, headPosZ: Float = 0f,
         leftPosX: Float = 0f, leftPosY: Float = 0f, leftPosZ: Float = 0f,
         leftQuatX: Float = 0f, leftQuatY: Float = 0f,
         leftQuatZ: Float = 0f, leftQuatW: Float = 1f,
@@ -111,6 +112,7 @@ object QuestControlTransport {
             .putFloat(leftTrigger.coerceIn(0f, 1f))
             .putFloat(rightTrigger.coerceIn(0f, 1f))
             .putFloat(headX).putFloat(headY).putFloat(headZ).putFloat(headW)
+            .putFloat(headPosX).putFloat(headPosY).putFloat(headPosZ)
             .putFloat(leftPosX).putFloat(leftPosY).putFloat(leftPosZ)
             .putFloat(leftQuatX).putFloat(leftQuatY).putFloat(leftQuatZ).putFloat(leftQuatW)
             .putFloat(rightPosX).putFloat(rightPosY).putFloat(rightPosZ)
