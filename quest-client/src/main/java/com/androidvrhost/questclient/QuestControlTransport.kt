@@ -39,33 +39,47 @@ object QuestControlTransport {
     fun start(context: Context, phone: InetAddress, videoPort: Int) {
         stop()
         require(videoPort in 1..65533)
-        target = phone
-        phoneControlPort = videoPort + 1
-        sender = DatagramSocket()
-        running = true
-        val active = DatagramSocket(videoPort + 2).also { hapticSocket = it }
-        hapticThread = Thread({
-            val bytes = ByteArray(64)
-            while (running) {
-                try {
-                    val packet = DatagramPacket(bytes, bytes.size)
-                    active.receive(packet)
-                    if (packet.length < 15) continue
-                    val input = ByteBuffer.wrap(packet.data, 0, packet.length)
-                        .order(ByteOrder.BIG_ENDIAN)
-                    if (input.int != MAGIC || input.get().toInt() != VERSION ||
-                        input.get().toInt() != TYPE_HAPTIC) continue
-                    val controller = input.get().toInt() and 0xff
-                    val amplitude = input.float.coerceIn(0f, 1f)
-                    val duration = input.int.coerceIn(1, 1000)
-                    if (!QuestOpenXrBridge.queueHaptic(controller, amplitude, duration.toLong())) {
-                        vibrate(context, controller, amplitude, duration)
+        val newSender = DatagramSocket()
+        var newHapticSocket: DatagramSocket? = null
+        try {
+            newHapticSocket = DatagramSocket(videoPort + 2)
+            target = phone
+            phoneControlPort = videoPort + 1
+            sender = newSender
+            hapticSocket = newHapticSocket
+            running = true
+            val active = newHapticSocket
+            hapticThread = Thread({
+                val bytes = ByteArray(64)
+                while (running) {
+                    try {
+                        val packet = DatagramPacket(bytes, bytes.size)
+                        active.receive(packet)
+                        if (packet.length < 15) continue
+                        val input = ByteBuffer.wrap(packet.data, 0, packet.length)
+                            .order(ByteOrder.BIG_ENDIAN)
+                        if (input.int != MAGIC || input.get().toInt() != VERSION ||
+                            input.get().toInt() != TYPE_HAPTIC) continue
+                        val controller = input.get().toInt() and 0xff
+                        val amplitude = input.float.coerceIn(0f, 1f)
+                        val duration = input.int.coerceIn(1, 1000)
+                        if (!QuestOpenXrBridge.queueHaptic(controller, amplitude, duration.toLong())) {
+                            vibrate(context, controller, amplitude, duration)
+                        }
+                    } catch (_: Exception) {
+                        if (running) continue
                     }
-                } catch (_: Exception) {
-                    if (running) continue
                 }
-            }
-        }, "APCVR-Quest-Haptics").also { it.start() }
+            }, "APCVR-Quest-Haptics").also { it.start() }
+        } catch (error: Exception) {
+            running = false
+            target = null
+            sender = null
+            hapticSocket = null
+            newSender.close()
+            try { newHapticSocket?.close() } catch (_: Exception) {}
+            throw error
+        }
     }
 
     @Synchronized
