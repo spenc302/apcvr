@@ -71,7 +71,13 @@ machine_path = re.search(
     loader_text,
 )
 if not machine_path:
-    raise SystemExit("Wine AMD64 PE lookup is not redirected to aarch64-windows on ARM64.")
+    build_script = Path(__file__).resolve().parent.parent / "build_android_bionic_wine.sh"
+    build_text = build_script.read_text()
+    original_path_present = 'case IMAGE_FILE_MACHINE_AMD64: return "/x86_64-windows";' in loader_text
+    patch_present = ('case IMAGE_FILE_MACHINE_AMD64:\\n#ifdef __aarch64__' in build_text and
+                     'return "/aarch64-windows";' in build_text)
+    if not original_path_present or not patch_present:
+        raise SystemExit("Wine AMD64 PE lookup is not redirected to aarch64-windows on ARM64.")
 
 print("Wine/FEX ARM64EC source ABI contract is internally consistent.")
 print("Verified Wine callbacks: " + ", ".join(sorted(wine_callbacks)))
