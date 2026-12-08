@@ -23,6 +23,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Install the APCVR OpenXR provider DLL/manifest and register its ActiveRuntime path in the native prefix initializer.
 - [x] Route prefix creation, FEX/DXVK/VKD3D installation, and OpenXR registry registration through the native helper rather than repeatedly entering Wine through the Android Activity.
 - [x] Isolate each interactive Wine session in a dedicated Android process and return its PID so the host can stop wineserver and retire the session process cleanly.
+- [x] Keep native prefix setup, wineserver shutdown, and WineActivity on the same app HOME/TMPDIR/WINEDLLPATH contract.
 - [x] Include DXVK D3D10 and D3D10Core consistently in the standalone prefix setup helper.
 - [x] Keep DXVK's `d3d10.dll` in the runtime bundle, Wine prefix copy list, and native/legacy DLL override registration.
 - [x] Add CI structural checks for source pins, cross files, and shell-script syntax (manual-only during implementation).
