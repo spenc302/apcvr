@@ -31,6 +31,8 @@ object QuestVideoEncoder {
     private var nativeSurfaceAttached = false
     private var drainThread: Thread? = null
     private var testPatternRenderer: QuestTestPatternRenderer? = null
+    @Volatile var testPatternError: String? = null
+        private set
 
     @Synchronized
     fun start(
@@ -123,7 +125,11 @@ object QuestVideoEncoder {
         if (testPatternRenderer != null) return true
         val target = inputSurface ?: return false
         val renderer = QuestTestPatternRenderer(target)
-        if (!renderer.start()) return false
+        testPatternError = null
+        if (!renderer.start()) {
+            testPatternError = renderer.failureReason ?: "EGL test renderer could not start"
+            return false
+        }
         testPatternRenderer = renderer
         return true
     }
