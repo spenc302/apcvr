@@ -8,6 +8,8 @@ import android.os.SystemClock
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.net.DatagramPacket
@@ -22,6 +24,8 @@ import java.util.LinkedHashMap
 class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var status: TextView
     private lateinit var videoSurface: SurfaceView
+    private lateinit var portInput: EditText
+    @Volatile private var receiverPort = 9944
 
     @Volatile private var running = false
     @Volatile private var outputSurface: Surface? = null
@@ -79,13 +83,40 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
             android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         status = TextView(this).apply {
-            text = "Waiting for AP-CVR phone stream on UDP port 9944"
+            text = "Waiting for AP-CVR phone stream"
             textSize = 14f
             setPadding(12, 8, 12, 8)
+        }
+        portInput = EditText(this).apply {
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(receiverPort.toString())
+            hint = "UDP port"
+        }
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(portInput, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Button(this@QuestReceiverActivity).apply {
+                text = "Apply / listen"
+                setOnClickListener {
+                    val selectedPort = portInput.text.toString().toIntOrNull()
+                    if (selectedPort == null || selectedPort !in 1..65535) {
+                        status.text = "Enter a UDP port from 1 to 65535."
+                    } else {
+                        receiverPort = selectedPort
+                        stopReceiver()
+                        startReceiver()
+                    }
+                }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         videoSurface = SurfaceView(this)
         videoSurface.holder.addCallback(this)
         layout.addView(status, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ))
+        layout.addView(controls, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
             LinearLayout.LayoutParams.WRAP_CONTENT
         ))
@@ -139,11 +170,11 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
         val activeSocket = try {
             DatagramSocket(null).apply {
                 reuseAddress = true
-                bind(InetSocketAddress(9944))
+                bind(InetSocketAddress(receiverPort))
                 soTimeout = 1000
             }
         } catch (error: Exception) {
-            runOnUiThread { status.text = "Could not bind UDP 9944: " + error.message }
+            runOnUiThread { status.text = "Could not bind UDP $receiverPort: " + error.message }
             running = false
             return
         }
@@ -159,7 +190,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
             emptyList()
         }
         runOnUiThread {
-            status.text = "Listening on UDP 9944. Enter this Quest IP in the phone app: " +
+            status.text = "Listening on UDP $receiverPort. Enter this Quest IP and port in the phone app: " +
                 (localAddresses.joinToString(", ").ifBlank { "IP unavailable; check Quest Wi-Fi settings" })
         }
 
