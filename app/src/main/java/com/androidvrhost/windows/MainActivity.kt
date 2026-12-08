@@ -41,6 +41,7 @@ class MainActivity : Activity() {
         val nativeBridgeLoaded = Win32CoreBridge.initialize(this)
         if (nativeBridgeLoaded) Win32CoreBridge.setRuntimeDirectory(defaultRuntime)
         bridgeReady = nativeBridgeLoaded
+        QuestInputReceiver.onState = { state -> Win32CoreBridge.updateQuestControllerState(state) }
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
