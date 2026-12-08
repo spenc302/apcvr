@@ -52,6 +52,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class WineActivity extends Activity
@@ -79,6 +80,7 @@ public class WineActivity extends Activity
         requestWindowFeature( android.view.Window.FEATURE_NO_TITLE );
 
         final String target = getIntent().getStringExtra( "apcvr_target" );
+        writeSessionState( "starting", null );
         new Thread( new Runnable() { public void run() { loadWine( target ); }} ).start();
     }
 
@@ -183,9 +185,9 @@ public class WineActivity extends Activity
                 "/desktop=shell,,android", target
             };
 
+            writeSessionState( "running", null );
             String error = runWine( command, env );
-            if (error != null && error.length() != 0)
-                finishWine( error );
+            finishWine( error != null && error.length() != 0 ? error : null );
         }
         catch (Throwable error)
         {
@@ -209,15 +211,45 @@ public class WineActivity extends Activity
         return error;
     }
 
+    private void writeSessionState( String state, String message )
+    {
+        Properties properties = new Properties();
+        properties.setProperty( "state", state );
+        properties.setProperty( "pid", Integer.toString( android.os.Process.myPid() ));
+        if (message != null) properties.setProperty( "message", message );
+
+        File marker = new File( getFilesDir(), "wine-session.properties" );
+        File temporary = new File( getFilesDir(), "wine-session.properties.tmp" );
+        try
+        {
+            FileOutputStream output = new FileOutputStream( temporary );
+            properties.store( output, "APCVR Wine process state" );
+            output.close();
+            if (!temporary.renameTo( marker ))
+            {
+                FileOutputStream fallback = new FileOutputStream( marker );
+                properties.store( fallback, "APCVR Wine process state" );
+                fallback.close();
+                temporary.delete();
+            }
+        }
+        catch (IOException error)
+        {
+            Log.e( LOGTAG, "Could not persist Wine session state", error );
+        }
+    }
+
     @Override
     public void onBackPressed()
     {
-        finishWine( null );
+        finishWine( "Wine session stopped from the phone host." );
+        android.os.Process.killProcess( android.os.Process.myPid() );
     }
 
     private void finishWine( final String error )
     {
         if (!finishStarted.compareAndSet(false, true)) return;
+        writeSessionState( error == null ? "ended" : "failed", error );
         runOnUiThread( new Runnable() { public void run() {
             if (progress_dialog != null)
             {
