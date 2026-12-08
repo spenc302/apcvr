@@ -356,7 +356,7 @@ class MainActivity : Activity() {
 
         val names = listOf(
             "libarm64ecfex.dll", "dxgi.dll", "d3d8.dll", "d3d9.dll",
-            "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll"
+            "d3d10.dll", "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll"
         )
         names.forEach { name ->
             val dll = File(source, name)
@@ -368,7 +368,7 @@ class MainActivity : Activity() {
         configure.writeText(
             "@echo off\r\n" +
             "reg add \"HKLM\\Software\\Microsoft\\Wow64\\amd64\" /ve /d libarm64ecfex.dll /f\r\n" +
-            listOf("dxgi", "d3d8", "d3d9", "d3d10core", "d3d11", "d3d12", "d3d12core")
+            listOf("dxgi", "d3d8", "d3d9", "d3d10", "d3d10core", "d3d11", "d3d12", "d3d12core")
                 .joinToString("") { dll ->
                     "reg add \"HKCU\\Software\\Wine\\DllOverrides\" /v $dll /d native /f\r\n"
                 } +
