@@ -4,6 +4,9 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.view.Surface
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Color
 import java.nio.ByteBuffer
 
 /**
@@ -29,6 +32,8 @@ object QuestVideoEncoder {
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
     private var drainThread: Thread? = null
+    @Volatile private var patternRunning = false
+    private var patternThread: Thread? = null
 
     @Synchronized
     fun start(
@@ -107,7 +112,51 @@ object QuestVideoEncoder {
     }
 
     @Synchronized
+    fun startTestPattern(): Boolean {
+        val target = inputSurface ?: return false
+        if (patternRunning) return true
+        patternRunning = true
+        patternThread = Thread({
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+            var frame = 0
+            while (patternRunning) {
+                var canvas: Canvas? = null
+                try {
+                    canvas = target.lockCanvas(null)
+                    val w = canvas.width.toFloat()
+                    val h = canvas.height.toFloat()
+                    canvas.drawColor(Color.rgb(12, 18, 32))
+                    paint.color = Color.rgb(30, 180, 220)
+                    canvas.drawRect(0f, 0f, w * ((frame % 120) + 1) / 120f, h * 0.12f, paint)
+                    paint.color = Color.WHITE
+                    paint.textSize = h * 0.07f
+                    canvas.drawText("AP-CVR QUEST LINK TEST", w * 0.06f, h * 0.45f, paint)
+                    canvas.drawText("Frame $frame", w * 0.06f, h * 0.56f, paint)
+                } catch (_: Exception) {
+                    // The surface may be released during teardown.
+                } finally {
+                    if (canvas != null) try { target.unlockCanvasAndPost(canvas) } catch (_: Exception) {}
+                }
+                frame++
+                try { Thread.sleep(33) } catch (_: InterruptedException) { break }
+            }
+        }, "APCVR-TestPattern").also { it.start() }
+        return true
+    }
+
+    @Synchronized
+    fun stopTestPattern() {
+        patternRunning = false
+        val worker = patternThread
+        patternThread = null
+        if (worker != null && worker !== Thread.currentThread()) {
+            try { worker.join(500) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        }
+    }
+
+    @Synchronized
     fun stop() {
+        stopTestPattern()
         draining = false
 
         val worker = drainThread
