@@ -213,18 +213,10 @@ static void android_map_instance_extensions(struct vulkan_instance_extensions *e
 
 static void android_map_device_extensions(struct vulkan_device_extensions *extensions)
 {
-    if (extensions->has_VK_KHR_external_memory_win32)
-        extensions->has_VK_KHR_external_memory_fd = 1;
-    if (extensions->has_VK_KHR_external_memory_fd)
-        extensions->has_VK_KHR_external_memory_win32 = 1;
-    if (extensions->has_VK_KHR_external_semaphore_win32)
-        extensions->has_VK_KHR_external_semaphore_fd = 1;
-    if (extensions->has_VK_KHR_external_semaphore_fd)
-        extensions->has_VK_KHR_external_semaphore_win32 = 1;
-    if (extensions->has_VK_KHR_external_fence_win32)
-        extensions->has_VK_KHR_external_fence_fd = 1;
-    if (extensions->has_VK_KHR_external_fence_fd)
-        extensions->has_VK_KHR_external_fence_win32 = 1;
+    /* Do not advertise Win32/FD external-handle interoperability until the
+     * Android driver implements the required handle import/export conversion.
+     * Basic Android-surface presentation does not require these extensions. */
+    (void)extensions;
 }
 
 static const struct vulkan_driver_funcs android_vulkan_driver_funcs =
