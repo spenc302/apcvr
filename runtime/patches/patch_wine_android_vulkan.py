@@ -62,6 +62,7 @@ vulkan_source = r'''/*
 
 #include <dlfcn.h>
 #include <stdlib.h>
+#include <android/native_window.h>
 
 #include "ntstatus.h"
 #define WIN32_NO_STATUS
