@@ -136,7 +136,7 @@ class MainActivity : Activity() {
         })
 
         content.addView(TextView(this).apply {
-            text = "The Quest client now has a native OpenXR stereo session/swapchain path and controller telemetry transport. The current XR renderer still clears the eye images instead of displaying decoded game video; controller telemetry is not yet mapped into Wine input. Android Vulkan-to-MediaCodec presentation and audio streaming also remain unfinished."
+            text = "The Quest client now has OpenXR per-eye swapchains, a decoded-video compositor, headset/controller pose telemetry, and haptic return. The stream defaults to a mono mirror; side-by-side eye splitting is implemented, but the phone-side Windows OpenXR runtime must still produce real two-eye game frames. Wine XInput IPC, Android Vulkan presentation, and AAC audio are source-only and unverified."
             textSize = 13f
         }, params())
 
