@@ -515,6 +515,7 @@ class MainActivity : Activity() {
             val deadline = SystemClock.elapsedRealtime() + WINE_START_TIMEOUT_MS
             var pid = -1
             var processObserved = false
+            var runningStateSeenAt = 0L
             var terminalMessage: String? = null
 
             while (terminalMessage == null) {
@@ -525,6 +526,9 @@ class MainActivity : Activity() {
                         pid = state.getProperty("pid")?.toIntOrNull() ?: pid
                         val phase = state.getProperty("state", "")
                         val detail = state.getProperty("message", "")
+                        if (phase == "running" && runningStateSeenAt == 0L) {
+                            runningStateSeenAt = SystemClock.elapsedRealtime()
+                        }
                         if (phase == "failed" || phase == "ended" || phase == "stopped") {
                             terminalMessage = detail.ifBlank {
                                 if (phase == "failed") "Wine failed to start."
@@ -541,10 +545,15 @@ class MainActivity : Activity() {
                         } else if (processObserved) {
                             terminalMessage = "Wine process exited; the game session has ended."
                             break
+                        } else if (runningStateSeenAt > 0L &&
+                            SystemClock.elapsedRealtime() - runningStateSeenAt >= WINE_PROCESS_EXIT_GRACE_MS) {
+                            terminalMessage = "Wine process exited during startup."
+                            break
                         }
                     }
 
-                    if (SystemClock.elapsedRealtime() >= deadline && !processObserved) {
+                    if (SystemClock.elapsedRealtime() >= deadline && !processObserved &&
+                        runningStateSeenAt == 0L) {
                         terminalMessage = "Wine process did not start within the expected time."
                         break
                     }
@@ -606,6 +615,7 @@ class MainActivity : Activity() {
         private const val WINE_SESSION_MARKER = "wine-session.properties"
         private const val WINE_START_TIMEOUT_MS = 30000L
         private const val WINE_MONITOR_INTERVAL_MS = 500L
+        private const val WINE_PROCESS_EXIT_GRACE_MS = 3000L
         private const val REQUEST_AUDIO_PERMISSION = 1201
         private const val REQUEST_AUDIO_PROJECTION = 1202
     }
