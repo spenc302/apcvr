@@ -126,7 +126,7 @@ class MainActivity : Activity() {
         })
 
         content.addView(TextView(this).apply {
-            text = "Wine is configured to use its Android activity/window driver when the matching runtime is built. Quest video streaming, OpenXR headset presentation, controller input, and tracking transport are still not connected."
+            text = "The phone can send a 2D H.264 test stream or start a Wine game with the encoder surface attached. Vulkan presentation still requires device validation; stereo OpenXR, headset tracking, and Quest controller input are not implemented yet."
             textSize = 13f
         }, params())
 
@@ -144,6 +144,9 @@ class MainActivity : Activity() {
         val port = questPort.text.toString().trim().toIntOrNull()
         if (host.isBlank() || port == null || port !in 1..65535) {
             showMessage("Enter the Quest IP address and UDP port first."); return
+        }
+        if (!File(defaultRuntime, "lib/wine/aarch64-unix/ntdll.so").isFile) {
+            showMessage("Import a complete Android/Bionic runtime bundle first."); return
         }
         val source = File(executable)
         if (!source.isFile) { showMessage("Selected game file is missing."); return }
