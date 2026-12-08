@@ -62,6 +62,10 @@ bash "$ROOT/runtime/build_android_bionic_wine.sh"
 echo "Building FEX ARM64EC/WoW64 modules..."
 bash "$ROOT/runtime/build_fex_modules.sh"
 
+echo "Building APCVR Windows OpenXR ARM64EC provider..."
+LLVM_MINGW_BIN="$ROOT/runtime/work/fex-arm64ec/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64/bin" \
+  bash "$ROOT/runtime/build_openxr_provider.sh"
+
 echo "Building DXVK and VKD3D-Proton ARM64EC DLLs..."
 git -C "$ROOT" submodule update --init third_party/dxvk
 bash "$ROOT/runtime/build_graphics_arm64ec.sh"
