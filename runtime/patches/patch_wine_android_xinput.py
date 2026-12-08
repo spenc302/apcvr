@@ -265,6 +265,7 @@ replace_once(
             return ERROR_SUCCESS;
     }
 
+    fallback_hid:
     start_update_thread();'''
 )
 
