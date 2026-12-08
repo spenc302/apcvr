@@ -24,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -89,6 +90,7 @@ struct XrSession_T {
     bool frameWaited = false;
     bool frameBegun = false;
     XrTime predictedTime = 0;
+    std::chrono::steady_clock::time_point nextFrameDeadline{};
     std::vector<XrSwapchain> swapchains;
     std::vector<XrActionSet> actionSets;
 };
@@ -776,6 +778,7 @@ XrResult XRAPI_CALL xrBeginSession(XrSession session, const XrSessionBeginInfo* 
         return XR_ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED;
     if (session->running) return XR_ERROR_SESSION_RUNNING;
     session->running = true;
+    session->nextFrameDeadline = std::chrono::steady_clock::now();
     session->state = XR_SESSION_STATE_FOCUSED;
     queue_event(session, XR_SESSION_STATE_SYNCHRONIZED);
     queue_event(session, XR_SESSION_STATE_VISIBLE);
@@ -787,6 +790,7 @@ XrResult XRAPI_CALL xrEndSession(XrSession session)
 {
     if (!session || !session->running) return XR_ERROR_SESSION_NOT_RUNNING;
     session->running = false;
+    session->nextFrameDeadline = {};
     session->state = XR_SESSION_STATE_IDLE;
     queue_event(session, XR_SESSION_STATE_STOPPING);
     queue_event(session, XR_SESSION_STATE_IDLE);
@@ -826,6 +830,20 @@ XrResult XRAPI_CALL xrWaitFrame(XrSession session, const XrFrameWaitInfo* info,
     if (!info || !state || state->type != XR_TYPE_FRAME_STATE)
         return XR_ERROR_VALIDATION_FAILURE;
     if (session->frameWaited) return XR_ERROR_CALL_ORDER_INVALID;
+
+    /* Pace the game loop to the remote headset's 72 Hz refresh target. If
+       rendering already missed the deadline, continue immediately and
+       re-anchor instead of accumulating additional latency. */
+    const auto period = std::chrono::nanoseconds(kFramePeriod);
+    auto now = std::chrono::steady_clock::now();
+    if (session->nextFrameDeadline.time_since_epoch().count() == 0)
+        session->nextFrameDeadline = now;
+    session->nextFrameDeadline += period;
+    if (session->nextFrameDeadline > now)
+        std::this_thread::sleep_until(session->nextFrameDeadline);
+    else
+        session->nextFrameDeadline = now;
+
     session->predictedTime = now_ns() + kFramePeriod;
     state->predictedDisplayTime = session->predictedTime;
     state->predictedDisplayPeriod = kFramePeriod;
