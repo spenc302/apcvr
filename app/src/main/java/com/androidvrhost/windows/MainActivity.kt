@@ -158,6 +158,19 @@ class MainActivity : Activity() {
         Button(this).apply { text = label; setOnClickListener { action() } }
 
 
+    private fun startQuestHostService(): Boolean {
+        return try {
+            val intent = Intent(this, QuestHostService::class.java)
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent)
+            else startService(intent)
+            true
+        } catch (error: Exception) {
+            showMessage("Could not keep the Quest host active: " +
+                (error.message ?: error.javaClass.simpleName))
+            false
+        }
+    }
+
     private fun startQuestAudioCapture() {
         val host = questHost.text.toString().trim()
         val port = questPort.text.toString().trim().toIntOrNull()
@@ -221,6 +234,7 @@ class MainActivity : Activity() {
             showMessage(error.message ?: "Could not prepare the game file."); return
         }
         if (questStreaming || questStartupInProgress) return
+        if (!startQuestHostService()) return
         questStartupInProgress = true
         Thread {
             var frameInputReady = false
@@ -262,6 +276,7 @@ class MainActivity : Activity() {
             showMessage("Enter a Quest IP address and video UDP port from 1 to 65532."); return
         }
         if (questStartupInProgress) return
+        if (!startQuestHostService()) return
         questStartupInProgress = true
         Thread {
             var patternReady = false
@@ -296,12 +311,16 @@ class MainActivity : Activity() {
         QuestUdpTransport.stop()
         QuestInputReceiver.stop()
         stopService(Intent(this, QuestAudioCaptureService::class.java))
+        stopService(Intent(this, QuestHostService::class.java))
         questStreaming = false
         questStartupInProgress = false
         if (::status.isInitialized) status.text = message
     }
 
-    override fun onDestroy() { stopQuestStream("Phone host closed."); super.onDestroy() }
+    override fun onDestroy() {
+        if (isFinishing) stopQuestStream("Phone host closed.")
+        super.onDestroy()
+    }
 
     private fun params() = LinearLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
