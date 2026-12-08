@@ -49,6 +49,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     @Volatile private var leftY = 0f
     @Volatile private var rightX = 0f
     @Volatile private var rightY = 0f
+    @Volatile private var leftTrigger = 0f
+    @Volatile private var rightTrigger = 0f
 
     private data class VideoFormat(
         val width: Int,
@@ -212,6 +214,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
             leftY = event.getAxisValue(MotionEvent.AXIS_Y)
             rightX = event.getAxisValue(MotionEvent.AXIS_Z)
             rightY = event.getAxisValue(MotionEvent.AXIS_RZ)
+            leftTrigger = event.getAxisValue(MotionEvent.AXIS_LTRIGGER)
+            rightTrigger = event.getAxisValue(MotionEvent.AXIS_RTRIGGER)
             sendControllerState()
             return true
         }
