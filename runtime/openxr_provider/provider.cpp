@@ -2,9 +2,9 @@
 #define XR_USE_GRAPHICS_API_D3D11
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
-#include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#include <windows.h>
 #include <d3d11.h>
 #include <dxgi.h>
 #include <openxr/openxr.h>
@@ -53,6 +53,9 @@ struct SharedFrameHeader {
     uint64_t frameId;
     uint64_t reserved;
 };
+
+static_assert(sizeof(SharedTracking) == 120, "Quest tracking IPC layout changed");
+static_assert(sizeof(SharedFrameHeader) == 40, "OpenXR frame IPC layout changed");
 
 } // namespace
 
@@ -225,7 +228,17 @@ bool map_frame_output()
     g_frameMemory = static_cast<uint8_t*>(MapViewOfFile(
         g_frameMapping, FILE_MAP_WRITE, 0, 0,
         sizeof(SharedFrameHeader) + kMaxFrameBytes));
-    return g_frameMemory != nullptr;
+    if (!g_frameMemory) return false;
+    auto* header = reinterpret_cast<SharedFrameHeader*>(g_frameMemory);
+    InterlockedExchange(&header->sequence, 0);
+    header->magic = 0;
+    header->width = 0;
+    header->height = 0;
+    header->byteCount = 0;
+    header->frameId = 0;
+    header->reserved = 0;
+    MemoryBarrier();
+    return true;
 }
 
 void queue_event(XrSession session, XrSessionState state)
