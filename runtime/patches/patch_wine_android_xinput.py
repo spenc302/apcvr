@@ -286,9 +286,9 @@ static DWORD xinput_get_state(DWORD index, XINPUT_STATE *state)
         if (buttons & (1u << 3)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_Y;
         if (buttons & (1u << 4)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_LEFT_SHOULDER;
         if (buttons & (1u << 5)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
-        if (buttons & (1u << 6)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
-        if (buttons & (1u << 7)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
-        if (buttons & (1u << 8)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_START;
+        if (buttons & (1u << 6)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_START;
+        if (buttons & (1u << 7)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_LEFT_THUMB;
+        if (buttons & (1u << 8)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_RIGHT_THUMB;
         if (buttons & (1u << 9)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_BACK;
         if (buttons & (1u << 10)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_DPAD_UP;
         if (buttons & (1u << 11)) state->Gamepad.wButtons |= XINPUT_GAMEPAD_DPAD_DOWN;
