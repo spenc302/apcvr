@@ -12,7 +12,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add an ARM64 Linux/glibc reference build script for Wine and FEX modules.
 - [x] Pin the GameNative Android/Bionic Wine source and its NDK, llvm-mingw, and Termux sysroot build inputs.
 - [x] Add an Android/Bionic Wine build scaffold using the upstream ARM64EC build scripts.
-- [x] Add a separate ARM64 cloud build script and manual workflow for FEX PE modules.
+- [x] Add a separate x86_64/ARM64 cross-build script and manual workflow for FEX PE modules.
 - [x] Add a minimal Android JNI host library, encoder-window ownership boundary, basic launcher UI, and WineActivity integration.
 - [x] Add JNI Wine process launch/stop/status lifecycle and prefix initialization (requires a complete runtime bundle; game launch remains unvalidated).
 - [x] Add an experimental Wine Android Vulkan WSI source patch mapping Win32 surfaces to Android native windows.
@@ -58,9 +58,8 @@ The repository contains source implementations for Android/Bionic Wine, FEX ARM6
 
 ## Next implementation order
 
-1. Complete source-level integration of the phone encoder, UDP transport, Quest receiver, and Wine Vulkan surface handoff.
-2. Finish WineActivity/JNI process, surface, and lifecycle integration; resolve remaining Bionic Wine runtime mismatches.
-3. Reconcile FEX, DXVK, and VKD3D-Proton pinned sources and make the build scripts/package layout internally consistent.
-4. Complete Quest audio, stereo/OpenXR rendering, tracking, controller input, and haptics.
-5. Finish source-level runtime packaging and Google Colab build orchestration.
-6. Only after source implementation is complete, perform the first builds and device validation.
+1. Finish WineActivity/JNI process, surface, and lifecycle integration; resolve remaining Bionic Wine runtime mismatches.
+2. Reconcile FEX, DXVK, and VKD3D-Proton pinned sources and make the build scripts/package layout internally consistent.
+3. Complete Quest audio, stereo/OpenXR rendering, tracking, controller input, and haptics.
+4. Finish source-level runtime packaging and Google Colab build orchestration.
+5. Only after source implementation is complete, perform the first builds and device validation.
