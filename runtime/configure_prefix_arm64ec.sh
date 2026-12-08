@@ -41,7 +41,7 @@ install_dll() {
 install_dll "$FEX_ROOT" "libarm64ecfex.dll"
 install -m 0644 "$OPENXR_ROOT/openxr_apcvr.dll" "$SYSTEM32/openxr_apcvr.dll"
 install -m 0644 "$OPENXR_ROOT/openxr_apcvr.json" "$SYSTEM32/openxr_apcvr.json"
-for dll in dxgi.dll d3d8.dll d3d9.dll d3d10core.dll d3d11.dll; do
+for dll in dxgi.dll d3d8.dll d3d9.dll d3d10.dll d3d10core.dll d3d11.dll; do
   install_dll "$DXVK_ROOT" "$dll"
 done
 for dll in d3d12.dll d3d12core.dll; do
@@ -57,7 +57,7 @@ done
   /ve /d 'C:\windows\system32\openxr_apcvr.json' /f
 
 # Direct3D native overrides for the staged Windows-format ARM64EC DLLs.
-for dll in dxgi d3d8 d3d9 d3d10core d3d11 d3d12 d3d12core; do
+for dll in dxgi d3d8 d3d9 d3d10 d3d10core d3d11 d3d12 d3d12core; do
   "$WINE_BIN" reg add 'HKEY_CURRENT_USER\Software\Wine\DllOverrides' \
     /v "$dll" /d native /f
 done
