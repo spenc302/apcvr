@@ -437,3 +437,16 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserv
     if (g_wait_thread.joinable()) g_wait_thread.join();
     release_encoder_window();
 }
+
+/*
+ * Wine's Android Vulkan driver resolves this symbol dynamically so it can
+ * acquire the encoder ANativeWindow without linking against the app library.
+ * The returned reference belongs to the caller and must be released.
+ */
+extern "C" __attribute__((visibility("default"))) ANativeWindow*
+apcvr_acquire_encoder_window() {
+    std::lock_guard<std::mutex> lock(g_surface_mutex);
+    if (!g_encoder_window) return nullptr;
+    ANativeWindow_acquire(g_encoder_window);
+    return g_encoder_window;
+}
