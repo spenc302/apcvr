@@ -18,6 +18,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add JNI Wine process launch/stop/status lifecycle and prefix initialization (requires a complete runtime bundle; game launch remains unvalidated).
 - [x] Add an experimental Wine Android Vulkan WSI source patch mapping Win32 surfaces to Android native windows.
 - [x] Add candidate DXVK and VKD3D-Proton ARM64EC cross files and build scripts.
+- [x] Verify DXVK and VKD3D-Proton build outputs are ARM64EC PE files before staging; reset pinned VKD3D source and rebuild from a clean Meson directory.
 - [x] Add a Wine-prefix setup helper for the FEX ARM64EC module and graphics DLL overrides.
 - [x] Fix the native prefix initializer's environment-builder call so it matches the Quest IPC-aware environment contract.
 - [x] Install the APCVR OpenXR provider DLL/manifest and register its ActiveRuntime path in the native prefix initializer.
