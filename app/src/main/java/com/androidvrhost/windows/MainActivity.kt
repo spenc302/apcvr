@@ -210,7 +210,7 @@ class MainActivity : Activity() {
             showMessage(error.message ?: "Could not prepare the game file."); return
         }
         Thread {
-            QuestVideoEncoder.stopTestPattern()
+            QuestVideoEncoder.stop()
             val transportReady = QuestUdpTransport.start(host, port, stereoSideBySide = true)
             val inputReady = transportReady && QuestInputReceiver.start(port + 1)
             val encoderReady = inputReady && QuestVideoEncoder.start(3664, 1920, 18000000, 60, attachNativeWindow = false)
