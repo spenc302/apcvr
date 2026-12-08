@@ -512,6 +512,18 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetQuestControllerState(
 }
 
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_androidvrhost_windows_Win32CoreBridge_nativePrepareQuestIpc(
+    JNIEnv* env, jobject /* thiz */, jstring runtime_path) {
+    if (!runtime_path) return nullptr;
+    UtfChars runtime_chars(env, runtime_path);
+    if (!runtime_chars.get()) return nullptr;
+    const std::string state_path =
+        join_path(runtime_chars.get(), "quest-input-state.bin");
+    if (!prepare_quest_shared_state(state_path)) return nullptr;
+    return env->NewStringUTF(state_path.c_str());
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetQuestEndpoint(
     JNIEnv* env, jobject /* thiz */, jstring host, jint video_port) {
