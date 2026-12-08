@@ -97,9 +97,8 @@ boundary. The OpenXR provider writes side-by-side eye images to the shared
 frame file; the main-process `QuestStereoFrameRenderer` consumes that file
 and renders into the MediaCodec Surface. This avoids depending on an
 unavailable cross-process JNI symbol lookup or assuming that a MediaCodec
-Surface is directly Vulkan-presentable. The optional direct native-window
-attachment remains for the alternate in-process launcher only. Android ELF
-DXVK builds and Windows ARM64EC DXVK DLL builds are different artifacts.
+Surface is directly Vulkan-presentable. Android ELF DXVK builds and Windows
+ARM64EC DXVK DLL builds are different artifacts.
 
 ## Android host boundary — Bionic Wine is the preferred path
 
