@@ -423,18 +423,30 @@ class MainActivity : Activity() {
                 }
             } ?: error("Could not open runtime archive.")
 
-            require(File(staging, "bin/wine").isFile) {
-                "Bundle is missing bin/wine."
+            val requiredRuntimeFiles = listOf(
+                "bin/wine",
+                "bin/wineboot",
+                "bin/wineserver",
+                "lib/wine/aarch64-unix/ntdll.so",
+                "lib/wine/aarch64-unix/wineandroid.so",
+                "lib/wine/aarch64-windows/wineandroid.drv",
+                "lib/apcvr-dlls/libarm64ecfex.dll",
+                "lib/apcvr-dlls/openxr_apcvr.dll",
+                "lib/apcvr-dlls/openxr_apcvr.json",
+                "lib/apcvr-dlls/dxgi.dll",
+                "lib/apcvr-dlls/d3d8.dll",
+                "lib/apcvr-dlls/d3d9.dll",
+                "lib/apcvr-dlls/d3d10.dll",
+                "lib/apcvr-dlls/d3d10core.dll",
+                "lib/apcvr-dlls/d3d11.dll",
+                "lib/apcvr-dlls/d3d12.dll",
+                "lib/apcvr-dlls/d3d12core.dll"
+            )
+            val missingRuntimeFiles = requiredRuntimeFiles.filterNot {
+                File(staging, it).isFile
             }
-            require(File(staging, "lib/wine/aarch64-unix/ntdll.so").isFile) {
-                "Bundle is missing the Android Wine native loader."
-            }
-            require(File(staging, "lib/apcvr-dlls/libarm64ecfex.dll").isFile) {
-                "Bundle is missing the FEX ARM64EC module."
-            }
-            require(File(staging, "lib/apcvr-dlls/openxr_apcvr.dll").isFile &&
-                File(staging, "lib/apcvr-dlls/openxr_apcvr.json").isFile) {
-                "Bundle is missing the APCVR Windows OpenXR runtime."
+            require(missingRuntimeFiles.isEmpty()) {
+                "Runtime bundle is incomplete: " + missingRuntimeFiles.joinToString()
             }
             File(staging, "bin").walkTopDown()
                 .filter { it.isFile }
