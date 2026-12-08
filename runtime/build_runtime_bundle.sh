@@ -32,7 +32,7 @@ copy_dll() {
   install -m 0644 "$found" "$BUNDLE/lib/apcvr-dlls/$name"
 }
 copy_dll "$FEX/build-arm64ec" libarm64ecfex.dll
-for dll in dxgi.dll d3d8.dll d3d9.dll d3d10core.dll d3d11.dll; do
+for dll in dxgi.dll d3d8.dll d3d9.dll d3d10.dll d3d10core.dll d3d11.dll; do
   copy_dll "$DXVK" "$dll"
 done
 for dll in d3d12.dll d3d12core.dll; do
