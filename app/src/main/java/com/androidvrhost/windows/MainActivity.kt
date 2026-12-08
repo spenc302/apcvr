@@ -136,7 +136,7 @@ class MainActivity : Activity() {
         })
 
         content.addView(TextView(this).apply {
-            text = "The Quest client now has OpenXR per-eye swapchains, a decoded-video compositor, headset/controller pose telemetry, and haptic return. The stream defaults to a mono mirror; side-by-side eye splitting is implemented, but the phone-side Windows OpenXR runtime must still produce real two-eye game frames. Wine XInput IPC, Android Vulkan presentation, and AAC audio are source-only and unverified."
+            text = "APCVR now includes an experimental phone-side Windows OpenXR D3D11 runtime source path. It exposes stereo swapchains, Quest pose/actions and haptics, and publishes side-by-side frames to the phone encoder through a shared frame file. D3D11 CPU readback is a prototype bottleneck; D3D12/Vulkan bindings and device validation remain outstanding."
             textSize = 13f
         }, params())
 
@@ -205,15 +205,19 @@ class MainActivity : Activity() {
         }
         Thread {
             QuestVideoEncoder.stopTestPattern()
-            val transportReady = QuestUdpTransport.start(host, port)
+            val transportReady = QuestUdpTransport.start(host, port, stereoSideBySide = true)
             val inputReady = transportReady && QuestInputReceiver.start(port + 1)
-            val encoderReady = inputReady && QuestVideoEncoder.start(1920, 1080, 12000000, 60, attachNativeWindow = true)
+            val encoderReady = inputReady && QuestVideoEncoder.start(3664, 1920, 24000000, 72, attachNativeWindow = true)
+            val framePath = File(defaultRuntime, "openxr-frame.bin").absolutePath
+            val frameInputReady = encoderReady && QuestVideoEncoder.startStereoFrameInput(framePath)
             runOnUiThread {
-                if (encoderReady) {
+                if (frameInputReady) {
                     questStreaming = true
                     startWineActivity("game", "c:\\apcvr\\" + target.name, REQUEST_WINE_GAME)
                 } else {
-                    stopQuestStream("Could not initialize the Quest encoder/transport.")
+                    val reason = QuestVideoEncoder.testPatternError
+                    stopQuestStream(reason?.let { "OpenXR frame input failed: $it" }
+                        ?: "Could not initialize the Quest stereo encoder/transport.")
                 }
             }
         }.start()
@@ -430,6 +434,8 @@ class MainActivity : Activity() {
             if (target != null) putExtra("apcvr_target", target)
             if (questStateFile != null) {
                 putExtra("apcvr_quest_state_file", questStateFile)
+                putExtra("apcvr_quest_frame_file",
+                    File(defaultRuntime, "openxr-frame.bin").absolutePath)
                 putExtra("apcvr_quest_haptic_host", questHost.text.toString().trim())
                 val videoPort = questPort.text.toString().trim().toIntOrNull() ?: 9944
                 putExtra("apcvr_quest_haptic_port", videoPort + 2)
