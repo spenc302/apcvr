@@ -461,6 +461,30 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeInitializePrefix(
 }
 
 extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_Win32CoreBridge_nativeTerminateWineSession(
+    JNIEnv* env, jobject /* thiz */, jstring runtime_path, jstring prefix_path) {
+    if (!runtime_path || !prefix_path) return -EINVAL;
+    UtfChars runtime(env, runtime_path);
+    UtfChars prefix(env, prefix_path);
+    if (!runtime.get() || !prefix.get()) return -ENOMEM;
+
+    const std::string runtime_dir(runtime.get());
+    const std::string prefix_dir(prefix.get());
+    const std::string wineserver = join_path(join_path(runtime_dir, "bin"), "wineserver");
+    const std::string temp = join_path(runtime_dir, "tmp");
+    if (access(wineserver.c_str(), X_OK) != 0) return -errno;
+    if (mkdir(temp.c_str(), 0700) != 0 && errno != EEXIST) return -errno;
+
+    const auto environment = make_environment(runtime_dir, prefix_dir, "", "", 0);
+    const int result = run_waiting_process(wineserver, {"-k"}, environment);
+    if (result != 0) {
+        __android_log_print(ANDROID_LOG_WARN, kTag,
+                            "wineserver shutdown returned status %d", result);
+    }
+    return result;
+}
+
+extern "C" JNIEXPORT jint JNICALL
 Java_com_androidvrhost_windows_Win32CoreBridge_nativeStopGame(
     JNIEnv* /* env */, jobject /* thiz */) {
     pid_t child;
