@@ -60,7 +60,7 @@ enum xinput_unix_funcs
 
 struct quest_state_params
 {
-    float values[26];
+    float values[29];
 };
 
 struct quest_haptic_params
@@ -133,13 +133,13 @@ static NTSTATUS WINAPI get_quest_state(void *args)
 
     pthread_once(&init_once, load_host_bridge);
     if (!read_quest_state) return STATUS_DEVICE_NOT_CONNECTED;
-    ret = read_quest_state(params->values, 26);
-    if (ret != 26) return STATUS_DEVICE_NOT_CONNECTED;
+    ret = read_quest_state(params->values, 29);
+    if (ret != 29) return STATUS_DEVICE_NOT_CONNECTED;
 
     if (clock_gettime(CLOCK_BOOTTIME, &now))
         return STATUS_DEVICE_NOT_CONNECTED;
     now_ms = (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
-    if (params->values[25] <= 0.0f || now_ms - params->values[25] > 500.0)
+    if (params->values[28] <= 0.0f || now_ms - params->values[28] > 500.0)
         return STATUS_DEVICE_NOT_CONNECTED;
     return STATUS_SUCCESS;
 }
