@@ -380,7 +380,7 @@ GLuint create_video_program() {
     return program;
 }
 
-bool create_decoder_surface(JavaVM* vm, JNIEnv* env, jobject activity,
+bool create_decoder_surface(JNIEnv* env, jobject activity,
                             GLuint texture, jobject* surface_texture_global,
                             jobject* surface_global) {
     jclass texture_class = env->FindClass("android/graphics/SurfaceTexture");
@@ -463,7 +463,7 @@ void destroy_xr_session(XrSession session, XrSpace space,
     if (session != XR_NULL_HANDLE) xrDestroySession(session);
 }
 
-void render_loop(XrInstance instance, XrSystemId system_id) {
+void render_loop(XrInstance instance, XrSystemId system_id, JavaVM* vm, jobject activity) {
     EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     EGLContext context = EGL_NO_CONTEXT;
     EGLSurface pbuffer = EGL_NO_SURFACE;
@@ -491,6 +491,7 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
         return;
     }
 
+    eglBindAPI(EGL_OPENGL_ES_API);
     const EGLint context_attributes[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
     context = eglCreateContext(display, config, EGL_NO_CONTEXT, context_attributes);
     const EGLint pbuffer_attributes[] = {EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE};
@@ -673,6 +674,54 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
     for (auto& view : projection_views)
         view.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
 
+
+    JNIEnv* jni_env = nullptr;
+    bool attached_to_vm = false;
+    jobject video_texture_global = nullptr;
+    jobject video_surface_global = nullptr;
+    jfloatArray texture_matrix_array = nullptr;
+    jmethodID update_tex_image = nullptr;
+    jmethodID get_transform_matrix = nullptr;
+    GLfloat texture_matrix[16] = {
+        1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1
+    };
+    GLuint video_texture = 0;
+    GLuint video_program = 0;
+    GLuint video_vao = 0;
+    bool video_surface_ready = false;
+
+    if (vm->GetEnv(reinterpret_cast<void**>(&jni_env), JNI_VERSION_1_6) != JNI_OK) {
+        if (vm->AttachCurrentThread(&jni_env, nullptr) == JNI_OK)
+            attached_to_vm = true;
+    }
+    if (jni_env) {
+        glGenTextures(1, &video_texture);
+        glBindTexture(GL_TEXTURE_EXTERNAL_OES, video_texture);
+        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        video_surface_ready = create_decoder_surface(
+            jni_env, activity, video_texture,
+            &video_texture_global, &video_surface_global);
+        if (video_surface_ready) {
+            jclass texture_class = jni_env->GetObjectClass(video_texture_global);
+            update_tex_image = jni_env->GetMethodID(texture_class, "updateTexImage", "()V");
+            get_transform_matrix = jni_env->GetMethodID(
+                texture_class, "getTransformMatrix", "([F)V");
+            texture_matrix_array = jni_env->NewFloatArray(16);
+            jni_env->DeleteLocalRef(texture_class);
+            if (!update_tex_image || !get_transform_matrix || !texture_matrix_array) {
+                if (jni_env->ExceptionCheck()) jni_env->ExceptionClear();
+                video_surface_ready = false;
+            }
+        }
+    }
+
+    video_program = create_video_program();
+    glGenVertexArrays(1, &video_vao);
+    glBindVertexArray(video_vao);
+
     GLuint framebuffer = 0;
     glGenFramebuffers(1, &framebuffer);
     bool session_running = false;
@@ -745,6 +794,11 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
         bool rendered = XR_SUCCEEDED(result) && located_count == view_count &&
             (view_state.viewStateFlags & XR_VIEW_STATE_ORIENTATION_VALID_BIT) != 0;
 
+        if (video_surface_ready && jni_env) {
+            update_video_texture(jni_env, video_texture_global, update_tex_image,
+                                 get_transform_matrix, texture_matrix_array, texture_matrix);
+        }
+
         if (rendered) {
             for (uint32_t eye = 0; eye < view_count; ++eye) {
                 auto& swapchain = swapchains[eye];
@@ -776,6 +830,19 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
                 glViewport(0, 0, swapchain.width, swapchain.height);
                 glClearColor(0.015f, 0.02f, 0.03f, 1.0f);
                 glClear(GL_COLOR_BUFFER_BIT);
+                if (video_surface_ready && video_program && video_texture) {
+                    glUseProgram(video_program);
+                    glActiveTexture(GL_TEXTURE0);
+                    glBindTexture(GL_TEXTURE_EXTERNAL_OES, video_texture);
+                    const GLint sampler = glGetUniformLocation(video_program, "videoTexture");
+                    const GLint transform = glGetUniformLocation(video_program, "textureTransform");
+                    glUniform1i(sampler, 0);
+                    glUniformMatrix4fv(transform, 1, GL_FALSE, texture_matrix);
+                    glBindVertexArray(video_vao);
+                    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                    glBindVertexArray(0);
+                    glUseProgram(0);
+                }
                 glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
                 XrSwapchainImageReleaseInfo release_info{
@@ -812,6 +879,29 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
     }
 
     glDeleteFramebuffers(1, &framebuffer);
+    if (video_program) glDeleteProgram(video_program);
+    if (video_vao) glDeleteVertexArrays(1, &video_vao);
+    if (video_texture) glDeleteTextures(1, &video_texture);
+    if (jni_env) {
+        if (video_surface_global) {
+            jclass surface_class = jni_env->GetObjectClass(video_surface_global);
+            jmethodID release = jni_env->GetMethodID(surface_class, "release", "()V");
+            if (release) jni_env->CallVoidMethod(video_surface_global, release);
+            if (jni_env->ExceptionCheck()) jni_env->ExceptionClear();
+            jni_env->DeleteLocalRef(surface_class);
+            jni_env->DeleteGlobalRef(video_surface_global);
+        }
+        if (video_texture_global) {
+            jclass texture_class = jni_env->GetObjectClass(video_texture_global);
+            jmethodID release = jni_env->GetMethodID(texture_class, "release", "()V");
+            if (release) jni_env->CallVoidMethod(video_texture_global, release);
+            if (jni_env->ExceptionCheck()) jni_env->ExceptionClear();
+            jni_env->DeleteLocalRef(texture_class);
+            jni_env->DeleteGlobalRef(video_texture_global);
+        }
+        if (texture_matrix_array) jni_env->DeleteLocalRef(texture_matrix_array);
+    }
+    if (attached_to_vm) vm->DetachCurrentThread();
     if (actions_ready) { g_actions_active.store(false); destroy_openxr_actions(actions); }
     destroy_xr_session(session, local_space, swapchains);
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -826,6 +916,11 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeInitialize(
     JNIEnv* env, jobject /* thiz */, jobject activity) {
     std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_activity_global) {
+        env->DeleteGlobalRef(g_activity_global);
+        g_activity_global = nullptr;
+    }
+    g_java_vm = nullptr;
     if (g_instance != XR_NULL_HANDLE) {
         return env->NewStringUTF(g_render_status.c_str());
     }
@@ -914,7 +1009,15 @@ Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeInitialize(
 
     g_stop.store(false);
     g_render_status = "OpenXR HMD runtime found. Starting stereo session and per-eye swapchains.";
-    g_render_thread = std::thread(render_loop, g_instance, g_system);
+    g_java_vm = vm;
+    g_activity_global = env->NewGlobalRef(activity);
+    if (!g_activity_global) {
+        xrDestroyInstance(g_instance);
+        g_instance = XR_NULL_HANDLE;
+        g_system = XR_NULL_SYSTEM_ID;
+        return env->NewStringUTF("Could not retain Quest Activity for the OpenXR render thread.");
+    }
+    g_render_thread = std::thread(render_loop, g_instance, g_system, g_java_vm, g_activity_global);
     return env->NewStringUTF(g_render_status.c_str());
 }
 
@@ -967,7 +1070,7 @@ Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeQueueHaptic(
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeShutdown(
-    JNIEnv* /* env */, jobject /* thiz */) {
+    JNIEnv* env, jobject /* thiz */) {
     g_stop.store(true);
     if (g_render_thread.joinable()) g_render_thread.join();
     std::lock_guard<std::mutex> lock(g_mutex);
