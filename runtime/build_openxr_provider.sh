@@ -33,7 +33,9 @@ PY
 OPENXR_URL="$(read_lock_value sources openxr_sdk url)"
 OPENXR_COMMIT="$(read_lock_value sources openxr_sdk commit)"
 
-mkdir -p "$WORK" "$STAGE"
+mkdir -p "$WORK"
+rm -rf "$STAGE"
+mkdir -p "$STAGE"
 if [[ ! -d "$SOURCE/.git" ]]; then
   git clone --filter=blob:none "$OPENXR_URL" "$SOURCE"
 fi
