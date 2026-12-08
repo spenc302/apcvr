@@ -184,9 +184,6 @@ object QuestVideoEncoder {
             nativeSurfaceAttached = false
         }
 
-        inputSurface?.release()
-        inputSurface = null
-
         val activeCodec = codec
         codec = null
         if (activeCodec != null) {
@@ -196,6 +193,9 @@ object QuestVideoEncoder {
             }
             activeCodec.release()
         }
+
+        inputSurface?.release()
+        inputSurface = null
     }
 
     private fun drainEncodedOutput(activeCodec: MediaCodec) {
