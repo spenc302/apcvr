@@ -261,7 +261,10 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         runOnUiThread {
             if (isFinishing || isDestroyed) return@runOnUiThread
             xrOutputSurface = surface
-            pendingFormat?.let { configureDecoder(it, surface) }
+            pendingFormat?.let {
+                QuestOpenXrBridge.setVideoSurfaceSize(it.width, it.height)
+                configureDecoder(it, surface)
+            }
             status.text = "OpenXR video surface ready. Mono mirror is supported; side-by-side stereo is split per eye when announced by the phone."
         }
     }
@@ -466,6 +469,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
             parseFormat(complete.second, assembly.flags)?.let { format ->
                 pendingFormat = format
                 QuestOpenXrBridge.setStereoSideBySide(format.stereoSideBySide)
+                QuestOpenXrBridge.setVideoSurfaceSize(format.width, format.height)
                 (xrOutputSurface ?: outputSurface)?.let { configureDecoder(format, it) }
             }
         } else if (complete.third == TYPE_VIDEO) {
