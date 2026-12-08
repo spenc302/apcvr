@@ -37,6 +37,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
 
     @Volatile private var running = false
     @Volatile private var outputSurface: Surface? = null
+    @Volatile private var xrOutputSurface: Surface? = null
     @Volatile private var decoder: MediaCodec? = null
     @Volatile private var pendingFormat: VideoFormat? = null
     @Volatile private var needsKeyFrame = true
@@ -244,8 +245,19 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         outputSurface = holder.surface
-        pendingFormat?.let { configureDecoder(it, holder.surface) }
+        pendingFormat?.let { configureDecoder(it, xrOutputSurface ?: holder.surface) }
         startReceiver()
+    }
+
+
+    /** Called from the OpenXR render thread when its external-texture decoder Surface is ready. */
+    fun onOpenXrVideoSurfaceReady(surface: Surface) {
+        runOnUiThread {
+            if (isFinishing || isDestroyed) return@runOnUiThread
+            xrOutputSurface = surface
+            pendingFormat?.let { configureDecoder(it, surface) }
+            status.text = "OpenXR stereo mirror ready. The same mono video frame is shown to both eyes."
+        }
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
@@ -446,7 +458,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         if (complete.third == TYPE_FORMAT) {
             parseFormat(complete.second)?.let { format ->
                 pendingFormat = format
-                outputSurface?.let { configureDecoder(format, it) }
+                (xrOutputSurface ?: outputSurface)?.let { configureDecoder(format, it) }
             }
         } else if (complete.third == TYPE_VIDEO) {
             decodeFrame(complete.second, assembly.ptsUs, assembly.flags)
@@ -547,6 +559,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         stopReceiver()
         releaseDecoder()
         QuestOpenXrBridge.shutdown()
+        xrOutputSurface = null
         super.onDestroy()
     }
 
