@@ -42,13 +42,13 @@ object QuestControlTransport {
         val newSender = DatagramSocket()
         var newHapticSocket: DatagramSocket? = null
         try {
-            newHapticSocket = DatagramSocket(videoPort + 2)
+            val active = DatagramSocket(videoPort + 2)
+            newHapticSocket = active
             target = phone
             phoneControlPort = videoPort + 1
             sender = newSender
-            hapticSocket = newHapticSocket
+            hapticSocket = active
             running = true
-            val active = newHapticSocket
             hapticThread = Thread({
                 val bytes = ByteArray(64)
                 while (running) {
