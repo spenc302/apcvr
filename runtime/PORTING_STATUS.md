@@ -53,6 +53,10 @@ Last repository reconciliation: 2026-12-08.
 - [x] Extend Quest tracking telemetry through UDP, the phone JNI bridge, and the Wine XInput adapter to include headset position as well as controller poses (29-float state; source only; not built or verified).
 - [x] Replace the invalid post-exec JNI symbol lookup with a shared mmap tracking-state file and a direct Wine-process UDP haptics return path; pass IPC configuration through the Wine process environment (source only; not built or verified).
 - [x] Add a pinned Wine XInput 1.3/1.4 Unixlib patch that reads Quest state from shared memory and maps XInput rumble to Quest haptic UDP packets (source only; not built or verified).
+- [x] Add a Windows ARM64EC OpenXR runtime provider with loader negotiation, `XR_KHR_D3D11_enable`, HMD/system/view/session lifecycle, D3D11 swapchain images, reference spaces, action state, and haptics (source only; not built or verified).
+- [x] Add D3D11 eye-image readback at `xrEndFrame` and publish left/right views as side-by-side RGBA into a fixed shared-frame file (source only; CPU readback performance unverified).
+- [x] Add an Android EGL consumer for the shared side-by-side frame file and route it into the existing MediaCodec encoder input surface (source only; not built or device-verified).
+- [x] Pin Khronos OpenXR SDK headers, add an ARM64EC provider cross-build script, include the DLL/manifest in runtime packaging, and register the runtime manifest in the Wine prefix (build pipeline authored; not run).
 
 ## Runtime and graphics validation still outstanding
 
@@ -68,12 +72,12 @@ Last repository reconciliation: 2026-12-08.
 
 ## Explicitly not complete
 
-The repository now contains source for a Quest OpenXR stereo session, per-eye swapchains, Touch controller actions, headset and controller poses, controller haptics, a phone-side tracking bridge, and a Wine XInput 1.3/1.4 Unixlib adapter. The Quest compositor can display a mono mirror or split a side-by-side stereo stream into separate eye images. However, the phone does not yet produce that SBS stream from a Windows game's OpenXR swapchains, and the phone-side Windows OpenXR runtime/provider is still missing. These additions have not been built or device-verified. Android playback capture may exclude Wine/game audio depending on Android audio usage and capture policy. The Wine Android Vulkan patch and MediaCodec input-surface presentation remain uncompiled and unverified. No complete runtime bundle or device-tested Windows game session exists. The candidate FEX/Wine pair has not been proven compatible. The old PE loader does not make x86-64 Windows games executable on ARM64 and is not a fallback.
+The repository now contains source for both the Quest Android OpenXR client and an initial phone-side Windows ARM64EC OpenXR provider. The Windows provider advertises D3D11, exposes stereo swapchains, maps Quest tracking/actions/haptics, and copies the two released eye images into a side-by-side shared frame file consumed by an Android EGL renderer feeding MediaCodec. This is a first graphics binding only: D3D12 and Vulkan OpenXR bindings are not implemented, D3D11 CPU readback may be a major performance bottleneck, and additional OpenXR core/extension commands may be needed by individual games. The provider, Wine XInput IPC, Quest frame bridge, Wine Android Vulkan patch, AAC audio path, and runtime packaging have not been built or device-verified. Android playback capture may exclude Wine game audio depending on Android audio usage and capture policy. No complete runtime bundle or device-tested Windows game session exists. The candidate FEX/Wine pair has not been proven compatible. The old PE loader does not make x86-64 Windows games executable on ARM64 and is not a fallback.
 
 ## Next implementation order
 
 1. Finish WineActivity/JNI process, surface, and lifecycle integration; resolve remaining Bionic Wine runtime mismatches.
 2. Reconcile FEX, DXVK, and VKD3D-Proton pinned sources and make the build scripts/package layout internally consistent.
-3. Implement the phone-side Windows OpenXR runtime/provider and connect its two game eye swapchains to the SBS encoder input; then validate OpenXR, XInput, haptics, and AAC audio paths on-device.
-4. Finish source-level runtime packaging and Google Colab build orchestration.
+3. Complete the Windows OpenXR provider's missing core commands/extensions and add D3D12/Vulkan graphics bindings; replace or optimize D3D11 CPU readback with a GPU interop path.
+4. Reconcile FEX/Wine/DXVK/VKD3D compatibility and finish runtime packaging/Colab orchestration.
 5. Only after source implementation is complete, perform the first builds and device validation.
