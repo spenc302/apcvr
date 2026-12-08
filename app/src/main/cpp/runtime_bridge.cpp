@@ -1,4 +1,7 @@
 #include <jni.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 #include <android/native_window.h>
 #include <android/native_window_jni.h>
 #include <android/log.h>
@@ -38,6 +41,10 @@ ANativeWindow* g_encoder_window = nullptr;
 
 std::mutex g_quest_input_mutex;
 float g_quest_input_state[26] = {};
+
+std::mutex g_quest_endpoint_mutex;
+int g_quest_haptic_socket = -1;
+sockaddr_in g_quest_haptic_target{};
 
 
 class UtfChars {
@@ -424,6 +431,31 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetQuestControllerState(
     std::memcpy(g_quest_input_state, local, sizeof(g_quest_input_state));
 }
 
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetQuestEndpoint(
+    JNIEnv* env, jobject /* thiz */, jstring host, jint video_port) {
+    if (!host || video_port < 1 || video_port > 65532) return -EINVAL;
+    UtfChars host_chars(env, host);
+    if (!host_chars.get()) return -ENOMEM;
+
+    sockaddr_in target{};
+    target.sin_family = AF_INET;
+    target.sin_port = htons(static_cast<uint16_t>(video_port + 2));
+    if (inet_pton(AF_INET, host_chars.get(), &target.sin_addr) != 1)
+        return -EINVAL;
+
+    const int next_socket = socket(AF_INET, SOCK_DGRAM, 0);
+    if (next_socket < 0) return -errno;
+    {
+        std::lock_guard<std::mutex> lock(g_quest_endpoint_mutex);
+        if (g_quest_haptic_socket >= 0) close(g_quest_haptic_socket);
+        g_quest_haptic_socket = next_socket;
+        g_quest_haptic_target = target;
+    }
+    return 0;
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_androidvrhost_windows_Win32CoreBridge_nativeInjectHaptic(
     JNIEnv* /* env */, jobject /* thiz */, jstring /* session_id */,
@@ -456,6 +488,37 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserv
     release_encoder_window();
 }
 
+
+
+/* Send an XInput-style motor command to the Quest OpenXR haptic action. */
+extern "C" __attribute__((visibility("default"))) int
+apcvr_send_quest_haptic(int controller, float amplitude, uint32_t duration_ms) {
+    if (controller < 0 || controller > 1) return -EINVAL;
+    if (amplitude < 0.0f) amplitude = 0.0f;
+    if (amplitude > 1.0f) amplitude = 1.0f;
+    if (duration_ms < 1) duration_ms = 1;
+    if (duration_ms > 1000) duration_ms = 1000;
+
+    unsigned char packet[15];
+    const uint32_t magic = htonl(0x41504349);
+    uint32_t amplitude_bits = 0;
+    std::memcpy(&amplitude_bits, &amplitude, sizeof(amplitude_bits));
+    amplitude_bits = htonl(amplitude_bits);
+    const uint32_t duration_network = htonl(duration_ms);
+    std::memcpy(packet, &magic, sizeof(magic));
+    packet[4] = 1;
+    packet[5] = 4;
+    packet[6] = static_cast<unsigned char>(controller);
+    std::memcpy(packet + 7, &amplitude_bits, sizeof(amplitude_bits));
+    std::memcpy(packet + 11, &duration_network, sizeof(duration_network));
+
+    std::lock_guard<std::mutex> lock(g_quest_endpoint_mutex);
+    if (g_quest_haptic_socket < 0) return -ENOTCONN;
+    const ssize_t sent = sendto(g_quest_haptic_socket, packet, sizeof(packet), 0,
+        reinterpret_cast<const sockaddr*>(&g_quest_haptic_target),
+        sizeof(g_quest_haptic_target));
+    return sent == static_cast<ssize_t>(sizeof(packet)) ? 0 : -errno;
+}
 
 /*
  * Stable C ABI for the Wine Android driver / future XInput bridge.
