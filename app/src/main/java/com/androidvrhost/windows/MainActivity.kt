@@ -248,7 +248,7 @@ class MainActivity : Activity() {
                 val transportReady = QuestUdpTransport.start(host, port, stereoSideBySide = true)
                 check(transportReady) { "Could not start Quest video transport." }
                 check(QuestInputReceiver.start(port + 1)) { "Could not bind Quest controller input port." }
-                check(QuestVideoEncoder.start(3664, 1920, 18000000, 60, attachNativeWindow = false)) {
+                check(QuestVideoEncoder.start(3664, 1920, 18000000, 60)) {
                     "Could not initialize the stereo video encoder."
                 }
                 val framePath = File(defaultRuntime, "openxr-frame.bin").absolutePath
@@ -288,7 +288,7 @@ class MainActivity : Activity() {
             try {
                 check(QuestUdpTransport.start(host, port)) { "Could not start Quest video transport." }
                 check(QuestInputReceiver.start(port + 1)) { "Could not bind Quest controller input port." }
-                check(QuestVideoEncoder.start(1280, 720, 8000000, 30, attachNativeWindow = false)) {
+                check(QuestVideoEncoder.start(1280, 720, 8000000, 30)) {
                     "Could not initialize the Quest video encoder."
                 }
                 patternReady = QuestVideoEncoder.startTestPattern()
