@@ -7,16 +7,11 @@ WORK="${APCVR_FEX_WORK:-$RUNTIME/work/fex-arm64ec}"
 STAGE="${APCVR_FEX_STAGE:-$RUNTIME/stage/fex-arm64ec}"
 LOCK="$RUNTIME/sources.lock.json"
 SOURCE="$WORK/FEX"
-TOOLCHAIN="$WORK/llvm-mingw-20250920-ucrt-ubuntu-22.04-aarch64"
+TOOLCHAIN=""
 
 for tool in git curl tar cmake ninja python3; do
   command -v "$tool" >/dev/null || { echo "Missing build tool: $tool" >&2; exit 2; }
 done
-if [[ "$(uname -m)" != "aarch64" && "$(uname -m)" != "arm64" ]]; then
-  echo "FEX's documented ARM64EC module build requires an ARM64 Linux worker." >&2
-  exit 2
-fi
-
 read_lock_value() {
   python3 - "$LOCK" "$@" <<'PY'
 import json, sys
@@ -29,7 +24,21 @@ PY
 }
 FEX_URL="$(read_lock_value sources fex url)"
 FEX_COMMIT="$(read_lock_value sources fex commit)"
-TOOLCHAIN_URL="$(read_lock_value android_bionic_build fex_llvm_mingw url)"
+HOST_ARCH="$(uname -m)"
+case "$HOST_ARCH" in
+  x86_64)
+    TOOLCHAIN_URL="$(read_lock_value android_bionic_build llvm_mingw url)"
+    TOOLCHAIN="$WORK/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64"
+    ;;
+  aarch64|arm64)
+    TOOLCHAIN_URL="$(read_lock_value android_bionic_build fex_llvm_mingw url)"
+    TOOLCHAIN="$WORK/llvm-mingw-20250920-ucrt-ubuntu-22.04-aarch64"
+    ;;
+  *)
+    echo "Unsupported build host architecture: $HOST_ARCH (use x86_64 or aarch64)." >&2
+    exit 2
+    ;;
+esac
 
 mkdir -p "$WORK"
 if [[ ! -s "$WORK/llvm-mingw.tar.xz" ]]; then
