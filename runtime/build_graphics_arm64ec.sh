@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 RUNTIME="$ROOT/runtime"
 WORK="${APCVR_GRAPHICS_WORK:-$RUNTIME/work/graphics-arm64ec}"
-TOOLCHAIN="$WORK/llvm-mingw-20250920-ucrt-ubuntu-22.04-aarch64"
+TOOLCHAIN=""
 
 for tool in git curl tar python3 meson ninja pkg-config; do
   command -v "$tool" >/dev/null || { echo "Missing build tool: $tool" >&2; exit 2; }
@@ -20,7 +20,21 @@ for key in sys.argv[3:]:
 print(node)
 PY
 }
-TOOLCHAIN_URL="$(read_lock_value android_bionic_build fex_llvm_mingw url)"
+HOST_ARCH="$(uname -m)"
+case "$HOST_ARCH" in
+  x86_64)
+    TOOLCHAIN_URL="$(read_lock_value android_bionic_build llvm_mingw url)"
+    TOOLCHAIN="$WORK/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64"
+    ;;
+  aarch64|arm64)
+    TOOLCHAIN_URL="$(read_lock_value android_bionic_build fex_llvm_mingw url)"
+    TOOLCHAIN="$WORK/llvm-mingw-20250920-ucrt-ubuntu-22.04-aarch64"
+    ;;
+  *)
+    echo "Unsupported build host architecture: $HOST_ARCH (use x86_64 or aarch64)." >&2
+    exit 2
+    ;;
+esac
 
 mkdir -p "$WORK"
 if [[ ! -s "$WORK/llvm-mingw.tar.xz" ]]; then
