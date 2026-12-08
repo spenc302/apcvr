@@ -198,6 +198,7 @@ for required in \
     exit 1
   }
 done
+rm -rf "$STAGE"
 mkdir -p "$STAGE"
 cp -a "$OUTPUT/." "$STAGE/"
 mkdir -p "$STAGE/lib"
