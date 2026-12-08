@@ -14,6 +14,7 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -268,7 +269,6 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
     bool session_running = false;
     bool session_begun = false;
     bool exit_requested = false;
-    XrSessionState session_state = XR_SESSION_STATE_UNKNOWN;
     set_status("OpenXR stereo session and per-eye swapchains created; waiting for headset focus.");
 
     while (true) {
@@ -282,8 +282,7 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
             if (event.type == XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED) {
                 const auto* changed =
                     reinterpret_cast<const XrEventDataSessionStateChanged*>(&event);
-                session_state = changed->state;
-                if (session_state == XR_SESSION_STATE_READY && !session_begun) {
+                if (changed->state == XR_SESSION_STATE_READY && !session_begun) {
                     XrSessionBeginInfo begin_info{XR_TYPE_SESSION_BEGIN_INFO};
                     begin_info.primaryViewConfigurationType =
                         XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
@@ -291,13 +290,13 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
                         session_begun = true;
                         session_running = true;
                     }
-                } else if (session_state == XR_SESSION_STATE_STOPPING && session_begun) {
+                } else if (changed->state == XR_SESSION_STATE_STOPPING && session_begun) {
                     xrEndSession(session);
                     session_begun = false;
                     session_running = false;
                     if (g_stop.load()) exit_requested = true;
-                } else if (session_state == XR_SESSION_STATE_EXITING ||
-                           session_state == XR_SESSION_STATE_LOSS_PENDING) {
+                } else if (changed->state == XR_SESSION_STATE_EXITING ||
+                           changed->state == XR_SESSION_STATE_LOSS_PENDING) {
                     g_stop.store(true);
                     session_running = false;
                 }
