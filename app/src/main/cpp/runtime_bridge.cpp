@@ -21,6 +21,8 @@
 #include <signal.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
+#include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -40,12 +42,22 @@ std::thread g_wait_thread;
 std::mutex g_surface_mutex;
 ANativeWindow* g_encoder_window = nullptr;
 
+struct QuestSharedState {
+    uint32_t sequence;
+    float values[29];
+};
+
 std::mutex g_quest_input_mutex;
 float g_quest_input_state[29] = {};
+QuestSharedState* g_quest_shared_state = nullptr;
+int g_quest_shared_state_fd = -1;
+std::string g_quest_shared_state_path;
 
 std::mutex g_quest_endpoint_mutex;
 int g_quest_haptic_socket = -1;
 sockaddr_in g_quest_haptic_target{};
+std::string g_quest_haptic_host;
+int g_quest_haptic_port = 0;
 
 
 class UtfChars {
@@ -75,9 +87,49 @@ std::string join_path(const std::string& root, const char* child) {
     return root + "/" + child;
 }
 
+bool prepare_quest_shared_state(const std::string& path) {
+    std::lock_guard<std::mutex> lock(g_quest_input_mutex);
+    if (g_quest_shared_state && g_quest_shared_state_path == path) return true;
+
+    if (g_quest_shared_state) {
+        munmap(g_quest_shared_state, sizeof(QuestSharedState));
+        g_quest_shared_state = nullptr;
+    }
+    if (g_quest_shared_state_fd >= 0) {
+        close(g_quest_shared_state_fd);
+        g_quest_shared_state_fd = -1;
+    }
+
+    const int fd = open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
+    if (fd < 0) return false;
+    if (ftruncate(fd, sizeof(QuestSharedState)) != 0) {
+        close(fd);
+        return false;
+    }
+    void* mapping = mmap(nullptr, sizeof(QuestSharedState),
+                         PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (mapping == MAP_FAILED) {
+        close(fd);
+        return false;
+    }
+
+    g_quest_shared_state_fd = fd;
+    g_quest_shared_state = static_cast<QuestSharedState*>(mapping);
+    g_quest_shared_state_path = path;
+    std::memset(g_quest_shared_state, 0, sizeof(QuestSharedState));
+    __atomic_store_n(&g_quest_shared_state->sequence, 1u, __ATOMIC_RELEASE);
+    std::memcpy(g_quest_shared_state->values, g_quest_input_state,
+                sizeof(g_quest_input_state));
+    __atomic_store_n(&g_quest_shared_state->sequence, 2u, __ATOMIC_RELEASE);
+    return true;
+}
+
 std::vector<std::string> make_environment(
     const std::string& runtime,
-    const std::string& prefix) {
+    const std::string& prefix,
+    const std::string& quest_state_path,
+    const std::string& haptic_host,
+    int haptic_port) {
     const std::string bin = join_path(runtime, "bin");
     const std::string lib = join_path(runtime, "lib");
     const std::string unix_lib = join_path(lib, "wine/aarch64-unix");
@@ -90,7 +142,9 @@ std::vector<std::string> make_environment(
 
     const char* replaced[] = {
         "PATH", "LD_LIBRARY_PATH", "WINEPREFIX", "WINEARCH", "WINEDEBUG",
-        "WINELOADER", "WINESERVER", "WINEDLLPATH", "HOME", "TMPDIR"
+        "WINELOADER", "WINESERVER", "WINEDLLPATH", "HOME", "TMPDIR",
+        "APCVR_QUEST_STATE_FILE", "APCVR_QUEST_HAPTIC_HOST",
+        "APCVR_QUEST_HAPTIC_PORT"
     };
     auto is_replaced = [&](const char* entry) {
         const char* equal = std::strchr(entry, '=');
@@ -116,6 +170,9 @@ std::vector<std::string> make_environment(
     result.emplace_back("WINEDLLPATH=" + dll_path);
     result.emplace_back("HOME=" + runtime);
     result.emplace_back("TMPDIR=" + temp);
+    result.emplace_back("APCVR_QUEST_STATE_FILE=" + quest_state_path);
+    result.emplace_back("APCVR_QUEST_HAPTIC_HOST=" + haptic_host);
+    result.emplace_back("APCVR_QUEST_HAPTIC_PORT=" + std::to_string(haptic_port));
     return result;
 }
 
@@ -247,8 +304,20 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
         if (g_game_pid > 0) return -EBUSY;
     }
 
+    const std::string quest_state_path =
+        join_path(runtime_dir, "quest-input-state.bin");
+    if (!prepare_quest_shared_state(quest_state_path)) return -errno;
+
+    std::string haptic_host;
+    int haptic_port = 0;
+    {
+        std::lock_guard<std::mutex> endpoint_lock(g_quest_endpoint_mutex);
+        haptic_host = g_quest_haptic_host;
+        haptic_port = g_quest_haptic_port;
+    }
     const std::vector<std::string> environment =
-        make_environment(runtime_dir, prefix_dir);
+        make_environment(runtime_dir, prefix_dir, quest_state_path,
+                         haptic_host, haptic_port);
     std::vector<char*> envp;
     envp.reserve(environment.size() + 1);
     for (const auto& item : environment) {
@@ -430,6 +499,16 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetQuestControllerState(
     if (env->ExceptionCheck()) return;
     std::lock_guard<std::mutex> lock(g_quest_input_mutex);
     std::memcpy(g_quest_input_state, local, sizeof(g_quest_input_state));
+    if (g_quest_shared_state) {
+        uint32_t sequence = __atomic_load_n(
+            &g_quest_shared_state->sequence, __ATOMIC_RELAXED);
+        if (sequence & 1u) ++sequence;
+        __atomic_store_n(&g_quest_shared_state->sequence,
+                         sequence + 1u, __ATOMIC_RELEASE);
+        std::memcpy(g_quest_shared_state->values, local, sizeof(local));
+        __atomic_store_n(&g_quest_shared_state->sequence,
+                         sequence + 2u, __ATOMIC_RELEASE);
+    }
 }
 
 
@@ -453,6 +532,8 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetQuestEndpoint(
         if (g_quest_haptic_socket >= 0) close(g_quest_haptic_socket);
         g_quest_haptic_socket = next_socket;
         g_quest_haptic_target = target;
+        g_quest_haptic_host = host_chars.get();
+        g_quest_haptic_port = video_port + 2;
     }
     return 0;
 }
@@ -491,6 +572,20 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserv
         std::lock_guard<std::mutex> lock(g_quest_endpoint_mutex);
         if (g_quest_haptic_socket >= 0) close(g_quest_haptic_socket);
         g_quest_haptic_socket = -1;
+        g_quest_haptic_host.clear();
+        g_quest_haptic_port = 0;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_quest_input_mutex);
+        if (g_quest_shared_state) {
+            munmap(g_quest_shared_state, sizeof(QuestSharedState));
+            g_quest_shared_state = nullptr;
+        }
+        if (g_quest_shared_state_fd >= 0) {
+            close(g_quest_shared_state_fd);
+            g_quest_shared_state_fd = -1;
+        }
+        g_quest_shared_state_path.clear();
     }
 }
 
