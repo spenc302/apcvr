@@ -4,12 +4,14 @@ on:
   push:
     paths:
       - "app/**"
+      - "quest-client/**"
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/android-app.yml"
   pull_request:
     paths:
       - "app/**"
+      - "quest-client/**"
       - "*.gradle.kts"
       - "gradle.properties"
       - ".github/workflows/android-app.yml"
@@ -19,7 +21,7 @@ permissions:
   contents: read
 
 jobs:
-  build-debug-apk:
+  build-debug-apks:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -38,13 +40,21 @@ jobs:
           sdkmanager "platforms;android-35" "build-tools;35.0.0" \
             "ndk;27.0.12077973" "cmake;3.22.1"
 
-      - name: Build debug APK
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Build phone and Quest debug APKs
+        run: gradle --no-daemon :app:assembleDebug :quest-client:assembleDebug
 
-      - name: Upload debug APK
+      - name: Upload phone APK
         uses: actions/upload-artifact@v4
         with:
-          name: apcvr-debug-apk
+          name: apcvr-phone-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Quest receiver APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: apcvr-quest-receiver-debug-apk
+          path: quest-client/build/outputs/apk/debug/quest-client-debug.apk
           if-no-files-found: error
           retention-days: 14
