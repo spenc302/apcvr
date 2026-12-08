@@ -33,14 +33,16 @@ dependency closure, and it does not yet make game launch functional.
 
 ## FEX ARM64EC module build
 
-FEX's Windows PE modules are built separately on an ARM64 Linux cloud worker,
-using the pinned ARM64-hosted llvm-mingw package:
+FEX's Windows PE modules are cross-compiled on x86_64 or ARM64 Linux using
+the matching pinned llvm-mingw host package. The scripts select the x86_64
+toolchain on Google Colab and the ARM64-hosted toolchain on ARM64 workers:
 
 ```bash
 bash runtime/build_fex_modules.sh
 ```
 
-The manual workflow is `.github/workflows/fex-arm64ec.yml`. It stages the
+The manual workflow is `.github/workflows/fex-arm64ec.yml`. The Colab pipeline
+runs the same script locally. It stages the
 ARM64EC module (required for x86-64 Windows code) and the separate AArch64
 WoW64 module (experimental). The ARM64EC module must be installed into the
 Bionic Wine prefix and verified by actually launching a minimal x86-64 Windows
@@ -58,10 +60,10 @@ built and smoke-tested together before being promoted to a supported runtime.
 
 ## Host prerequisites
 
-- ARM64 Linux (the upstream ARM64EC build notes require an ARM64 host)
+- x86_64 or ARM64 Linux for the Windows PE cross-compilation steps
 - CMake, Ninja, Make, Git, Python 3
 - Wine build dependencies for the selected distribution
-- An ARM64-hosted `llvm-mingw` toolchain with ARM64EC and AArch64 Windows
+- A host-matched `llvm-mingw` toolchain with ARM64EC and AArch64 Windows
   targets and the prefixed Clang/Clang++ plus binutils drivers; set
   `LLVM_MINGW_BIN` to its `bin` directory
 - The generic `clang` and `clang++` drivers from that toolchain must also be
@@ -102,9 +104,13 @@ game target and must not be advertised as working.
 - It does not bridge Bionic Android Vulkan/MediaCodec APIs into the Wine host.
 - It does not package a root filesystem, Wine prefix, or installable APK.
 
-The next milestone is to run this on an ARM64 Linux worker, fix any upstream
-build issues, verify Wine loads `libarm64ecfex.dll`, and add a minimal x86-64
-Windows test executable before starting Android graphics integration.
+The next milestone is to run the source build pipeline from the Colab notebook,
+resolve any compile and packaging issues, verify Wine loads `libarm64ecfex.dll`,
+and validate a minimal x86-64 Windows program before moving to device testing.
+
+## Google Colab build
+
+Open [APCVR_Colab_Build.ipynb](https://colab.research.google.com/github/spenc302/apcvr/blob/main/colab/APCVR_Colab_Build.ipynb) in Google Colab. The notebook clones the repository with submodules and runs `colab/build_apcvr.sh`, which builds both APKs and the runtime ZIP. The pipeline requires substantial disk space and a long-lived Colab session. It does not run device tests.
 
 ## Upstream build reference
 
