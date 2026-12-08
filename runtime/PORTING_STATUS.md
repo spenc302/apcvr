@@ -41,10 +41,10 @@ Last repository reconciliation: 2026-12-08.
 - [x] Stop advertising Win32/FD external-memory, semaphore, and fence interoperability until handle conversion is implemented.
 - [x] Set explicit Wine Unix/Windows DLL search paths in the Android Wine activity.
 - [x] Add a phone launcher path that starts the encoder/transport before starting a Wine game session.
-- [ ] Compile and verify the MediaCodec input surface as a Vulkan-presentable Android surface; confirm the runtime bridge symbol resolves in Wine's linker namespace.
+- [ ] Complete and verify WineActivity/JNI ownership, Wine process lifecycle, encoder-window symbol visibility across Android linker namespaces, and Vulkan presentation to a MediaCodec-compatible surface.
 - [x] Add receiver-side keyframe gating and recovery after incomplete/dropped access units (periodic encoder keyframes are used; no reverse keyframe-request channel yet).
-- [ ] Add audio transport from the phone host to the Quest.
-- [ ] Replace the 2D receiver with stereo/OpenXR presentation and add headset tracking, controller input, and haptic transport.
+- [ ] Add audio transport from the phone host to the Quest, including Android playback capture permission flow, encoded audio framing, and Quest AudioTrack playback.
+- [ ] Replace the 2D receiver with a real Quest OpenXR session and stereo swapchains; submit decoded left/right eye images, acquire headset/controller poses and button states, send controller input to the phone, and return haptic commands.
 
 ## Runtime and graphics validation still outstanding
 
