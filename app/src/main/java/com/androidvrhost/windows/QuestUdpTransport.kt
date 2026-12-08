@@ -22,12 +22,16 @@ object QuestUdpTransport {
     private const val PAYLOAD_LIMIT = DATAGRAM_LIMIT - HEADER_SIZE
     private const val MAX_FRAME_BYTES = 4 * 1024 * 1024
     private const val MAX_PACKET_COUNT = 4096
+    private const val FORMAT_REPEAT_INTERVAL_MS = 5000L
 
     private val frameIds = AtomicInteger(1)
     @Volatile private var socket: DatagramSocket? = null
     @Volatile private var address: InetAddress? = null
     @Volatile private var port: Int = 9944
     @Volatile private var stereoSideBySide: Boolean = false
+    @Volatile private var lastFormatPayload: ByteArray? = null
+    @Volatile private var lastFormatFlags: Int = 0
+    @Volatile private var lastFormatSentAtMs: Long = 0L
 
     @Synchronized
     fun start(
@@ -105,7 +109,11 @@ object QuestUdpTransport {
                 .array()
             // Format flag 0x01 means the encoded frame is side-by-side stereo:
             // left eye occupies the left half, right eye the right half.
-            sendPayload(TYPE_FORMAT, if (stereoSideBySide) FORMAT_FLAG_STEREO_SBS else 0, 0, payload)
+            val flags = if (stereoSideBySide) FORMAT_FLAG_STEREO_SBS else 0
+            lastFormatPayload = payload
+            lastFormatFlags = flags
+            lastFormatSentAtMs = android.os.SystemClock.elapsedRealtime()
+            sendPayload(TYPE_FORMAT, flags, 0, payload)
         } catch (error: Exception) {
             Log.e(TAG, "Could not send codec format", error)
         }
@@ -119,6 +127,12 @@ object QuestUdpTransport {
     }
 
     private fun sendVideoFrame(data: ByteArray, ptsUs: Long, codecFlags: Int) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val format = lastFormatPayload
+        if (format != null && now - lastFormatSentAtMs >= FORMAT_REPEAT_INTERVAL_MS) {
+            sendPayload(TYPE_FORMAT, lastFormatFlags, 0, format)
+            lastFormatSentAtMs = now
+        }
         val flags = (if ((codecFlags and 1) != 0) 1 else 0) or
             (if ((codecFlags and 2) != 0) 2 else 0)
         sendPayload(TYPE_VIDEO, flags, ptsUs, data)
