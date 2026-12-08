@@ -87,6 +87,11 @@ std::string join_path(const std::string& root, const char* child) {
     return root + "/" + child;
 }
 
+std::string app_home_directory(const std::string& runtime) {
+    const std::string parent = std::filesystem::path(runtime).parent_path().string();
+    return parent.empty() ? runtime : parent;
+}
+
 bool prepare_quest_shared_state(const std::string& path) {
     std::lock_guard<std::mutex> lock(g_quest_input_mutex);
     if (g_quest_shared_state && g_quest_shared_state_path == path) return true;
@@ -134,8 +139,8 @@ std::vector<std::string> make_environment(
     const std::string lib = join_path(runtime, "lib");
     const std::string unix_lib = join_path(lib, "wine/aarch64-unix");
     const std::string windows_lib = join_path(lib, "wine/aarch64-windows");
-    const std::string temp = join_path(runtime, "tmp");
-    const std::string home = std::filesystem::path(runtime).parent_path().string();
+    const std::string home = app_home_directory(runtime);
+    const std::string temp = join_path(home, "tmp");
 
     const std::string path = bin + ":/system/bin:/system/xbin";
     const std::string library_path = lib + ":" + unix_lib + ":" + windows_lib;
@@ -284,7 +289,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
     const std::string prefix_dir(prefix.get());
     const std::string runtime_dir(runtime.get());
     const std::string wine = join_path(join_path(runtime_dir, "bin"), "wine");
-    const std::string temp_dir = join_path(runtime_dir, "tmp");
+    const std::string temp_dir = join_path(app_home_directory(runtime_dir), "tmp");
     if (mkdir(temp_dir.c_str(), 0700) != 0 && errno != EEXIST) return -errno;
 
     if (access(wine.c_str(), X_OK) != 0) {
@@ -377,7 +382,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeInitializePrefix(
     const std::string bin = join_path(runtime_dir, "bin");
     const std::string wine = join_path(bin, "wine");
     const std::string wineboot = join_path(bin, "wineboot");
-    const std::string temp = join_path(runtime_dir, "tmp");
+    const std::string temp = join_path(app_home_directory(runtime_dir), "tmp");
 
     if (access(wine.c_str(), X_OK) != 0) return -errno;
     if (access(wineboot.c_str(), X_OK) != 0) return -errno;
