@@ -76,6 +76,7 @@ git -C "$SOURCE" clean -fdx
 git -C "$SOURCE" submodule update --init --recursive
 test "$(git -C "$SOURCE" rev-parse HEAD)" = "$FEX_COMMIT"
 
+rm -rf "$STAGE"
 mkdir -p "$STAGE"
 build_module() {
   local build="$1" triple="$2"
