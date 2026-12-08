@@ -37,6 +37,7 @@ struct ControllerState {
 };
 std::mutex g_input_mutex;
 ControllerState g_controller_state;
+std::atomic<bool> g_actions_active{false};
 std::atomic<uint32_t> g_pending_haptics{0};
 std::atomic<float> g_haptic_left_amplitude{0};
 std::atomic<float> g_haptic_right_amplitude{0};
@@ -511,6 +512,16 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
         }
     }
 
+    OpenXrActions actions;
+    const bool actions_ready = create_openxr_actions(instance, session, actions);
+    if (!actions_ready) {
+        destroy_openxr_actions(actions);
+        g_actions_active.store(false);
+        set_status("OpenXR stereo session is active, but Touch controller action setup failed.");
+    }
+
+    if (actions_ready) g_actions_active.store(true);
+
     std::vector<XrView> views(view_count);
     for (auto& view : views) view.type = XR_TYPE_VIEW;
     std::vector<XrCompositionLayerProjectionView> projection_views(view_count);
@@ -578,6 +589,9 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
         uint32_t located_count = 0;
         result = xrLocateViews(session, &locate_info, &view_state,
                                view_count, &located_count, views.data());
+        if (actions_ready && XR_SUCCEEDED(result) && located_count == view_count)
+            sync_controller_state(session, frame_state.predictedDisplayTime,
+                                  local_space, actions, views[0]);
 
         XrCompositionLayerProjection projection_layer{
             XR_TYPE_COMPOSITION_LAYER_PROJECTION
@@ -653,6 +667,7 @@ void render_loop(XrInstance instance, XrSystemId system_id) {
     }
 
     glDeleteFramebuffers(1, &framebuffer);
+    if (actions_ready) { g_actions_active.store(false); destroy_openxr_actions(actions); }
     destroy_xr_session(session, local_space, swapchains);
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroySurface(display, pbuffer);
