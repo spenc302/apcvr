@@ -51,6 +51,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     @Volatile private var headZ = 0f
     @Volatile private var headW = 1f
     @Volatile private var phoneAddress: InetAddress? = null
+    @Volatile private var controlStarted = false
     @Volatile private var controllerButtons = 0L
     @Volatile private var leftX = 0f
     @Volatile private var leftY = 0f
@@ -324,6 +325,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         socket?.close()
         socket = null
         phoneAddress = null
+        controlStarted = false
         QuestControlTransport.stop()
         QuestAudioReceiver.stop()
         receiverThread?.join(500)
@@ -341,6 +343,9 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         } catch (error: Exception) {
             runOnUiThread { status.text = "Could not bind UDP $receiverPort: " + error.message }
             running = false
+            QuestAudioReceiver.stop()
+            QuestControlTransport.stop()
+            controlStarted = false
             return
         }
         socket = activeSocket
@@ -364,10 +369,16 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
             try {
                 val packet = DatagramPacket(buffer, buffer.size)
                 activeSocket.receive(packet)
-                if (packet.address != phoneAddress) {
+                if (packet.address != phoneAddress || !controlStarted) {
                     phoneAddress = packet.address
-                    QuestControlTransport.start(this, packet.address, receiverPort)
-                    runOnUiThread { status.text = "Phone connected: ${packet.address.hostAddress}. Video UDP $receiverPort; controller uplink ${receiverPort + 1}." }
+                    try {
+                        QuestControlTransport.start(this, packet.address, receiverPort)
+                        controlStarted = true
+                        runOnUiThread { status.text = "Phone connected: ${packet.address.hostAddress}. Video UDP $receiverPort; controller uplink ${receiverPort + 1}." }
+                    } catch (error: Exception) {
+                        controlStarted = false
+                        runOnUiThread { status.text = "Control channel unavailable: " + error.message }
+                    }
                 }
                 handlePacket(packet.data, packet.length)
             } catch (_: java.net.SocketTimeoutException) {
