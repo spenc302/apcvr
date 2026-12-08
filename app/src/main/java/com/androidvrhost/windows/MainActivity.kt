@@ -217,7 +217,7 @@ class MainActivity : Activity() {
         val host = questHost.text.toString().trim()
         val port = questPort.text.toString().trim().toIntOrNull()
         if (host.isBlank() || port == null || port !in 1..65532) {
-            showMessage("Enter a Quest IP address and UDP port from 1 to 65535."); return
+            showMessage("Enter a Quest IP address and video UDP port from 1 to 65532."); return
         }
         Thread {
             val transportReady = QuestUdpTransport.start(host, port)
