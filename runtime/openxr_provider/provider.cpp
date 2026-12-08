@@ -54,6 +54,9 @@ struct SharedFrameHeader {
     uint64_t reserved;
 };
 
+} // namespace
+
+/* OpenXR opaque handles are declared in the global namespace by openxr.h. */
 struct XrInstance_T;
 struct XrSession_T;
 struct XrSpace_T;
@@ -117,6 +120,8 @@ struct XrAction_T {
     std::vector<XrPath> subactionPaths;
     std::vector<std::string> bindings;
 };
+
+namespace {
 
 std::mutex g_mutex;
 std::unordered_map<XrSession, std::vector<XrEventDataBuffer>> g_events;
