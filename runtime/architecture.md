@@ -70,8 +70,11 @@ but it is no longer the primary Android direction. APCVR now pins the
 GameNative Wine Android/Bionic branch and includes
 `runtime/build_android_bionic_wine.sh`. That reference build uses the Android
 NDK for Wine's Unix ELF side, ARM64EC/AArch64/i386 PE targets, llvm-mingw, and
-a Termux sysroot. The upstream build helper currently disables
-`wineandroid.drv`; APCVR still needs its own Android host/window bridge.
+a Termux sysroot. APCVR patches the upstream build helper to enable
+`wineandroid.drv` and adds a Vulkan Android-surface implementation. The
+Android driver obtains the MediaCodec encoder native window through a symbol
+exported by the app JNI library, with the Wine Activity window as a fallback.
+This is source integration only; it has not been compiled or validated.
 
 This is a more direct fit than loading Bionic libraries into a separate glibc
 process. It is nevertheless experimental: the APCVR build has not run, and
