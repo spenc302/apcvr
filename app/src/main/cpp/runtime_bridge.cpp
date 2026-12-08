@@ -36,6 +36,10 @@ std::thread g_wait_thread;
 std::mutex g_surface_mutex;
 ANativeWindow* g_encoder_window = nullptr;
 
+std::mutex g_quest_input_mutex;
+float g_quest_input_state[25] = {};
+
+
 class UtfChars {
 public:
     UtfChars(JNIEnv* env, jstring value) : env_(env), value_(value) {
@@ -406,6 +410,20 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetEncoderSurface(
     return JNI_TRUE;
 }
 
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetQuestControllerState(
+    JNIEnv* env, jobject /* thiz */, jfloatArray values) {
+    if (!values) return;
+    const jsize length = env->GetArrayLength(values);
+    if (length < 25) return;
+    jfloat local[25] = {};
+    env->GetFloatArrayRegion(values, 0, 25, local);
+    if (env->ExceptionCheck()) return;
+    std::lock_guard<std::mutex> lock(g_quest_input_mutex);
+    std::memcpy(g_quest_input_state, local, sizeof(g_quest_input_state));
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_androidvrhost_windows_Win32CoreBridge_nativeInjectHaptic(
     JNIEnv* /* env */, jobject /* thiz */, jstring /* session_id */,
@@ -436,6 +454,20 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserv
     if (child > 0) kill(-child, SIGKILL);
     if (g_wait_thread.joinable()) g_wait_thread.join();
     release_encoder_window();
+}
+
+
+/*
+ * Stable C ABI for the Wine Android driver / future XInput bridge.
+ * Values: button mask, sticks/triggers, headset quaternion, then left and
+ * right controller position/quaternion (25 floats total).
+ */
+extern "C" __attribute__((visibility("default"))) int
+apcvr_read_quest_controller_state(float* output, size_t count) {
+    if (!output || count < 25) return -EINVAL;
+    std::lock_guard<std::mutex> lock(g_quest_input_mutex);
+    std::memcpy(output, g_quest_input_state, sizeof(g_quest_input_state));
+    return 25;
 }
 
 /*
