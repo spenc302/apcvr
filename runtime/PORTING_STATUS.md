@@ -41,6 +41,8 @@ Last repository reconciliation: 2026-12-08.
 - [x] Skip standalone codec-configuration output buffers because SPS/PPS are already carried in the codec-format message.
 - [x] Force keyframe recovery when packet assembly conflicts or video assemblies are evicted.
 - [x] Bound Quest UDP packet sizes, in-flight frame assemblies, and stale assembly lifetime.
+- [x] Periodically resend the H.264 codec configuration over the video channel and avoid resetting an already configured Quest decoder for identical format packets.
+- [x] Release the MediaCodec encoder before releasing its input Surface, and release partially initialized Quest decoders when setup fails.
 - [x] Add a source-level Wine Vulkan WSI route that acquires the encoder `ANativeWindow` through the native bridge.
 - [x] Stop advertising Win32/FD external-memory, semaphore, and fence interoperability until handle conversion is implemented.
 - [x] Set explicit Wine Unix/Windows DLL search paths in the Android Wine activity.
@@ -52,6 +54,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add the Khronos OpenXR Android loader, Quest immersive-HMD manifest category, native HMD discovery, an OpenXR session, and separate per-eye GLES swapchains with compositor frame submission (source only; not built or device-verified).
 - [x] Add a bidirectional Quest control datagram channel for OpenXR Touch buttons, sticks, triggers, headset pose, left/right controller poses, and haptic commands (source only; not device-verified).
 - [x] Align the phone-side XInput button mask with the Quest OpenXR Touch action bit layout, including menu/start and thumbstick clicks.
+- [x] Make generated Wine prefix configuration stop on the first registry command failure rather than reporting unconditional success.
 - [x] Connect the H.264 decoder to a SurfaceTexture-backed MediaCodec surface and composite it into both OpenXR eye swapchains (source only; not built or device-verified).
 - [x] Add optional side-by-side stereo stream metadata, per-eye UV selection, and dynamic SurfaceTexture sizing in the Quest compositor; mono remains the default unless the phone announces SBS layout (phone-side D3D11 OpenXR producer now exists in source; not built or verified).
 - [x] Add OpenXR Touch controller action bindings, tracked hand pose spaces, headset orientation and position, and controller haptic actions.
