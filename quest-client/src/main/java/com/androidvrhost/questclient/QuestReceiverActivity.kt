@@ -42,6 +42,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     @Volatile private var needsKeyFrame = true
     private var receiverThread: Thread? = null
     private var openXrAttempted = false
+    @Volatile private var activityResumed = false
     private var socket: DatagramSocket? = null
     private lateinit var sensorManager: SensorManager
     private var rotationSensor: Sensor? = null
@@ -89,7 +90,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
                 rightQuatZ = state[23]; rightQuatW = state[24]
                 sendControllerState()
             }
-            if (running) xrInputHandler.postDelayed(this, 16)
+            if (activityResumed) xrInputHandler.postDelayed(this, 16)
         }
     }
 
@@ -189,6 +190,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
 
     override fun onResume() {
         super.onResume()
+        activityResumed = true
         if (!openXrAttempted) {
             openXrAttempted = true
             Thread {
@@ -208,6 +210,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     }
 
     override fun onPause() {
+        activityResumed = false
         sensorManager.unregisterListener(this)
         xrInputHandler.removeCallbacks(xrInputPoller)
         super.onPause()
