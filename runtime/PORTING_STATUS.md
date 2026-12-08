@@ -29,10 +29,13 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add INTERNET permissions to the phone and Quest manifests.
 - [x] Extend Android CI to build both the phone APK and Quest receiver APK.
 - [ ] Confirm both APK builds pass after the Quest module was added.
-- [ ] Wire phone UI controls to configure the Quest address and start/stop the UDP sender and encoder.
-- [ ] Add an explicit test-pattern source and verify phone-to-Quest decoding independently of Wine.
-- [ ] Improve UDP resilience (bounded reassembly lifetime, loss handling, and frame/keyframe recovery).
-- [ ] Connect Wine/DXVK Vulkan presentation to the encoder surface; the current JNI only retains an `ANativeWindow` reference.
+- [x] Add phone UI controls for Quest IP/port and start/stop the UDP sender and encoder.
+- [x] Add an independent MediaCodec-surface test pattern (source implementation only; not yet device-verified).
+- [x] Bound Quest UDP packet sizes, in-flight frame assemblies, and stale assembly lifetime.
+- [x] Add a source-level Wine Vulkan WSI route that acquires the encoder `ANativeWindow` through the native bridge.
+- [x] Add a phone launcher path that starts the encoder/transport before starting a Wine game session.
+- [ ] Compile and verify the MediaCodec input surface as a Vulkan-presentable Android surface; confirm the runtime bridge symbol resolves in Wine's linker namespace.
+- [ ] Add packet-loss recovery, keyframe requests, and stereo/OpenXR presentation with tracking/controller transport.
 - [ ] Replace the 2D receiver with stereo/OpenXR presentation and add headset tracking and controller transport.
 
 ## Runtime and graphics validation still outstanding
@@ -53,9 +56,9 @@ The repository contains implementation scaffolding for Android/Bionic Wine, FEX 
 
 ## Next implementation order
 
-1. Confirm the new phone and Quest APK builds.
-2. Wire phone-side stream controls and the encoder/UDP transport lifecycle.
-3. Add a test-pattern source and prove phone-to-Quest H.264 decoding independently of Wine.
-4. Implement and validate the Android Vulkan-to-encoder presentation bridge.
-5. Build and validate Bionic Wine, FEX ARM64EC, DXVK, and VKD3D-Proton from their pinned sources.
-6. Validate a minimal Windows game before adding stereo/OpenXR, tracking, and controller support.
+1. Complete source-level integration of the phone encoder, UDP transport, Quest receiver, and Wine Vulkan surface handoff.
+2. Finish WineActivity/JNI process, surface, and lifecycle integration; resolve remaining Bionic Wine runtime mismatches.
+3. Reconcile FEX, DXVK, and VKD3D-Proton pinned sources and make the build scripts/package layout internally consistent.
+4. Finish Google Colab build orchestration and runtime artifact assembly.
+5. Only after source implementation is complete, perform the first builds and device validation.
+6. Add stereo/OpenXR, headset tracking, and controller/haptic transport.
