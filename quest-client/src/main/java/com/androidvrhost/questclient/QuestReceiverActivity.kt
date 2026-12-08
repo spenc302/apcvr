@@ -72,6 +72,11 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.decorView.systemUiVisibility =
+            android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+            android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         status = TextView(this).apply {
             text = "Waiting for AP-CVR phone stream on UDP port 9944"
@@ -88,6 +93,17 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
         ))
         setContentView(layout)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            window.decorView.systemUiVisibility =
+                android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
@@ -268,7 +284,12 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
         try {
             val inputIndex = activeDecoder.dequeueInputBuffer(5000)
             if (inputIndex >= 0) {
-                val input = activeDecoder.getInputBuffer(inputIndex) ?: return
+                val input = activeDecoder.getInputBuffer(inputIndex)
+                if (input == null) {
+                    needsKeyFrame = true
+                    activeDecoder.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0)
+                    return
+                }
                 input.clear()
                 if (bytes.size <= input.remaining()) {
                     input.put(bytes)
@@ -279,7 +300,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
                     activeDecoder.queueInputBuffer(inputIndex, 0, 0, ptsUs, 0)
                     needsKeyFrame = true
                 }
-            } else if (isKeyFrame) {
+            } else {
                 needsKeyFrame = true
             }
             val info = MediaCodec.BufferInfo()
