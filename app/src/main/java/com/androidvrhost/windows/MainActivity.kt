@@ -1,6 +1,10 @@
 package com.androidvrhost.windows
 
 import android.app.Activity
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -108,6 +112,7 @@ class MainActivity : Activity() {
         content.addView(questPort, params())
         content.addView(actionButton("Start Quest video test stream") { startQuestTestStream() })
         content.addView(actionButton("Stop Quest video stream") { stopQuestStream("Quest stream stopped.") })
+        content.addView(actionButton("Enable Quest game-audio capture") { startQuestAudioCapture() })
 
         content.addView(actionButton("Launch Windows game to Quest") { launchGameToQuest() })
         content.addView(actionButton("Launch Windows game") {
@@ -140,13 +145,47 @@ class MainActivity : Activity() {
     private fun actionButton(label: String, action: () -> Unit) =
         Button(this).apply { text = label; setOnClickListener { action() } }
 
+
+    private fun startQuestAudioCapture() {
+        val host = questHost.text.toString().trim()
+        val port = questPort.text.toString().trim().toIntOrNull()
+        if (host.isBlank() || port == null || port !in 1..65532) {
+            showMessage("Enter the Quest IP and a video port from 1 to 65532 first.")
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                arrayOf(Manifest.permission.RECORD_AUDIO),
+                REQUEST_AUDIO_PERMISSION
+            )
+            return
+        }
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_AUDIO_PROJECTION)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_AUDIO_PERMISSION) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                startQuestAudioCapture()
+            } else {
+                showMessage("Microphone/playback-capture permission was not granted.")
+            }
+        }
+    }
+
     private fun launchGameToQuest() {
         if (!bridgeReady) { showMessage("Native Android bridge unavailable."); return }
         val executable = gamePath.text.toString().trim()
         if (executable.isBlank()) { showMessage("Choose a Windows executable first."); return }
         val host = questHost.text.toString().trim()
         val port = questPort.text.toString().trim().toIntOrNull()
-        if (host.isBlank() || port == null || port !in 1..65535) {
+        if (host.isBlank() || port == null || port !in 1..65532) {
             showMessage("Enter the Quest IP address and UDP port first."); return
         }
         if (!File(defaultRuntime, "lib/wine/aarch64-unix/ntdll.so").isFile) {
@@ -177,7 +216,7 @@ class MainActivity : Activity() {
         if (questStreaming) return
         val host = questHost.text.toString().trim()
         val port = questPort.text.toString().trim().toIntOrNull()
-        if (host.isBlank() || port == null || port !in 1..65535) {
+        if (host.isBlank() || port == null || port !in 1..65532) {
             showMessage("Enter a Quest IP address and UDP port from 1 to 65535."); return
         }
         Thread {
@@ -201,6 +240,7 @@ class MainActivity : Activity() {
         QuestVideoEncoder.stop()
         QuestUdpTransport.stop()
         QuestInputReceiver.stop()
+        stopService(Intent(this, QuestAudioCaptureService::class.java))
         questStreaming = false
         if (::status.isInitialized) status.text = message
     }
@@ -229,6 +269,33 @@ class MainActivity : Activity() {
     @Deprecated("Legacy activity result API is used to keep the app dependency-free.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+
+        if (requestCode == REQUEST_AUDIO_PROJECTION) {
+            if (resultCode != RESULT_OK || data == null) {
+                status.text = "Quest audio capture permission was not granted."
+                return
+            }
+            val host = questHost.text.toString().trim()
+            val port = questPort.text.toString().trim().toIntOrNull()
+            if (host.isBlank() || port == null || port !in 1..65532) {
+                status.text = "Enter a valid Quest IP and video port before enabling audio."
+                return
+            }
+            val serviceIntent = Intent(this, QuestAudioCaptureService::class.java).apply {
+                putExtra(QuestAudioCaptureService.EXTRA_RESULT_CODE, resultCode)
+                putExtra(QuestAudioCaptureService.EXTRA_PERMISSION_DATA, data)
+                putExtra(QuestAudioCaptureService.EXTRA_HOST, host)
+                putExtra(QuestAudioCaptureService.EXTRA_VIDEO_PORT, port)
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent)
+                else startService(serviceIntent)
+                status.text = "Quest audio capture started. Android may exclude game audio if Wine's playback stream is not capture-eligible."
+            } catch (error: Exception) {
+                status.text = "Could not start Quest audio capture: " + (error.message ?: error.javaClass.simpleName)
+            }
+            return
+        }
         when (requestCode) {
             REQUEST_WINE_PREFIX -> {
                 if (resultCode == RESULT_OK) {
@@ -408,5 +475,7 @@ class MainActivity : Activity() {
         private const val REQUEST_WINE_PREFIX = 1101
         private const val REQUEST_WINE_CONFIG = 1102
         private const val REQUEST_WINE_GAME = 1103
+        private const val REQUEST_AUDIO_PERMISSION = 1201
+        private const val REQUEST_AUDIO_PROJECTION = 1202
     }
 }
