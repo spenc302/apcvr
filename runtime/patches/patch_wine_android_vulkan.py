@@ -154,8 +154,13 @@ static VkResult android_vulkan_surface_create(
     surface->uses_encoder_window = FALSE;
     {
         typedef ANativeWindow *(*get_encoder_window_fn)(void);
-        get_encoder_window_fn get_encoder_window =
-            (get_encoder_window_fn)dlsym(RTLD_DEFAULT, "apcvr_acquire_encoder_window");
+        static void *host_library;
+        if (!host_library)
+            host_library = dlopen("libapcvr_runtime.so", RTLD_NOW | RTLD_NOLOAD);
+        get_encoder_window_fn get_encoder_window = host_library ?
+            (get_encoder_window_fn)dlsym(host_library, "apcvr_acquire_encoder_window") : NULL;
+        if (!get_encoder_window)
+            get_encoder_window = (get_encoder_window_fn)dlsym(RTLD_DEFAULT, "apcvr_acquire_encoder_window");
         if (get_encoder_window)
         {
             surface->window = get_encoder_window();
