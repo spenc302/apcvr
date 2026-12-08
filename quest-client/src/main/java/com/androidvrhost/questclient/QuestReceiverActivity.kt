@@ -197,7 +197,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
                 val xrStatus = QuestOpenXrBridge.initialize(this)
                 runOnUiThread {
                     if (::status.isInitialized) {
-                        status.text = xrStatus + " Video receiver remains 2D until the OpenXR session/swapchain renderer is implemented."
+                        status.text = xrStatus + " OpenXR stereo session is initialized; decoded game video is not yet composited into the eye swapchains."
                     }
                 }
             }.start()
@@ -306,7 +306,9 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     private fun sendControllerState() {
         QuestControlTransport.sendControllerState(
             controllerButtons, leftX, leftY, rightX, rightY,
-            headX, headY, headZ, headW
+            leftTrigger, rightTrigger, headX, headY, headZ, headW,
+            leftPosX, leftPosY, leftPosZ, leftQuatX, leftQuatY, leftQuatZ, leftQuatW,
+            rightPosX, rightPosY, rightPosZ, rightQuatX, rightQuatY, rightQuatZ, rightQuatW
         )
     }
 
