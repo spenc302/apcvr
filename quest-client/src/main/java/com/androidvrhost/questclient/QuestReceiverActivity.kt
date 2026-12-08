@@ -4,6 +4,7 @@ import android.app.Activity
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -43,12 +44,15 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
         val parts = arrayOfNulls<ByteArray>(count)
         var received = 0
         var totalBytes = 0
+        var lastUpdatedMs = SystemClock.elapsedRealtime()
 
         fun add(index: Int, bytes: ByteArray): ByteArray? {
             if (index !in parts.indices || parts[index] != null) return null
+            if (bytes.size > MAX_FRAME_BYTES - totalBytes) return null
             parts[index] = bytes
             received++
             totalBytes += bytes.size
+            lastUpdatedMs = SystemClock.elapsedRealtime()
             if (received != count) return null
             val result = ByteArray(totalBytes)
             var offset = 0
@@ -155,11 +159,19 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
         val packetIndex = header.short.toInt() and 0xffff
         val packetCount = header.short.toInt() and 0xffff
         val payloadLength = header.short.toInt() and 0xffff
-        if (packetCount == 0 || packetIndex >= packetCount ||
-            payloadLength > length - HEADER_SIZE) return
+        if ((type != TYPE_FORMAT && type != TYPE_VIDEO) ||
+            packetCount == 0 || packetCount > MAX_PACKET_COUNT ||
+            packetIndex >= packetCount ||
+            payloadLength != length - HEADER_SIZE ||
+            payloadLength > MAX_PACKET_BYTES) return
 
         val payload = data.copyOfRange(HEADER_SIZE, HEADER_SIZE + payloadLength)
         val complete = synchronized(assemblies) {
+            val now = SystemClock.elapsedRealtime()
+            val expired = assemblies.entries.iterator()
+            while (expired.hasNext()) {
+                if (now - expired.next().value.lastUpdatedMs > ASSEMBLY_TIMEOUT_MS) expired.remove()
+            }
             val current = assemblies.getOrPut(frameId) {
                 Assembly(type, flags, ptsUs, packetCount)
             }
@@ -169,7 +181,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
             }
             val assembled = current.add(packetIndex, payload)
             if (assembled != null) assemblies.remove(frameId)
-            while (assemblies.size > 32) {
+            while (assemblies.size > MAX_IN_FLIGHT_FRAMES) {
                 val oldest = assemblies.keys.iterator()
                 if (oldest.hasNext()) assemblies.remove(oldest.next())
             }
@@ -273,5 +285,10 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
         private const val TYPE_FORMAT = 1
         private const val TYPE_VIDEO = 2
         private const val HEADER_SIZE = 26
+        private const val MAX_PACKET_BYTES = 1174
+        private const val MAX_PACKET_COUNT = 4096
+        private const val MAX_FRAME_BYTES = 4 * 1024 * 1024
+        private const val MAX_IN_FLIGHT_FRAMES = 12
+        private const val ASSEMBLY_TIMEOUT_MS = 1500L
     }
 }
