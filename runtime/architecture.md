@@ -108,14 +108,21 @@ presentation, native-window ownership, encoder integration, and input must
 cross the boundary through explicit IPC and transferable handles; never pass
 raw Bionic pointers into a glibc process.
 
-The Wine source-build path now applies an Android Vulkan WSI patch to `wineandroid.drv`, mapping Win32 Vulkan surfaces to `VK_KHR_android_surface` over the Android driver's native window. This patch is experimental and has not yet passed a Wine build or device test. The JNI library retains an `ANativeWindow` reference, initializes a Wine prefix,
-installs the staged ARM64EC DLLs and registry overrides, and can spawn, monitor,
-and stop the Wine process. The runtime bundle is not yet validated on device. The current JNI launcher still spawns the Wine executable as a child process; the Android driver requires WineActivity/JVM integration, which is a separate remaining task. The encoder surface must be treated as an
-external producer surface with explicit ownership. Verify Vulkan surface
-support. If direct presentation is unavailable, implement a GPU copy/interop
-stage into a Vulkan-presentable Android surface or a GLES/EGL path. Never
-assume that a MediaCodec input surface is automatically a valid Vulkan
-swapchain target.
+The Wine source-build path now applies an Android Vulkan WSI patch to `wineandroid.drv`, mapping Win32 Vulkan surfaces to `VK_KHR_android_surface` over the Android driver's native window. This patch is experimental and has not yet passed a Wine build or device test. The app JNI library retains an `ANativeWindow` reference and exposes it
+to the Wine Android driver. The normal launcher path starts
+`org.winehq.wine.WineActivity`, loads the Bionic Wine `ntdll.so` into the
+Android app process, and enters Wine through its `wine_init` JNI entry point.
+The separate `Win32CoreBridge.nativeLaunchGame` helper remains an alternate
+`posix_spawn` launcher and is not the path used by the current MainActivity
+game button. The Quest XInput state channel uses a file-backed shared mapping
+and direct UDP haptics so it also works when Wine runs as a separate process.
+The runtime bundle and either launch path remain unvalidated on device.
+
+The encoder surface must be treated as an external producer surface with
+explicit ownership. Verify Vulkan surface support. If direct presentation is
+unavailable, implement a GPU copy/interop stage into a Vulkan-presentable
+Android surface or a GLES/EGL path. Never assume that a MediaCodec input
+surface is automatically a valid Vulkan swapchain target.
 
 ## Legacy implementation
 
