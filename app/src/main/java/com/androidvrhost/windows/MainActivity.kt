@@ -562,7 +562,7 @@ class MainActivity : Activity() {
             val finalMessage = if (shutdownStatus == 0 || shutdownStatus == -38) {
                 terminalMessage ?: "Wine session ended."
             } else {
-                "\${terminalMessage ?: "Wine session ended."} (wineserver shutdown status $shutdownStatus)"
+                "${terminalMessage ?: "Wine session ended."} (wineserver shutdown status $shutdownStatus)"
             }
             runOnUiThread {
                 wineMonitorActive = false
