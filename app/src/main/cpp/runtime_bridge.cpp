@@ -387,7 +387,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeInitializePrefix(
         if (g_game_pid > 0) return -EBUSY;
     }
 
-    const auto environment = make_environment(runtime_dir, prefix_dir);
+    const auto environment = make_environment(runtime_dir, prefix_dir, "", "", 0);
     const int boot_result = run_waiting_process(wineboot, {"-u"}, environment);
     if (boot_result != 0) {
         __android_log_print(ANDROID_LOG_ERROR, kTag,
