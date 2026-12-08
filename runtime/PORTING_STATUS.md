@@ -45,7 +45,11 @@ Last repository reconciliation: 2026-12-08.
 - [ ] Complete and verify WineActivity/JNI ownership, Wine process lifecycle, encoder-window symbol visibility across Android linker namespaces, and Vulkan presentation to a MediaCodec-compatible surface.
 - [x] Add receiver-side keyframe gating and recovery after incomplete/dropped access units (periodic encoder keyframes are used; no reverse keyframe-request channel yet).
 - [ ] Add audio transport from the phone host to the Quest, including Android playback capture permission flow, encoded audio framing, and Quest AudioTrack playback.
-- [ ] Replace the 2D receiver with a real Quest OpenXR session and stereo swapchains; submit decoded left/right eye images, acquire headset/controller poses and button states, send controller input to the phone, and return haptic commands.
+- [x] Add the Khronos OpenXR Android loader, Quest immersive-HMD manifest category, native HMD discovery, an OpenXR session, and separate per-eye GLES swapchains with compositor frame submission (source only; not built or device-verified).
+- [x] Add a bidirectional Quest control datagram channel for button masks, joystick axes, trigger axes, orientation telemetry, and bounded haptic commands (source only; not yet mapped to Wine XInput or OpenXR controller haptics).
+- [ ] Render the phone's decoded game stream into both OpenXR eye swapchains; the current XR renderer clears each eye and the H.264 decoder still targets a 2D SurfaceView.
+- [ ] Replace Android rotation-sensor telemetry with OpenXR tracked headset and controller poses, and wire Quest controller actions into Wine's XInput path.
+- [ ] Route game haptic requests through OpenXR controller haptic actions rather than the current Quest device-vibration fallback.
 
 ## Runtime and graphics validation still outstanding
 
@@ -61,12 +65,12 @@ Last repository reconciliation: 2026-12-08.
 
 ## Explicitly not complete
 
-The repository contains source implementations for Android/Bionic Wine, FEX ARM64EC, graphics DLL builds, WineActivity, an experimental Android Vulkan WSI-to-encoder-window handoff, phone-side H.264/UDP streaming, and a 2D Quest receiver. It does not yet contain a validated complete runtime bundle or a device-tested Windows game session. The candidate FEX/Wine pair has not been proven compatible. The Android Vulkan driver patch has not been compiled, and the MediaCodec input surface has not been proven Vulkan-presentable. The Quest receiver is a 2D SurfaceView prototype, not a stereo/OpenXR client. The old PE loader does not make x86-64 Windows games executable on ARM64 and is not a fallback.
+The repository now contains a source-level Quest OpenXR session and stereo swapchain renderer, alongside the existing 2D H.264 receiver and a bidirectional controller/haptic datagram protocol. The OpenXR renderer currently submits cleared eye images; decoded game video is not yet composited into those images. Android rotation-sensor orientation is telemetry only, not OpenXR pose tracking. Controller telemetry is not yet consumed by Wine's XInput implementation, and haptic commands currently use the Quest device vibrator rather than controller haptic actions. Audio capture/transport is not implemented. The Android Vulkan driver patch and MediaCodec input-surface presentation remain uncompiled and unverified. No complete runtime bundle or device-tested Windows game session exists. The candidate FEX/Wine pair has not been proven compatible. The old PE loader does not make x86-64 Windows games executable on ARM64 and is not a fallback.
 
 ## Next implementation order
 
 1. Finish WineActivity/JNI process, surface, and lifecycle integration; resolve remaining Bionic Wine runtime mismatches.
 2. Reconcile FEX, DXVK, and VKD3D-Proton pinned sources and make the build scripts/package layout internally consistent.
-3. Complete Quest audio, stereo/OpenXR rendering, tracking, controller input, and haptics.
+3. Composite decoded video into the OpenXR eye swapchains, implement OpenXR controller actions/haptics, connect the input channel to Wine, and add audio capture/transport.
 4. Finish source-level runtime packaging and Google Colab build orchestration.
 5. Only after source implementation is complete, perform the first builds and device validation.
