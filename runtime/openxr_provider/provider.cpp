@@ -1,0 +1,1318 @@
+#define XR_USE_PLATFORM_WIN32
+#define XR_USE_GRAPHICS_API_D3D11
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <d3d11.h>
+#include <dxgi.h>
+#include <openxr/openxr.h>
+#include <openxr/openxr_platform.h>
+#include <openxr/openxr_loader_negotiation.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "dxgi.lib")
+#pragma comment(lib, "ws2_32.lib")
+
+namespace {
+
+constexpr uint32_t kFrameMagic = 0x41504358; /* APCX */
+constexpr uint32_t kTrackingFloats = 29;
+constexpr uint32_t kMaxEyeDimension = 2048;
+constexpr uint32_t kMaxFrameBytes = 32u * 1024u * 1024u;
+constexpr XrSystemId kSystemId = 1;
+constexpr XrDuration kFramePeriod = 13'888'889; /* 72 Hz */
+
+struct SharedTracking {
+    volatile LONG sequence;
+    float values[kTrackingFloats];
+};
+
+struct SharedFrameHeader {
+    volatile LONG sequence;
+    uint32_t magic;
+    uint32_t width;
+    uint32_t height;
+    uint32_t byteCount;
+    uint64_t frameId;
+    uint64_t reserved;
+};
+
+struct XrInstance_T;
+struct XrSession_T;
+struct XrSpace_T;
+struct XrSwapchain_T;
+struct XrActionSet_T;
+struct XrAction_T;
+
+struct XrInstance_T {
+    bool d3d11Enabled = false;
+    std::vector<XrSession> sessions;
+    std::unordered_map<std::string, XrPath> paths;
+    std::unordered_map<XrPath, std::string> pathNames;
+    XrPath nextPath = 1;
+};
+
+struct XrSession_T {
+    XrInstance instance = XR_NULL_HANDLE;
+    ID3D11Device* device = nullptr;
+    ID3D11DeviceContext* context = nullptr;
+    XrSessionState state = XR_SESSION_STATE_IDLE;
+    bool running = false;
+    bool frameWaited = false;
+    bool frameBegun = false;
+    XrTime predictedTime = 0;
+    std::vector<XrSwapchain> swapchains;
+    std::vector<XrActionSet> actionSets;
+};
+
+struct XrSpace_T {
+    XrSession session = XR_NULL_HANDLE;
+    XrReferenceSpaceType referenceType = XR_REFERENCE_SPACE_TYPE_LOCAL;
+    XrPosef offset{{0, 0, 0, 1}, {0, 0, 0}};
+    XrAction action = XR_NULL_HANDLE;
+    XrPath subactionPath = XR_NULL_PATH;
+};
+
+struct XrSwapchain_T {
+    XrSession session = XR_NULL_HANDLE;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t arraySize = 1;
+    DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    std::vector<ID3D11Texture2D*> images;
+    uint32_t nextImage = 0;
+    uint32_t acquiredImage = UINT32_MAX;
+};
+
+struct XrActionSet_T {
+    XrInstance instance = XR_NULL_HANDLE;
+    std::string name;
+    std::string localizedName;
+    std::vector<XrAction> actions;
+};
+
+struct XrAction_T {
+    XrActionSet actionSet = XR_NULL_HANDLE;
+    std::string name;
+    std::string localizedName;
+    XrActionType type = XR_ACTION_TYPE_BOOLEAN_INPUT;
+    std::vector<XrPath> subactionPaths;
+    std::vector<std::string> bindings;
+};
+
+std::mutex g_mutex;
+std::unordered_map<XrSession, std::vector<XrEventDataBuffer>> g_events;
+std::unordered_map<XrInstance, std::vector<XrActionSet>> g_instanceActionSets;
+std::string g_trackingPath;
+std::string g_framePath;
+std::string g_hapticHost;
+uint16_t g_hapticPort = 0;
+HANDLE g_trackingFile = INVALID_HANDLE_VALUE;
+HANDLE g_trackingMapping = nullptr;
+SharedTracking* g_tracking = nullptr;
+HANDLE g_frameFile = INVALID_HANDLE_VALUE;
+HANDLE g_frameMapping = nullptr;
+uint8_t* g_frameMemory = nullptr;
+SOCKET g_hapticSocket = INVALID_SOCKET;
+uint64_t g_frameId = 0;
+bool g_winsockReady = false;
+
+XrTime now_ns()
+{
+    return static_cast<XrTime>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+}
+
+std::string to_windows_path(const char* value)
+{
+    if (!value || !*value) return {};
+    std::string path(value);
+    if (!path.empty() && path[0] == '/')
+        return std::string("Z:") + path;
+    return path;
+}
+
+bool map_tracking()
+{
+    if (g_tracking) return true;
+    char value[1024]{};
+    DWORD length = GetEnvironmentVariableA("APCVR_QUEST_STATE_FILE", value, sizeof(value));
+    if (!length || length >= sizeof(value)) return false;
+    g_trackingPath = to_windows_path(value);
+    g_trackingFile = CreateFileA(g_trackingPath.c_str(), GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (g_trackingFile == INVALID_HANDLE_VALUE) return false;
+    g_trackingMapping = CreateFileMappingA(g_trackingFile, nullptr, PAGE_READONLY,
+        0, sizeof(SharedTracking), nullptr);
+    if (!g_trackingMapping) return false;
+    g_tracking = static_cast<SharedTracking*>(
+        MapViewOfFile(g_trackingMapping, FILE_MAP_READ, 0, 0, sizeof(SharedTracking)));
+    return g_tracking != nullptr;
+}
+
+bool read_tracking(float (&values)[kTrackingFloats])
+{
+    if (!map_tracking()) return false;
+    for (unsigned attempt = 0; attempt < 8; ++attempt)
+    {
+        LONG before = InterlockedCompareExchange(
+            const_cast<volatile LONG*>(&g_tracking->sequence), 0, 0);
+        if (before & 1) continue;
+        MemoryBarrier();
+        std::memcpy(values, g_tracking->values, sizeof(values));
+        MemoryBarrier();
+        LONG after = InterlockedCompareExchange(
+            const_cast<volatile LONG*>(&g_tracking->sequence), 0, 0);
+        if (before == after && !(after & 1))
+        {
+            const double stamp = values[28];
+            const double now = static_cast<double>(now_ns()) / 1.0e6;
+            /* Android elapsedRealtime and Windows steady_clock share the
+               device boot-time origin; reject stale controller samples. */
+            if (stamp > 0.0 && std::abs(now - stamp) < 500.0) return true;
+        }
+    }
+    return false;
+}
+
+bool map_frame_output()
+{
+    if (g_frameMemory) return true;
+    char value[1024]{};
+    DWORD length = GetEnvironmentVariableA("APCVR_QUEST_FRAME_FILE", value, sizeof(value));
+    if (!length || length >= sizeof(value)) return false;
+    g_framePath = to_windows_path(value);
+    g_frameFile = CreateFileA(g_framePath.c_str(), GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (g_frameFile == INVALID_HANDLE_VALUE) return false;
+
+    LARGE_INTEGER size;
+    size.QuadPart = sizeof(SharedFrameHeader) + kMaxFrameBytes;
+    if (!SetFilePointerEx(g_frameFile, size, nullptr, FILE_BEGIN) ||
+        !SetEndOfFile(g_frameFile)) return false;
+    g_frameMapping = CreateFileMappingA(g_frameFile, nullptr, PAGE_READWRITE,
+        0, 0, nullptr);
+    if (!g_frameMapping) return false;
+    g_frameMemory = static_cast<uint8_t*>(MapViewOfFile(
+        g_frameMapping, FILE_MAP_WRITE, 0, 0,
+        sizeof(SharedFrameHeader) + kMaxFrameBytes));
+    return g_frameMemory != nullptr;
+}
+
+void queue_event(XrSession session, XrSessionState state)
+{
+    XrEventDataSessionStateChanged event{};
+    event.type = XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED;
+    event.session = session;
+    event.state = state;
+    event.time = now_ns();
+    XrEventDataBuffer buffer{};
+    std::memcpy(&buffer, &event, sizeof(event));
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_events[session].push_back(buffer);
+}
+
+XrPosef pose_from_tracking(const float* v, int positionOffset)
+{
+    XrPosef pose{};
+    pose.orientation = {v[7], v[8], v[9], v[10]};
+    if (positionOffset == 11)
+        pose.position = {v[11], v[12], v[13]};
+    else
+    {
+        pose.position = {v[positionOffset], v[positionOffset + 1],
+                         v[positionOffset + 2]};
+        pose.orientation = {v[positionOffset + 3], v[positionOffset + 4],
+                            v[positionOffset + 5], v[positionOffset + 6]};
+    }
+    return pose;
+}
+
+bool is_left_path(XrInstance instance, XrPath path)
+{
+    if (!path) return false;
+    auto it = instance->pathNames.find(path);
+    return it != instance->pathNames.end() &&
+           it->second.find("/left/") != std::string::npos;
+}
+
+std::string path_name(XrInstance instance, XrPath path)
+{
+    auto it = instance->pathNames.find(path);
+    return it == instance->pathNames.end() ? std::string() : it->second;
+}
+
+void rotate_vector(const XrQuaternionf& q, const XrVector3f& v, XrVector3f& out)
+{
+    const XrVector3f u{q.x, q.y, q.z};
+    const float dot = u.x*v.x + u.y*v.y + u.z*v.z;
+    const float uu = u.x*u.x + u.y*u.y + u.z*u.z;
+    const XrVector3f cross{
+        u.y*v.z - u.z*v.y,
+        u.z*v.x - u.x*v.z,
+        u.x*v.y - u.y*v.x
+    };
+    out = {
+        2.0f*dot*u.x + (q.w*q.w-uu)*v.x + 2.0f*q.w*cross.x,
+        2.0f*dot*u.y + (q.w*q.w-uu)*v.y + 2.0f*q.w*cross.y,
+        2.0f*dot*u.z + (q.w*q.w-uu)*v.z + 2.0f*q.w*cross.z
+    };
+}
+
+bool send_haptic(XrAction action, XrPath subaction, float amplitude, uint32_t durationMs)
+{
+    if (!action) return false;
+    if (g_hapticSocket == INVALID_SOCKET)
+    {
+        char host[128]{}, port[32]{};
+        DWORD h = GetEnvironmentVariableA("APCVR_QUEST_HAPTIC_HOST", host, sizeof(host));
+        DWORD p = GetEnvironmentVariableA("APCVR_QUEST_HAPTIC_PORT", port, sizeof(port));
+        if (!h || !p) return false;
+        g_hapticHost = host;
+        const long parsed = std::strtol(port, nullptr, 10);
+        if (parsed < 1 || parsed > 65535) return false;
+        g_hapticPort = static_cast<uint16_t>(parsed);
+        WSADATA data{};
+        if (WSAStartup(MAKEWORD(2, 2), &data) != 0) return false;
+        g_winsockReady = true;
+        g_hapticSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        if (g_hapticSocket == INVALID_SOCKET) return false;
+    }
+    const bool left = is_left_path(action->actionSet->instance, subaction);
+    sockaddr_in target{};
+    target.sin_family = AF_INET;
+    target.sin_port = htons(g_hapticPort);
+    target.sin_addr.s_addr = inet_addr(g_hapticHost.c_str());
+    if (target.sin_addr.s_addr == INADDR_NONE) return false;
+
+    uint8_t packet[15]{};
+    const uint32_t magic = htonl(0x41504349); /* APCI */
+    uint32_t ampBits = 0;
+    std::memcpy(&ampBits, &amplitude, sizeof(ampBits));
+    ampBits = htonl(ampBits);
+    const uint32_t duration = htonl(durationMs);
+    std::memcpy(packet, &magic, 4);
+    packet[4] = 1;
+    packet[5] = 4;
+    packet[6] = left ? 0 : 1;
+    std::memcpy(packet + 7, &ampBits, 4);
+    std::memcpy(packet + 11, &duration, 4);
+    return sendto(g_hapticSocket, reinterpret_cast<const char*>(packet),
+        sizeof(packet), 0, reinterpret_cast<const sockaddr*>(&target),
+        sizeof(target)) == sizeof(packet);
+}
+
+void release_swapchain(XrSwapchain swapchain)
+{
+    if (!swapchain) return;
+    for (auto* image : swapchain->images) if (image) image->Release();
+    swapchain->images.clear();
+}
+
+bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
+              const XrRect2Di& rect, uint8_t* destination,
+              uint32_t destinationWidth, uint32_t destinationHeight,
+              uint32_t xOffset)
+{
+    if (!swapchain || arrayIndex >= swapchain->arraySize ||
+        rect.extent.width <= 0 || rect.extent.height <= 0 ||
+        static_cast<uint32_t>(rect.extent.width) > kMaxEyeDimension ||
+        static_cast<uint32_t>(rect.extent.height) > kMaxEyeDimension)
+        return false;
+
+    const uint32_t width = static_cast<uint32_t>(rect.extent.width);
+    const uint32_t height = static_cast<uint32_t>(rect.extent.height);
+    if (destinationHeight != height || xOffset + width > destinationWidth)
+        return false;
+
+    const uint32_t imageIndex = swapchain->acquiredImage;
+    if (imageIndex >= swapchain->images.size()) return false;
+    ID3D11Texture2D* source = swapchain->images[imageIndex];
+
+    D3D11_TEXTURE2D_DESC desc{};
+    source->GetDesc(&desc);
+    if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM ||
+        desc.SampleDesc.Count != 1) return false;
+
+    D3D11_TEXTURE2D_DESC stagingDesc{};
+    stagingDesc.Width = width;
+    stagingDesc.Height = height;
+    stagingDesc.MipLevels = 1;
+    stagingDesc.ArraySize = 1;
+    stagingDesc.Format = desc.Format;
+    stagingDesc.SampleDesc.Count = 1;
+    stagingDesc.Usage = D3D11_USAGE_STAGING;
+    stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+
+    ID3D11Texture2D* staging = nullptr;
+    if (FAILED(swapchain->session->device->CreateTexture2D(&stagingDesc, nullptr, &staging)))
+        return false;
+
+    D3D11_BOX box{};
+    box.left = static_cast<UINT>(std::max(0, rect.offset.x));
+    box.top = static_cast<UINT>(std::max(0, rect.offset.y));
+    box.front = 0;
+    box.right = box.left + width;
+    box.bottom = box.top + height;
+    box.back = 1;
+    const UINT sourceSubresource = D3D11CalcSubresource(0, arrayIndex, desc.MipLevels);
+    swapchain->session->context->CopySubresourceRegion(
+        staging, 0, 0, 0, 0, source, sourceSubresource, &box);
+    swapchain->session->context->Flush();
+
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    const HRESULT hr = swapchain->session->context->Map(
+        staging, 0, D3D11_MAP_READ, 0, &mapped);
+    if (FAILED(hr)) { staging->Release(); return false; }
+
+    for (uint32_t row = 0; row < height; ++row)
+    {
+        const uint8_t* src = static_cast<const uint8_t*>(mapped.pData) +
+                             static_cast<size_t>(row) * mapped.RowPitch;
+        uint8_t* dst = destination +
+                       (static_cast<size_t>(row) * destinationWidth + xOffset) * 4;
+        std::memcpy(dst, src, static_cast<size_t>(width) * 4);
+    }
+    swapchain->session->context->Unmap(staging, 0);
+    staging->Release();
+    return true;
+}
+
+bool publish_projection(const XrCompositionLayerProjection* projection)
+{
+    if (!projection || projection->viewCount < 2 || !projection->views ||
+        !map_frame_output()) return false;
+
+    const auto& left = projection->views[0];
+    const auto& right = projection->views[1];
+    const uint32_t eyeWidth = static_cast<uint32_t>(left.subImage.imageRect.extent.width);
+    const uint32_t eyeHeight = static_cast<uint32_t>(left.subImage.imageRect.extent.height);
+    if (!eyeWidth || !eyeHeight ||
+        eyeWidth != static_cast<uint32_t>(right.subImage.imageRect.extent.width) ||
+        eyeHeight != static_cast<uint32_t>(right.subImage.imageRect.extent.height))
+        return false;
+
+    const uint32_t width = eyeWidth * 2;
+    const uint32_t height = eyeHeight;
+    const uint64_t bytes64 = static_cast<uint64_t>(width) * height * 4;
+    if (bytes64 > kMaxFrameBytes) return false;
+    const uint32_t bytes = static_cast<uint32_t>(bytes64);
+
+    auto* header = reinterpret_cast<SharedFrameHeader*>(g_frameMemory);
+    uint8_t* pixels = g_frameMemory + sizeof(SharedFrameHeader);
+    InterlockedIncrement(&header->sequence); /* odd: write in progress */
+    std::memset(pixels, 0, bytes);
+    if (!copy_eye(left.subImage.swapchain, left.subImage.imageArrayIndex,
+                  left.subImage.imageRect, pixels, width, height, 0) ||
+        !copy_eye(right.subImage.swapchain, right.subImage.imageArrayIndex,
+                  right.subImage.imageRect, pixels, width, height, eyeWidth))
+    {
+        InterlockedIncrement(&header->sequence);
+        return false;
+    }
+    header->magic = kFrameMagic;
+    header->width = width;
+    header->height = height;
+    header->byteCount = bytes;
+    header->frameId = ++g_frameId;
+    MemoryBarrier();
+    InterlockedIncrement(&header->sequence); /* even: frame published */
+    return true;
+}
+
+template<typename T>
+XrResult enumerate_values(uint32_t capacity, uint32_t* count,
+                          T* output, const std::vector<T>& values)
+{
+    if (!count) return XR_ERROR_VALIDATION_FAILURE;
+    *count = static_cast<uint32_t>(values.size());
+    if (!capacity) return XR_SUCCESS;
+    if (capacity < values.size()) return XR_ERROR_SIZE_INSUFFICIENT;
+    if (!output) return XR_ERROR_VALIDATION_FAILURE;
+    std::copy(values.begin(), values.end(), output);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrEnumerateInstanceExtensionProperties(
+    const char*, uint32_t capacity, uint32_t* count, XrExtensionProperties* properties)
+{
+    const std::vector<std::pair<const char*, uint32_t>> extensions = {
+        {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_D3D11_enable_SPEC_VERSION}
+    };
+    if (!count) return XR_ERROR_VALIDATION_FAILURE;
+    *count = static_cast<uint32_t>(extensions.size());
+    if (!capacity) return XR_SUCCESS;
+    if (capacity < extensions.size()) return XR_ERROR_SIZE_INSUFFICIENT;
+    if (!properties) return XR_ERROR_VALIDATION_FAILURE;
+    for (size_t i = 0; i < extensions.size(); ++i)
+    {
+        if (properties[i].type != XR_TYPE_EXTENSION_PROPERTIES)
+            return XR_ERROR_VALIDATION_FAILURE;
+        std::strncpy(properties[i].extensionName, extensions[i].first,
+                     XR_MAX_EXTENSION_NAME_SIZE - 1);
+        properties[i].extensionVersion = extensions[i].second;
+    }
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrCreateInstance(const XrInstanceCreateInfo* info, XrInstance* output)
+{
+    if (!info || !output || info->type != XR_TYPE_INSTANCE_CREATE_INFO)
+        return XR_ERROR_VALIDATION_FAILURE;
+    if (XR_VERSION_MAJOR(info->applicationInfo.apiVersion) != 1)
+        return XR_ERROR_API_VERSION_UNSUPPORTED;
+
+    auto instance = std::make_unique<XrInstance_T>();
+    for (uint32_t i = 0; i < info->enabledExtensionCount; ++i)
+    {
+        const char* name = info->enabledExtensionNames[i];
+        if (!std::strcmp(name, XR_KHR_D3D11_ENABLE_EXTENSION_NAME))
+            instance->d3d11Enabled = true;
+        else
+            return XR_ERROR_EXTENSION_NOT_PRESENT;
+    }
+    *output = instance.release();
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrDestroyInstance(XrInstance instance)
+{
+    if (!instance) return XR_ERROR_HANDLE_INVALID;
+    if (!instance->sessions.empty()) return XR_ERROR_CALL_ORDER_INVALID;
+    delete instance;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetInstanceProperties(XrInstance instance, XrInstanceProperties* properties)
+{
+    if (!instance || !properties || properties->type != XR_TYPE_INSTANCE_PROPERTIES)
+        return XR_ERROR_VALIDATION_FAILURE;
+    properties->runtimeVersion = XR_MAKE_VERSION(1, 0, 0);
+    std::strncpy(properties->runtimeName, "APCVR Phone OpenXR Runtime",
+                 XR_MAX_RUNTIME_NAME_SIZE - 1);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetSystem(XrInstance instance, const XrSystemGetInfo* info,
+                                XrSystemId* systemId)
+{
+    if (!instance || !info || !systemId ||
+        info->formFactor != XR_FORM_FACTOR_HEAD_MOUNTED_DISPLAY)
+        return XR_ERROR_FORM_FACTOR_UNSUPPORTED;
+    *systemId = kSystemId;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetSystemProperties(XrInstance instance, XrSystemId systemId,
+                                          XrSystemProperties* properties)
+{
+    if (!instance || systemId != kSystemId || !properties ||
+        properties->type != XR_TYPE_SYSTEM_PROPERTIES)
+        return XR_ERROR_VALIDATION_FAILURE;
+    properties->systemId = kSystemId;
+    properties->vendorId = 0;
+    std::strncpy(properties->systemName, "APCVR Remote Quest Headset",
+                 XR_MAX_SYSTEM_NAME_SIZE - 1);
+    properties->graphicsProperties.maxSwapchainImageWidth = kMaxEyeDimension;
+    properties->graphicsProperties.maxSwapchainImageHeight = kMaxEyeDimension;
+    properties->graphicsProperties.maxLayerCount = 16;
+    properties->trackingProperties.orientationTracking = XR_TRUE;
+    properties->trackingProperties.positionTracking = XR_TRUE;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrEnumerateViewConfigurations(
+    XrInstance instance, XrSystemId systemId, uint32_t capacity,
+    uint32_t* count, XrViewConfigurationType* types)
+{
+    if (!instance || systemId != kSystemId) return XR_ERROR_SYSTEM_INVALID;
+    return enumerate_values(capacity, count, types,
+        std::vector<XrViewConfigurationType>{XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO});
+}
+
+XrResult XRAPI_CALL xrGetViewConfigurationProperties(
+    XrInstance instance, XrSystemId systemId, XrViewConfigurationType type,
+    XrViewConfigurationProperties* properties)
+{
+    if (!instance || systemId != kSystemId ||
+        type != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO)
+        return XR_ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED;
+    if (!properties || properties->type != XR_TYPE_VIEW_CONFIGURATION_PROPERTIES)
+        return XR_ERROR_VALIDATION_FAILURE;
+    properties->viewConfigurationType = type;
+    properties-> fovMutable = XR_FALSE;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrEnumerateViewConfigurationViews(
+    XrInstance instance, XrSystemId systemId, XrViewConfigurationType type,
+    uint32_t capacity, uint32_t* count, XrViewConfigurationView* views)
+{
+    if (!instance || systemId != kSystemId ||
+        type != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO)
+        return XR_ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED;
+    if (!count) return XR_ERROR_VALIDATION_FAILURE;
+    *count = 2;
+    if (!capacity) return XR_SUCCESS;
+    if (capacity < 2) return XR_ERROR_SIZE_INSUFFICIENT;
+    if (!views) return XR_ERROR_VALIDATION_FAILURE;
+    for (uint32_t i = 0; i < 2; ++i)
+    {
+        if (views[i].type != XR_TYPE_VIEW_CONFIGURATION_VIEW)
+            return XR_ERROR_VALIDATION_FAILURE;
+        views[i].recommendedImageRectWidth = 1832;
+        views[i].maxImageRectWidth = kMaxEyeDimension;
+        views[i].recommendedImageRectHeight = 1920;
+        views[i].maxImageRectHeight = kMaxEyeDimension;
+        views[i].recommendedSwapchainSampleCount = 1;
+        views[i].maxSwapchainSampleCount = 1;
+    }
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrEnumerateEnvironmentBlendModes(
+    XrInstance instance, XrSystemId systemId, XrViewConfigurationType type,
+    uint32_t capacity, uint32_t* count, XrEnvironmentBlendMode* modes)
+{
+    if (!instance || systemId != kSystemId ||
+        type != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO)
+        return XR_ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED;
+    return enumerate_values(capacity, count, modes,
+        std::vector<XrEnvironmentBlendMode>{XR_ENVIRONMENT_BLEND_MODE_OPAQUE});
+}
+
+XrResult XRAPI_CALL xrGetD3D11GraphicsRequirementsKHR(
+    XrInstance instance, XrSystemId systemId,
+    XrGraphicsRequirementsD3D11KHR* requirements)
+{
+    if (!instance || !instance->d3d11Enabled) return XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (systemId != kSystemId || !requirements ||
+        requirements->type != XR_TYPE_GRAPHICS_REQUIREMENTS_D3D11_KHR)
+        return XR_ERROR_VALIDATION_FAILURE;
+    requirements->minFeatureLevel = D3D_FEATURE_LEVEL_11_0;
+    requirements->adapterLuid = {};
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
+                                    const XrSessionCreateInfo* info,
+                                    XrSession* output)
+{
+    if (!instance || !info || !output || info->type != XR_TYPE_SESSION_CREATE_INFO ||
+        info->systemId != kSystemId) return XR_ERROR_VALIDATION_FAILURE;
+    if (!instance->d3d11Enabled) return XR_ERROR_EXTENSION_NOT_PRESENT;
+    const auto* binding = static_cast<const XrGraphicsBindingD3D11KHR*>(info->next);
+    if (!binding || binding->type != XR_TYPE_GRAPHICS_BINDING_D3D11_KHR ||
+        !binding->device) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+
+    auto session = std::make_unique<XrSession_T>();
+    session->instance = instance;
+    session->device = binding->device;
+    session->device->AddRef();
+    session->device->GetImmediateContext(&session->context);
+    if (!session->context) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    XrSession handle = session.release();
+    instance->sessions.push_back(handle);
+    queue_event(handle, XR_SESSION_STATE_READY);
+    *output = handle;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrDestroySession(XrSession session)
+{
+    if (!session) return XR_ERROR_HANDLE_INVALID;
+    if (session->running) return XR_ERROR_SESSION_RUNNING;
+    for (auto* swapchain : session->swapchains) release_swapchain(swapchain);
+    for (auto* swapchain : session->swapchains) delete swapchain;
+    session->swapchains.clear();
+    for (auto* set : session->actionSets) delete set;
+    session->actionSets.clear();
+    if (session->context) session->context->Release();
+    if (session->device) session->device->Release();
+    auto& sessions = session->instance->sessions;
+    sessions.erase(std::remove(sessions.begin(), sessions.end(), session), sessions.end());
+    g_events.erase(session);
+    delete session;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrBeginSession(XrSession session, const XrSessionBeginInfo* info)
+{
+    if (!session || !info || info->type != XR_TYPE_SESSION_BEGIN_INFO)
+        return XR_ERROR_VALIDATION_FAILURE;
+    if (info->primaryViewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO)
+        return XR_ERROR_VIEW_CONFIGURATION_TYPE_UNSUPPORTED;
+    if (session->running) return XR_ERROR_SESSION_RUNNING;
+    session->running = true;
+    session->state = XR_SESSION_STATE_FOCUSED;
+    queue_event(session, XR_SESSION_STATE_SYNCHRONIZED);
+    queue_event(session, XR_SESSION_STATE_VISIBLE);
+    queue_event(session, XR_SESSION_STATE_FOCUSED);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrEndSession(XrSession session)
+{
+    if (!session || !session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+    session->running = false;
+    session->state = XR_SESSION_STATE_IDLE;
+    queue_event(session, XR_SESSION_STATE_STOPPING);
+    queue_event(session, XR_SESSION_STATE_IDLE);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrRequestExitSession(XrSession session)
+{
+    if (!session || !session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+    queue_event(session, XR_SESSION_STATE_STOPPING);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrPollEvent(XrInstance instance, XrEventDataBuffer* event)
+{
+    if (!instance || !event || event->type != XR_TYPE_EVENT_DATA_BUFFER)
+        return XR_ERROR_VALIDATION_FAILURE;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    for (auto* session : instance->sessions)
+    {
+        auto& queue = g_events[session];
+        if (!queue.empty())
+        {
+            *event = queue.front();
+            queue.erase(queue.begin());
+            return XR_SUCCESS;
+        }
+    }
+    return XR_EVENT_UNAVAILABLE;
+}
+
+XrResult XRAPI_CALL xrWaitFrame(XrSession session, const XrFrameWaitInfo* info,
+                                XrFrameState* state)
+{
+    if (!session || !session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+    if (!info || !state || state->type != XR_TYPE_FRAME_STATE)
+        return XR_ERROR_VALIDATION_FAILURE;
+    if (session->frameWaited) return XR_ERROR_CALL_ORDER_INVALID;
+    session->predictedTime = now_ns() + kFramePeriod;
+    state->predictedDisplayTime = session->predictedTime;
+    state->predictedDisplayPeriod = kFramePeriod;
+    state->shouldRender = XR_TRUE;
+    session->frameWaited = true;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrBeginFrame(XrSession session, const XrFrameBeginInfo* info)
+{
+    if (!session || !session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+    if (!info || info->type != XR_TYPE_FRAME_BEGIN_INFO || !session->frameWaited ||
+        session->frameBegun) return XR_ERROR_CALL_ORDER_INVALID;
+    session->frameBegun = true;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrEndFrame(XrSession session, const XrFrameEndInfo* info)
+{
+    if (!session || !session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+    if (!info || info->type != XR_TYPE_FRAME_END_INFO ||
+        !session->frameBegun) return XR_ERROR_CALL_ORDER_INVALID;
+    session->context->Flush();
+    if (info->layerCount && info->layers)
+    {
+        for (uint32_t i = 0; i < info->layerCount; ++i)
+        {
+            if (info->layers[i] && info->layers[i]->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION)
+            {
+                publish_projection(reinterpret_cast<const XrCompositionLayerProjection*>(info->layers[i]));
+                break;
+            }
+        }
+    }
+    session->frameBegun = false;
+    session->frameWaited = false;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrLocateViews(
+    XrSession session, const XrViewLocateInfo* info, XrViewState* viewState,
+    uint32_t capacity, uint32_t* count, XrView* views)
+{
+    if (!session || !info || !viewState || !count ||
+        info->viewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO)
+        return XR_ERROR_VALIDATION_FAILURE;
+    *count = 2;
+    if (!capacity) return XR_SUCCESS;
+    if (capacity < 2) return XR_ERROR_SIZE_INSUFFICIENT;
+    if (!views) return XR_ERROR_VALIDATION_FAILURE;
+
+    float values[kTrackingFloats]{};
+    const bool tracked = read_tracking(values);
+    XrPosef head = tracked ? pose_from_tracking(values, 11) :
+        XrPosef{{0,0,0,1},{0,0,0}};
+    const XrVector3f eyeOffsets[2] = {{-0.032f,0,0},{0.032f,0,0}};
+    for (uint32_t i = 0; i < 2; ++i)
+    {
+        if (views[i].type != XR_TYPE_VIEW) return XR_ERROR_VALIDATION_FAILURE;
+        views[i].pose = head;
+        XrVector3f offset{};
+        rotate_vector(head.orientation, eyeOffsets[i], offset);
+        views[i].pose.position.x += offset.x;
+        views[i].pose.position.y += offset.y;
+        views[i].pose.position.z += offset.z;
+        views[i].fov = {-0.7853982f, 0.7853982f, 0.7853982f, -0.7853982f};
+    }
+    viewState->viewStateFlags = tracked
+        ? XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT |
+          XR_VIEW_STATE_ORIENTATION_TRACKED_BIT | XR_VIEW_STATE_POSITION_TRACKED_BIT
+        : XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrCreateReferenceSpace(
+    XrSession session, const XrReferenceSpaceCreateInfo* info, XrSpace* output)
+{
+    if (!session || !info || !output ||
+        info->type != XR_TYPE_REFERENCE_SPACE_CREATE_INFO)
+        return XR_ERROR_VALIDATION_FAILURE;
+    if (info->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_VIEW &&
+        info->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_LOCAL &&
+        info->referenceSpaceType != XR_REFERENCE_SPACE_TYPE_STAGE)
+        return XR_ERROR_REFERENCE_SPACE_UNSUPPORTED;
+    auto space = std::make_unique<XrSpace_T>();
+    space->session = session;
+    space->referenceType = info->referenceSpaceType;
+    space->offset = info->poseInReferenceSpace;
+    *output = space.release();
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrEnumerateReferenceSpaces(
+    XrSession session, uint32_t capacity, uint32_t* count, XrReferenceSpaceType* spaces)
+{
+    if (!session) return XR_ERROR_HANDLE_INVALID;
+    return enumerate_values(capacity, count, spaces,
+        std::vector<XrReferenceSpaceType>{
+            XR_REFERENCE_SPACE_TYPE_VIEW, XR_REFERENCE_SPACE_TYPE_LOCAL,
+            XR_REFERENCE_SPACE_TYPE_STAGE});
+}
+
+XrResult XRAPI_CALL xrGetReferenceSpaceBoundsRect(
+    XrSession session, XrReferenceSpaceType type, XrExtent2Df* bounds)
+{
+    if (!session || !bounds) return XR_ERROR_VALIDATION_FAILURE;
+    if (type != XR_REFERENCE_SPACE_TYPE_STAGE) return XR_SPACE_BOUNDS_UNAVAILABLE;
+    bounds->width = 2.0f;
+    bounds->height = 2.0f;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrCreateActionSpace(
+    XrSession session, const XrActionSpaceCreateInfo* info, XrSpace* output)
+{
+    if (!session || !info || !output || info->type != XR_TYPE_ACTION_SPACE_CREATE_INFO ||
+        !info->action || info->action->type != XR_ACTION_TYPE_POSE_INPUT)
+        return XR_ERROR_VALIDATION_FAILURE;
+    auto space = std::make_unique<XrSpace_T>();
+    space->session = session;
+    space->action = info->action;
+    space->subactionPath = info->subactionPath;
+    space->offset = info->poseInActionSpace;
+    *output = space.release();
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrDestroySpace(XrSpace space)
+{
+    if (!space) return XR_ERROR_HANDLE_INVALID;
+    delete space;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrLocateSpace(
+    XrSpace space, XrSpace base, XrTime time, XrSpaceLocation* location)
+{
+    if (!space || !base || !location || location->type != XR_TYPE_SPACE_LOCATION ||
+        space->session != base->session) return XR_ERROR_VALIDATION_FAILURE;
+    float values[kTrackingFloats]{};
+    const bool tracked = read_tracking(values);
+    XrPosef pose{{0,0,0,1},{0,0,0}};
+    if (space->action)
+    {
+        const bool left = is_left_path(space->session->instance, space->subactionPath);
+        pose = tracked ? pose_from_tracking(values, left ? 14 : 21) : pose;
+    }
+    else if (space->referenceType == XR_REFERENCE_SPACE_TYPE_VIEW)
+        pose = tracked ? pose_from_tracking(values, 11) : pose;
+
+    pose.position.x += space->offset.position.x;
+    pose.position.y += space->offset.position.y;
+    pose.position.z += space->offset.position.z;
+    location->pose = pose;
+    location->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT |
+                              XR_SPACE_LOCATION_POSITION_VALID_BIT;
+    if (tracked)
+        location->locationFlags |= XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT |
+                                   XR_SPACE_LOCATION_POSITION_TRACKED_BIT;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrCreateSwapchain(
+    XrSession session, const XrSwapchainCreateInfo* info, XrSwapchain* output)
+{
+    if (!session || !info || !output || info->type != XR_TYPE_SWAPCHAIN_CREATE_INFO)
+        return XR_ERROR_VALIDATION_FAILURE;
+    if (info->format != DXGI_FORMAT_R8G8B8A8_UNORM ||
+        info->width > kMaxEyeDimension || info->height > kMaxEyeDimension ||
+        info->arraySize == 0 || info->sampleCount != 1)
+        return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
+
+    auto swapchain = std::make_unique<XrSwapchain_T>();
+    swapchain->session = session;
+    swapchain->width = info->width;
+    swapchain->height = info->height;
+    swapchain->arraySize = info->arraySize;
+    swapchain->format = static_cast<DXGI_FORMAT>(info->format);
+
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = info->width;
+    desc.Height = info->height;
+    desc.MipLevels = info->mipCount;
+    desc.ArraySize = info->arraySize;
+    desc.Format = swapchain->format;
+    desc.SampleDesc.Count = info->sampleCount;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    for (uint32_t i = 0; i < 3; ++i)
+    {
+        ID3D11Texture2D* image = nullptr;
+        if (FAILED(session->device->CreateTexture2D(&desc, nullptr, &image)))
+        {
+            release_swapchain(swapchain.get());
+            return XR_ERROR_RUNTIME_FAILURE;
+        }
+        swapchain->images.push_back(image);
+    }
+    XrSwapchain handle = swapchain.release();
+    session->swapchains.push_back(handle);
+    *output = handle;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrDestroySwapchain(XrSwapchain swapchain)
+{
+    if (!swapchain) return XR_ERROR_HANDLE_INVALID;
+    release_swapchain(swapchain);
+    auto& list = swapchain->session->swapchains;
+    list.erase(std::remove(list.begin(), list.end(), swapchain), list.end());
+    delete swapchain;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrEnumerateSwapchainFormats(
+    XrSession session, uint32_t capacity, uint32_t* count, int64_t* formats)
+{
+    if (!session) return XR_ERROR_HANDLE_INVALID;
+    return enumerate_values(capacity, count, formats,
+        std::vector<int64_t>{static_cast<int64_t>(DXGI_FORMAT_R8G8B8A8_UNORM)});
+}
+
+XrResult XRAPI_CALL xrEnumerateSwapchainImages(
+    XrSwapchain swapchain, uint32_t capacity, uint32_t* count,
+    XrSwapchainImageBaseHeader* images)
+{
+    if (!swapchain || !count) return XR_ERROR_VALIDATION_FAILURE;
+    *count = static_cast<uint32_t>(swapchain->images.size());
+    if (!capacity) return XR_SUCCESS;
+    if (capacity < swapchain->images.size()) return XR_ERROR_SIZE_INSUFFICIENT;
+    if (!images) return XR_ERROR_VALIDATION_FAILURE;
+    auto* d3dImages = reinterpret_cast<XrSwapchainImageD3D11KHR*>(images);
+    for (uint32_t i = 0; i < *count; ++i)
+    {
+        if (d3dImages[i].type != XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR)
+            return XR_ERROR_VALIDATION_FAILURE;
+        d3dImages[i].texture = swapchain->images[i];
+    }
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrAcquireSwapchainImage(
+    XrSwapchain swapchain, const XrSwapchainImageAcquireInfo* info, uint32_t* index)
+{
+    if (!swapchain || !info || !index || info->type != XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO)
+        return XR_ERROR_VALIDATION_FAILURE;
+    if (swapchain->acquiredImage != UINT32_MAX) return XR_ERROR_CALL_ORDER_INVALID;
+    swapchain->acquiredImage = swapchain->nextImage++ % static_cast<uint32_t>(swapchain->images.size());
+    *index = swapchain->acquiredImage;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrWaitSwapchainImage(
+    XrSwapchain swapchain, const XrSwapchainImageWaitInfo* info)
+{
+    if (!swapchain || !info || info->type != XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO ||
+        swapchain->acquiredImage == UINT32_MAX) return XR_ERROR_CALL_ORDER_INVALID;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrReleaseSwapchainImage(
+    XrSwapchain swapchain, const XrSwapchainImageReleaseInfo* info)
+{
+    if (!swapchain || !info || info->type != XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO ||
+        swapchain->acquiredImage == UINT32_MAX) return XR_ERROR_CALL_ORDER_INVALID;
+    swapchain->acquiredImage = UINT32_MAX;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrStringToPath(XrInstance instance, const char* text, XrPath* path)
+{
+    if (!instance || !text || !path || text[0] != '/') return XR_ERROR_PATH_FORMAT_INVALID;
+    auto found = instance->paths.find(text);
+    if (found != instance->paths.end()) { *path = found->second; return XR_SUCCESS; }
+    const XrPath id = instance->nextPath++;
+    instance->paths.emplace(text, id);
+    instance->pathNames.emplace(id, text);
+    *path = id;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrPathToString(
+    XrInstance instance, XrPath path, uint32_t capacity, uint32_t* count, char* buffer)
+{
+    if (!instance || !count) return XR_ERROR_VALIDATION_FAILURE;
+    const auto value = path_name(instance, path);
+    if (value.empty()) return XR_ERROR_PATH_INVALID;
+    *count = static_cast<uint32_t>(value.size() + 1);
+    if (!capacity) return XR_SUCCESS;
+    if (capacity < *count) return XR_ERROR_SIZE_INSUFFICIENT;
+    if (!buffer) return XR_ERROR_VALIDATION_FAILURE;
+    std::memcpy(buffer, value.c_str(), *count);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrCreateActionSet(
+    XrInstance instance, const XrActionSetCreateInfo* info, XrActionSet* output)
+{
+    if (!instance || !info || !output || info->type != XR_TYPE_ACTION_SET_CREATE_INFO)
+        return XR_ERROR_VALIDATION_FAILURE;
+    auto set = std::make_unique<XrActionSet_T>();
+    set->instance = instance;
+    set->name = info->actionSetName;
+    set->localizedName = info->localizedActionSetName;
+    XrActionSet handle = set.release();
+    g_instanceActionSets[instance].push_back(handle);
+    *output = handle;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrDestroyActionSet(XrActionSet set)
+{
+    if (!set) return XR_ERROR_HANDLE_INVALID;
+    for (auto* action : set->actions) delete action;
+    set->actions.clear();
+    auto& sets = g_instanceActionSets[set->instance];
+    sets.erase(std::remove(sets.begin(), sets.end(), set), sets.end());
+    delete set;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrCreateAction(
+    XrActionSet set, const XrActionCreateInfo* info, XrAction* output)
+{
+    if (!set || !info || !output || info->type != XR_TYPE_ACTION_CREATE_INFO)
+        return XR_ERROR_VALIDATION_FAILURE;
+    auto action = std::make_unique<XrAction_T>();
+    action->actionSet = set;
+    action->name = info->actionName;
+    action->localizedName = info->localizedActionName;
+    action->type = info->actionType;
+    action->subactionPaths.assign(info->subactionPaths,
+        info->subactionPaths + info->countSubactionPaths);
+    XrAction handle = action.release();
+    set->actions.push_back(handle);
+    *output = handle;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrDestroyAction(XrAction action)
+{
+    if (!action) return XR_ERROR_HANDLE_INVALID;
+    auto& actions = action->actionSet->actions;
+    actions.erase(std::remove(actions.begin(), actions.end(), action), actions.end());
+    delete action;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrSuggestInteractionProfileBindings(
+    XrInstance instance, const XrInteractionProfileSuggestedBinding* info)
+{
+    if (!instance || !info || info->type != XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING)
+        return XR_ERROR_VALIDATION_FAILURE;
+    for (uint32_t i = 0; i < info->countSuggestedBindings; ++i)
+    {
+        const auto& binding = info->suggestedBindings[i];
+        if (!binding.action) continue;
+        binding.action->bindings.push_back(path_name(instance, binding.binding));
+    }
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrAttachSessionActionSets(
+    XrSession session, const XrSessionActionSetsAttachInfo* info)
+{
+    if (!session || !info || info->type != XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO)
+        return XR_ERROR_VALIDATION_FAILURE;
+    if (!session->actionSets.empty()) return XR_ERROR_ACTIONSETS_ALREADY_ATTACHED;
+    for (uint32_t i = 0; i < info->countActionSets; ++i)
+        session->actionSets.push_back(info->actionSets[i]);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrSyncActions(XrSession session, const XrActionsSyncInfo* info)
+{
+    if (!session || !info || info->type != XR_TYPE_ACTIONS_SYNC_INFO)
+        return XR_ERROR_VALIDATION_FAILURE;
+    return session->actionSets.empty() ? XR_ERROR_ACTIONSET_NOT_ATTACHED : XR_SUCCESS;
+}
+
+bool action_left(XrAction action, XrPath subaction)
+{
+    if (subaction) return is_left_path(action->actionSet->instance, subaction);
+    for (const auto& binding : action->bindings)
+        if (binding.find("/left/") != std::string::npos) return true;
+    return false;
+}
+
+std::string action_binding(XrAction action)
+{
+    return action->bindings.empty() ? action->name : action->bindings.front();
+}
+
+XrResult XRAPI_CALL xrGetActionStateBoolean(
+    XrSession session, const XrActionStateGetInfo* info, XrActionStateBoolean* state)
+{
+    if (!session || !info || !state || state->type != XR_TYPE_ACTION_STATE_BOOLEAN ||
+        !info->action || info->action->type != XR_ACTION_TYPE_BOOLEAN_INPUT)
+        return XR_ERROR_ACTION_TYPE_MISMATCH;
+    float v[kTrackingFloats]{};
+    const bool tracked = read_tracking(v);
+    const bool left = action_left(info->action, info->subactionPath);
+    const std::string binding = action_binding(info->action);
+    uint32_t bit = UINT32_MAX;
+    if (binding.find("/input/a/") != std::string::npos) bit = left ? 2 : 0;
+    else if (binding.find("/input/b/") != std::string::npos) bit = left ? 3 : 1;
+    else if (binding.find("/input/x/") != std::string::npos) bit = 2;
+    else if (binding.find("/input/y/") != std::string::npos) bit = 3;
+    else if (binding.find("thumbstick/click") != std::string::npos) bit = left ? 7 : 8;
+    else if (binding.find("menu/click") != std::string::npos) bit = 6;
+    else if (binding.find("trigger/click") != std::string::npos)
+        state->currentState = (tracked && v[left ? 5 : 6] > 0.5f) ? XR_TRUE : XR_FALSE;
+    if (bit != UINT32_MAX)
+        state->currentState = tracked && (static_cast<uint32_t>(v[0]) & (1u << bit))
+            ? XR_TRUE : XR_FALSE;
+    state->changedSinceLastSync = XR_TRUE;
+    state->lastChangeTime = now_ns();
+    state->isActive = tracked ? XR_TRUE : XR_FALSE;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetActionStateFloat(
+    XrSession session, const XrActionStateGetInfo* info, XrActionStateFloat* state)
+{
+    if (!session || !info || !state || state->type != XR_TYPE_ACTION_STATE_FLOAT ||
+        !info->action || info->action->type != XR_ACTION_TYPE_FLOAT_INPUT)
+        return XR_ERROR_ACTION_TYPE_MISMATCH;
+    float v[kTrackingFloats]{};
+    const bool tracked = read_tracking(v);
+    const bool left = action_left(info->action, info->subactionPath);
+    const std::string binding = action_binding(info->action);
+    state->currentState = tracked
+        ? (binding.find("trigger") != std::string::npos ? v[left ? 5 : 6] : 0.0f)
+        : 0.0f;
+    state->changedSinceLastSync = XR_TRUE;
+    state->lastChangeTime = now_ns();
+    state->isActive = tracked ? XR_TRUE : XR_FALSE;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetActionStateVector2f(
+    XrSession session, const XrActionStateGetInfo* info, XrActionStateVector2f* state)
+{
+    if (!session || !info || !state || state->type != XR_TYPE_ACTION_STATE_VECTOR2F ||
+        !info->action || info->action->type != XR_ACTION_TYPE_VECTOR2F_INPUT)
+        return XR_ERROR_ACTION_TYPE_MISMATCH;
+    float v[kTrackingFloats]{};
+    const bool tracked = read_tracking(v);
+    const bool left = action_left(info->action, info->subactionPath);
+    state->currentState = tracked
+        ? XrVector2f{v[left ? 1 : 3], v[left ? 2 : 4]} : XrVector2f{0,0};
+    state->changedSinceLastSync = XR_TRUE;
+    state->lastChangeTime = now_ns();
+    state->isActive = tracked ? XR_TRUE : XR_FALSE;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetActionStatePose(
+    XrSession session, const XrActionStateGetInfo* info, XrActionStatePose* state)
+{
+    if (!session || !info || !state || state->type != XR_TYPE_ACTION_STATE_POSE ||
+        !info->action || info->action->type != XR_ACTION_TYPE_POSE_INPUT)
+        return XR_ERROR_ACTION_TYPE_MISMATCH;
+    float v[kTrackingFloats]{};
+    state->isActive = read_tracking(v) ? XR_TRUE : XR_FALSE;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetCurrentInteractionProfile(
+    XrSession session, XrPath, XrInteractionProfileState* state)
+{
+    if (!session || !state || state->type != XR_TYPE_INTERACTION_PROFILE_STATE)
+        return XR_ERROR_VALIDATION_FAILURE;
+    xrStringToPath(session->instance, "/interaction_profiles/oculus/touch_controller",
+                   &state->interactionProfile);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrApplyHapticFeedback(
+    XrSession session, const XrHapticActionInfo* info,
+    const XrHapticBaseHeader* haptic)
+{
+    if (!session || !info || !haptic || haptic->type != XR_TYPE_HAPTIC_VIBRATION)
+        return XR_ERROR_VALIDATION_FAILURE;
+    const auto* vibration = reinterpret_cast<const XrHapticVibration*>(haptic);
+    const float amplitude = std::clamp(vibration->amplitude, 0.0f, 1.0f);
+    uint32_t duration = vibration->duration == XR_INFINITE_DURATION
+        ? 1000u : static_cast<uint32_t>(std::clamp<XrDuration>(
+            vibration->duration / 1'000'000, 1, 1000));
+    return send_haptic(info->action, info->subactionPath, amplitude, duration)
+        ? XR_SUCCESS : XR_ERROR_RUNTIME_FAILURE;
+}
+
+XrResult XRAPI_CALL xrStopHapticFeedback(
+    XrSession session, const XrHapticActionInfo* info)
+{
+    if (!session || !info) return XR_ERROR_VALIDATION_FAILURE;
+    return send_haptic(info->action, info->subactionPath, 0.0f, 1)
+        ? XR_SUCCESS : XR_ERROR_RUNTIME_FAILURE;
+}
+
+XrResult XRAPI_CALL xrResultToString(XrInstance, XrResult result, char buffer[XR_MAX_RESULT_STRING_SIZE])
+{
+    if (!buffer) return XR_ERROR_VALIDATION_FAILURE;
+    std::snprintf(buffer, XR_MAX_RESULT_STRING_SIZE, "XrResult(%d)", static_cast<int>(result));
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrStructureTypeToString(
+    XrInstance, XrStructureType type, char buffer[XR_MAX_STRUCTURE_NAME_SIZE])
+{
+    if (!buffer) return XR_ERROR_VALIDATION_FAILURE;
+    std::snprintf(buffer, XR_MAX_STRUCTURE_NAME_SIZE, "XrStructureType(%d)", static_cast<int>(type));
+    return XR_SUCCESS;
+}
+
+#define XR_ENTRY(name) {#name, reinterpret_cast<PFN_xrVoidFunction>(name)}
+const std::unordered_map<std::string, PFN_xrVoidFunction> g_functions = {
+    XR_ENTRY(xrEnumerateInstanceExtensionProperties),
+    XR_ENTRY(xrCreateInstance),
+    XR_ENTRY(xrDestroyInstance),
+    XR_ENTRY(xrGetInstanceProperties),
+    XR_ENTRY(xrGetSystem),
+    XR_ENTRY(xrGetSystemProperties),
+    XR_ENTRY(xrEnumerateViewConfigurations),
+    XR_ENTRY(xrGetViewConfigurationProperties),
+    XR_ENTRY(xrEnumerateViewConfigurationViews),
+    XR_ENTRY(xrEnumerateEnvironmentBlendModes),
+    XR_ENTRY(xrCreateSession),
+    XR_ENTRY(xrDestroySession),
+    XR_ENTRY(xrBeginSession),
+    XR_ENTRY(xrEndSession),
+    XR_ENTRY(xrRequestExitSession),
+    XR_ENTRY(xrPollEvent),
+    XR_ENTRY(xrWaitFrame),
+    XR_ENTRY(xrBeginFrame),
+    XR_ENTRY(xrEndFrame),
+    XR_ENTRY(xrLocateViews),
+    XR_ENTRY(xrCreateReferenceSpace),
+    XR_ENTRY(xrEnumerateReferenceSpaces),
+    XR_ENTRY(xrGetReferenceSpaceBoundsRect),
+    XR_ENTRY(xrCreateActionSpace),
+    XR_ENTRY(xrDestroySpace),
+    XR_ENTRY(xrLocateSpace),
+    XR_ENTRY(xrCreateSwapchain),
+    XR_ENTRY(xrDestroySwapchain),
+    XR_ENTRY(xrEnumerateSwapchainFormats),
+    XR_ENTRY(xrEnumerateSwapchainImages),
+    XR_ENTRY(xrAcquireSwapchainImage),
+    XR_ENTRY(xrWaitSwapchainImage),
+    XR_ENTRY(xrReleaseSwapchainImage),
+    XR_ENTRY(xrStringToPath),
+    XR_ENTRY(xrPathToString),
+    XR_ENTRY(xrCreateActionSet),
+    XR_ENTRY(xrDestroyActionSet),
+    XR_ENTRY(xrCreateAction),
+    XR_ENTRY(xrDestroyAction),
+    XR_ENTRY(xrSuggestInteractionProfileBindings),
+    XR_ENTRY(xrAttachSessionActionSets),
+    XR_ENTRY(xrSyncActions),
+    XR_ENTRY(xrGetActionStateBoolean),
+    XR_ENTRY(xrGetActionStateFloat),
+    XR_ENTRY(xrGetActionStateVector2f),
+    XR_ENTRY(xrGetActionStatePose),
+    XR_ENTRY(xrGetCurrentInteractionProfile),
+    XR_ENTRY(xrApplyHapticFeedback),
+    XR_ENTRY(xrStopHapticFeedback),
+    XR_ENTRY(xrGetD3D11GraphicsRequirementsKHR),
+    XR_ENTRY(xrResultToString),
+    XR_ENTRY(xrStructureTypeToString)
+};
+#undef XR_ENTRY
+
+} // namespace
+
+extern "C" __declspec(dllexport) XrResult XRAPI_CALL xrGetInstanceProcAddr(
+    XrInstance, const char* name, PFN_xrVoidFunction* function)
+{
+    if (!name || !function) return XR_ERROR_VALIDATION_FAILURE;
+    *function = nullptr;
+    const auto it = g_functions.find(name);
+    if (it == g_functions.end()) return XR_ERROR_FUNCTION_UNSUPPORTED;
+    *function = it->second;
+    return XR_SUCCESS;
+}
+
+extern "C" __declspec(dllexport) XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
+    const XrNegotiateLoaderInfo* loaderInfo, XrNegotiateRuntimeRequest* runtimeRequest)
+{
+    if (!loaderInfo || !runtimeRequest ||
+        loaderInfo->structType != XR_LOADER_INTERFACE_STRUCT_LOADER_INFO ||
+        runtimeRequest->structType != XR_LOADER_INTERFACE_STRUCT_RUNTIME_REQUEST ||
+        loaderInfo->minInterfaceVersion > 1 || loaderInfo->maxInterfaceVersion < 1 ||
+        XR_VERSION_MAJOR(loaderInfo->minApiVersion) != 1)
+        return XR_ERROR_INITIALIZATION_FAILED;
+    runtimeRequest->runtimeInterfaceVersion = 1;
+    runtimeRequest->runtimeApiVersion = XR_MAKE_VERSION(1, 0, 0);
+    runtimeRequest->getInstanceProcAddr = xrGetInstanceProcAddr;
+    return XR_SUCCESS;
+}
+
+BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID)
+{
+    return TRUE;
+}
