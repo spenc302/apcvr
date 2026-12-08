@@ -17,6 +17,12 @@ replace_once(
     "MODULE    = xinput1_3.dll\nIMPORTLIB = xinput\n",
     "MODULE    = xinput1_3.dll\nIMPORTLIB = xinput\nUNIXLIB   = xinput1_3.so\n"
 )
+
+replace_once(
+    "dlls/xinput1_3/Makefile.in",
+    "UNIXLIB   = xinput1_3.so\n",
+    "UNIXLIB   = xinput1_3.so\nUNIX_LIBS = -ldl $(PTHREAD_LIBS)\n"
+)
 replace_once(
     "dlls/xinput1_3/Makefile.in",
     "SOURCES = \\\n\tmain.c\n",
@@ -27,6 +33,12 @@ replace_once(
     "dlls/xinput1_4/Makefile.in",
     "MODULE    = xinput1_4.dll\n",
     "MODULE    = xinput1_4.dll\nUNIXLIB   = xinput1_4.so\n"
+)
+
+replace_once(
+    "dlls/xinput1_4/Makefile.in",
+    "UNIXLIB   = xinput1_4.so\n",
+    "UNIXLIB   = xinput1_4.so\nUNIX_LIBS = -ldl $(PTHREAD_LIBS)\n"
 )
 replace_once(
     "dlls/xinput1_4/Makefile.in",
@@ -258,6 +270,8 @@ replace_once(
     "dlls/xinput1_3/main.c",
     '    TRACE("unk %lu, index %lu, flags %#lx, capabilities %p.\\n", unk, index, flags, caps);\n\n    start_update_thread();',
     '''    TRACE("unk %lu, index %lu, flags %#lx, capabilities %p.\\n", unk, index, flags, caps);
+
+    if (!caps) return ERROR_BAD_ARGUMENTS;
 
     if (index == 0 && caps)
     {
