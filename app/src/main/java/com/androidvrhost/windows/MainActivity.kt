@@ -359,7 +359,16 @@ class MainActivity : Activity() {
                 } else {
                     data?.getStringExtra("apcvr_error") ?: "Wine session ended with an error."
                 }
-                stopQuestStream(resultMessage)
+                Thread {
+                    val shutdownStatus = if (bridgeReady) {
+                        Win32CoreBridge.terminateWineSession(defaultPrefix.absolutePath)
+                    } else {
+                        -38
+                    }
+                    val finalMessage = if (shutdownStatus == 0) resultMessage
+                        else "$resultMessage (Wine shutdown status $shutdownStatus)"
+                    runOnUiThread { stopQuestStream(finalMessage) }
+                }.start()
                 return
             }
         }
