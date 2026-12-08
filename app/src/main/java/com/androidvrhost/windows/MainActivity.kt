@@ -189,6 +189,10 @@ class MainActivity : Activity() {
         if (host.isBlank() || port == null || port !in 1..65532) {
             showMessage("Enter the Quest IP address and UDP port first."); return
         }
+        val endpointResult = Win32CoreBridge.setQuestEndpoint(host, port)
+        if (endpointResult != 0) {
+            showMessage("Quest haptic endpoint setup failed ($endpointResult); video and controller uplink can still start.")
+        }
         if (!File(defaultRuntime, "lib/wine/aarch64-unix/ntdll.so").isFile) {
             showMessage("Import a complete Android/Bionic runtime bundle first."); return
         }
