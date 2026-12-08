@@ -1,0 +1,102 @@
+package com.androidvrhost.windows
+
+import android.util.Log
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetSocketAddress
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class QuestControllerState(
+    val sequence: Int,
+    val timestampNanos: Long,
+    val buttons: Long,
+    val leftX: Float,
+    val leftY: Float,
+    val rightX: Float,
+    val rightY: Float,
+    val headX: Float,
+    val headY: Float,
+    val headZ: Float,
+    val headW: Float
+)
+
+/** Receives Quest controller telemetry; the Wine XInput adapter consumes this state in a later integration step. */
+object QuestInputReceiver {
+    private const val TAG = "QuestInputReceiver"
+    private const val MAGIC = 0x41504349
+    private const val VERSION = 1
+    private const val TYPE_CONTROLLER = 3
+    private const val PACKET_SIZE = 58
+
+    private val running = AtomicBoolean(false)
+    @Volatile private var socket: DatagramSocket? = null
+    @Volatile var latestState: QuestControllerState? = null
+        private set
+    @Volatile var onState: ((QuestControllerState) -> Unit)? = null
+
+    @Synchronized
+    fun start(port: Int = 9945): Boolean {
+        stop()
+        if (port !in 1..65535) return false
+        return try {
+            val active = DatagramSocket(null).apply {
+                reuseAddress = true
+                bind(InetSocketAddress(port))
+                soTimeout = 1000
+            }
+            socket = active
+            latestState = null
+            running.set(true)
+            Thread({ receiveLoop(active) }, "APCVR-Quest-Input").start()
+            true
+        } catch (error: Exception) {
+            Log.e(TAG, "Could not bind Quest input UDP port $port", error)
+            stop()
+            false
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        running.set(false)
+        socket?.close()
+        socket = null
+    }
+
+    private fun receiveLoop(active: DatagramSocket) {
+        val bytes = ByteArray(128)
+        while (running.get()) {
+            try {
+                val packet = DatagramPacket(bytes, bytes.size)
+                active.receive(packet)
+                if (packet.length != PACKET_SIZE) continue
+                val input = ByteBuffer.wrap(packet.data, 0, packet.length)
+                    .order(ByteOrder.BIG_ENDIAN)
+                if (input.int != MAGIC ||
+                    (input.get().toInt() and 0xff) != VERSION ||
+                    (input.get().toInt() and 0xff) != TYPE_CONTROLLER) continue
+                val state = QuestControllerState(
+                    sequence = input.int,
+                    timestampNanos = input.long,
+                    buttons = input.long,
+                    leftX = input.float.coerceIn(-1f, 1f),
+                    leftY = input.float.coerceIn(-1f, 1f),
+                    rightX = input.float.coerceIn(-1f, 1f),
+                    rightY = input.float.coerceIn(-1f, 1f),
+                    headX = input.float,
+                    headY = input.float,
+                    headZ = input.float,
+                    headW = input.float
+                )
+                latestState = state
+                onState?.invoke(state)
+            } catch (_: java.net.SocketTimeoutException) {
+                Unit
+            } catch (error: Exception) {
+                if (running.get()) Log.w(TAG, "Quest input receive failed", error)
+            }
+        }
+    }
+}
