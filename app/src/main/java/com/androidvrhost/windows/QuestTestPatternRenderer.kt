@@ -62,7 +62,6 @@ internal class QuestTestPatternRenderer(private val target: Surface) {
         var windowSurface: EGLSurface = EGL14.EGL_NO_SURFACE
         var program = 0
         var startupReported = false
-        var success = false
         try {
             display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
             check(display != EGL14.EGL_NO_DISPLAY) { "No EGL display available" }
@@ -120,7 +119,6 @@ internal class QuestTestPatternRenderer(private val target: Surface) {
                 .put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f))
             vertices.position(0)
 
-            success = true
             startupSucceeded.set(true)
             startupReported = true
             initialized.countDown()
@@ -143,7 +141,6 @@ internal class QuestTestPatternRenderer(private val target: Surface) {
                 }
             }
         } catch (_: Exception) {
-            success = false
         } finally {
             if (!startupReported) initialized.countDown()
             if (display != EGL14.EGL_NO_DISPLAY) {
