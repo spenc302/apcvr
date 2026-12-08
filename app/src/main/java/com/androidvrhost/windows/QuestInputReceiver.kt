@@ -21,7 +21,11 @@ data class QuestControllerState(
     val headX: Float,
     val headY: Float,
     val headZ: Float,
-    val headW: Float
+    val headW: Float,
+    val leftPosX: Float, val leftPosY: Float, val leftPosZ: Float,
+    val leftQuatX: Float, val leftQuatY: Float, val leftQuatZ: Float, val leftQuatW: Float,
+    val rightPosX: Float, val rightPosY: Float, val rightPosZ: Float,
+    val rightQuatX: Float, val rightQuatY: Float, val rightQuatZ: Float, val rightQuatW: Float
 )
 
 /** Receives Quest controller telemetry; the Wine XInput adapter consumes this state in a later integration step. */
@@ -30,7 +34,7 @@ object QuestInputReceiver {
     private const val MAGIC = 0x41504349
     private const val VERSION = 1
     private const val TYPE_CONTROLLER = 3
-    private const val PACKET_SIZE = 66
+    private const val PACKET_SIZE = 122
 
     private val running = AtomicBoolean(false)
     @Volatile private var socket: DatagramSocket? = null
@@ -92,7 +96,13 @@ object QuestInputReceiver {
                     headX = input.float,
                     headY = input.float,
                     headZ = input.float,
-                    headW = input.float
+                    headW = input.float,
+                    leftPosX = input.float, leftPosY = input.float, leftPosZ = input.float,
+                    leftQuatX = input.float, leftQuatY = input.float,
+                    leftQuatZ = input.float, leftQuatW = input.float,
+                    rightPosX = input.float, rightPosY = input.float, rightPosZ = input.float,
+                    rightQuatX = input.float, rightQuatY = input.float,
+                    rightQuatZ = input.float, rightQuatW = input.float
                 )
                 latestState = state
                 onState?.invoke(state)
