@@ -115,8 +115,11 @@ internal class QuestStereoFrameRenderer(
 
             program = createProgram()
             val position = GLES20.glGetAttribLocation(program, "aPosition")
+            val texCoord = GLES20.glGetAttribLocation(program, "aTexCoord")
             val sampler = GLES20.glGetUniformLocation(program, "uTexture")
-            check(position >= 0 && sampler >= 0) { "OpenXR compositor shader is incomplete" }
+            check(position >= 0 && texCoord >= 0 && sampler >= 0) {
+                "OpenXR compositor shader is incomplete"
+            }
             val names = IntArray(1)
             GLES20.glGenTextures(1, names, 0)
             texture = names[0]
@@ -157,7 +160,7 @@ internal class QuestStereoFrameRenderer(
                     val width = mapped.getInt(8)
                     val height = mapped.getInt(12)
                     val byteCount = mapped.getInt(16)
-                    val frameId = mapped.getLong(20)
+                    val frameId = mapped.getLong(24)
                     if (magic == FRAME_MAGIC && width in 2..MAX_WIDTH &&
                         height in 2..MAX_HEIGHT && byteCount == width * height * 4 &&
                         byteCount <= MAX_FRAME_BYTES && frameId != lastFrameId) {
@@ -196,9 +199,15 @@ internal class QuestStereoFrameRenderer(
                     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
                     GLES20.glUniform1i(sampler, 0)
                     GLES20.glEnableVertexAttribArray(position)
+                    vertices.position(0)
                     GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 16, vertices)
+                    GLES20.glEnableVertexAttribArray(texCoord)
+                    vertices.position(2)
+                    GLES20.glVertexAttribPointer(texCoord, 2, GLES20.GL_FLOAT, false, 16, vertices)
+                    vertices.position(0)
                     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
                     GLES20.glDisableVertexAttribArray(position)
+                    GLES20.glDisableVertexAttribArray(texCoord)
                     check(EGL14.eglSwapBuffers(display, window)) {
                         "Could not submit stereo frame to MediaCodec"
                     }
@@ -256,7 +265,7 @@ internal class QuestStereoFrameRenderer(
     }
 
     companion object {
-        private const val HEADER_BYTES = 32
+        private const val HEADER_BYTES = 40
         private const val MAX_FRAME_BYTES = 32 * 1024 * 1024
         private const val FILE_BYTES = HEADER_BYTES + MAX_FRAME_BYTES
         private const val MAX_WIDTH = 4096
