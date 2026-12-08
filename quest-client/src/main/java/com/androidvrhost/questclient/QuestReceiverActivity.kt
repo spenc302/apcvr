@@ -39,6 +39,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     @Volatile private var pendingFormat: VideoFormat? = null
     @Volatile private var needsKeyFrame = true
     private var receiverThread: Thread? = null
+    private var openXrAttempted = false
     private var socket: DatagramSocket? = null
     private lateinit var sensorManager: SensorManager
     private var rotationSensor: Sensor? = null
@@ -143,6 +144,17 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
 
     override fun onResume() {
         super.onResume()
+        if (!openXrAttempted) {
+            openXrAttempted = true
+            Thread {
+                val xrStatus = QuestOpenXrBridge.initialize(this)
+                runOnUiThread {
+                    if (::status.isInitialized) {
+                        status.text = xrStatus + " Video receiver remains 2D until the OpenXR session/swapchain renderer is implemented."
+                    }
+                }
+            }.start()
+        }
         rotationSensor?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
@@ -464,6 +476,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     override fun onDestroy() {
         stopReceiver()
         releaseDecoder()
+        QuestOpenXrBridge.shutdown()
         super.onDestroy()
     }
 
