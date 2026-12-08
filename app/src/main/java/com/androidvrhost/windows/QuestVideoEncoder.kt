@@ -222,7 +222,14 @@ object QuestVideoEncoder {
                 index >= 0 -> {
                     try {
                         val output: ByteBuffer? = activeCodec.getOutputBuffer(index)
-                        if (output != null && info.size > 0) {
+                        // Codec configuration is already carried in the output format's
+                        // csd-0/csd-1 fields. Sending it again as a video access unit can
+                        // confuse decoders, so only forward actual encoded frames.
+                        val isCodecConfig =
+                            (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+                        val isEndOfStream =
+                            (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                        if (output != null && info.size > 0 && !isCodecConfig && !isEndOfStream) {
                             val packet = ByteArray(info.size)
                             output.position(info.offset)
                             output.limit(info.offset + info.size)
