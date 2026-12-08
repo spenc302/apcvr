@@ -25,7 +25,7 @@ object QuestControlTransport {
     private const val VERSION = 1
     private const val TYPE_CONTROLLER = 3
     private const val TYPE_HAPTIC = 4
-    private const val CONTROL_PACKET_SIZE = 60
+    private const val CONTROL_PACKET_SIZE = 58
 
     private val sequence = AtomicInteger()
     @Volatile private var target: InetAddress? = null
@@ -50,7 +50,7 @@ object QuestControlTransport {
                 try {
                     val packet = DatagramPacket(bytes, bytes.size)
                     active.receive(packet)
-                    if (packet.length < 18) continue
+                    if (packet.length < 15) continue
                     val input = ByteBuffer.wrap(packet.data, 0, packet.length)
                         .order(ByteOrder.BIG_ENDIAN)
                     if (input.int != MAGIC || input.get().toInt() != VERSION ||
