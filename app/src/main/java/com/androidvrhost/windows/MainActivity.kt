@@ -323,7 +323,7 @@ class MainActivity : Activity() {
             }
             REQUEST_WINE_CONFIG -> {
                 status.text = if (resultCode == RESULT_OK) {
-                    "Wine prefix configured for FEX ARM64EC and DXVK/VKD3D."
+                    "Wine prefix configured for FEX ARM64EC, DXVK/VKD3D, and the APCVR OpenXR runtime."
                 } else {
                     data?.getStringExtra("apcvr_error") ?: "Wine prefix configuration failed."
                 }
