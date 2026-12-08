@@ -17,17 +17,18 @@ This direction deliberately does **not** use Box64 + x86-64 Linux Wine, an x86-6
 
 ## Repository map
 
-- `app/`: Android application shell and Quest video-encoder integration.
+- `app/`: Android phone host, WineActivity integration, MediaCodec encoder, UDP transport, and JNI Vulkan-window handoff.
+- `quest-client/`: standalone Quest 2D H.264 UDP receiver prototype.
 - `runtime/`: architecture, dependency sources, build requirements, and porting status for Wine/FEX.
-- `third_party/dxvk/`: the project's DXVK fork/submodule; its Android WSI work is a prototype and still needs a Wine-compatible Android presentation bridge.
+- `third_party/dxvk/`: the project's pinned DXVK fork/submodule; the Windows ARM64EC build is intended to use Wine's Android Vulkan user-driver WSI.
 - `win32core/`: **legacy prototype only**. Its PE loader, handcrafted Win32/NT stubs, and direct DXVK export resolver are not the selected game runtime and are excluded from the Android app build.
 
 ## Important status
 
-The repository has been realigned to the ARM64 Wine + FEX design, but this is not yet a runnable Windows game runtime. The Android/Bionic Wine build, FEX ARM64EC module, Windows-format DXVK/VKD3D components, and runtime dependency closure still need successful cloud builds and packaging. The Android app shell and native process lifecycle exist, but end-to-end game execution, Vulkan/MediaCodec presentation, and Quest transport remain unvalidated. No build or device test is claimed by this documentation change.
+The repository has been realigned to the ARM64 Wine + FEX design, but this is not yet a runnable Windows game runtime. The Android app now contains a phone-to-Quest 2D H.264 test-stream path, a game-launch path that attaches the encoder native window, and an experimental Wine Android Vulkan WSI patch. The Quest receiver is a 2D prototype. The Android/Bionic Wine build, FEX ARM64EC module, Windows-format DXVK/VKD3D components, and runtime dependency closure still need successful cloud builds and packaging. Vulkan presentation, Windows game execution, stereo OpenXR, tracking, and controller input remain unvalidated or incomplete. No build or device test is claimed.
 
 Start with [runtime/README.md](runtime/README.md), then see [runtime/BUILDING.md](runtime/BUILDING.md), [runtime/architecture.md](runtime/architecture.md), and [runtime/PORTING_STATUS.md](runtime/PORTING_STATUS.md).
 
 ## Build the Android shell
 
-The Android app now has a launcher UI for importing a runtime ZIP and game executable, initializing a Wine prefix, and starting a Wine session through the Android WineActivity. The upstream WineActivity is integrated into the APK so the Android user driver can receive a Java VM and create native windows. The native JNI bridge also exposes a separate child-process lifecycle for diagnostics. The Android Vulkan WSI patch is experimental and has not yet passed a Wine build or device test. The runtime bundle is not yet complete, and Quest video/OpenXR/controller/tracking transport is not implemented. The legacy `win32core` CMake target remains excluded.
+The Android app has a launcher UI for importing a runtime ZIP and game executable, initializing a Wine prefix, starting a Wine session through WineActivity, and configuring the Quest receiver address. It can send a standalone H.264 test pattern or start a Wine game with the encoder surface attached. The Android Vulkan WSI patch attempts to route Wine Vulkan presentation to the MediaCodec surface through the JNI bridge, but this has not been compiled or device-validated. The Quest receiver currently displays a 2D stream; stereo OpenXR, tracking, and controller input remain incomplete. The legacy `win32core` CMake target remains excluded.
