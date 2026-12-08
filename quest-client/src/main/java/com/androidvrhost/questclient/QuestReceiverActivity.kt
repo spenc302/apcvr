@@ -39,6 +39,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     @Volatile private var outputSurface: Surface? = null
     @Volatile private var xrOutputSurface: Surface? = null
     @Volatile private var decoder: MediaCodec? = null
+    @Volatile private var decoderSurface: Surface? = null
+    @Volatile private var activeVideoFormat: VideoFormat? = null
     @Volatile private var pendingFormat: VideoFormat? = null
     @Volatile private var needsKeyFrame = true
     private var receiverThread: Thread? = null
@@ -498,6 +500,12 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
 
     @Synchronized
     private fun configureDecoder(format: VideoFormat, surface: Surface) {
+        val current = activeVideoFormat
+        if (decoder != null && decoderSurface === surface && current != null &&
+            current.width == format.width && current.height == format.height &&
+            current.stereoSideBySide == format.stereoSideBySide &&
+            current.csd0.contentEquals(format.csd0) &&
+            current.csd1.contentEquals(format.csd1)) return
         releaseDecoder()
         try {
             val mediaFormat = MediaFormat.createVideoFormat(
@@ -509,6 +517,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
             newDecoder.configure(mediaFormat, surface, null, 0)
             newDecoder.start()
             decoder = newDecoder
+            decoderSurface = surface
+            activeVideoFormat = format
             needsKeyFrame = true
             runOnUiThread {
                 status.text = if (format.stereoSideBySide) {
@@ -518,6 +528,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
                 }
             }
         } catch (error: Exception) {
+            decoderSurface = null
+            activeVideoFormat = null
             runOnUiThread { status.text = "Decoder setup failed: " + error.message }
         }
     }
@@ -565,6 +577,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     private fun releaseDecoder() {
         val active = decoder
         decoder = null
+        decoderSurface = null
+        activeVideoFormat = null
         if (active != null) {
             try { active.stop() } catch (_: Exception) {}
             try { active.release() } catch (_: Exception) {}
