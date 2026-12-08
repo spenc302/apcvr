@@ -277,6 +277,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
+    @Synchronized
     private fun decodeFrame(bytes: ByteArray, ptsUs: Long, flags: Int) {
         val activeDecoder = decoder ?: return
         val isKeyFrame = (flags and 1) != 0
