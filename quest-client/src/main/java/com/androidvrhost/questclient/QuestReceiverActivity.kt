@@ -5,6 +5,10 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Bundle
 import android.os.SystemClock
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.view.Surface
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -23,7 +27,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.LinkedHashMap
 
-class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
+class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventListener {
     private lateinit var status: TextView
     private lateinit var videoSurface: SurfaceView
     private lateinit var portInput: EditText
@@ -36,7 +40,9 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var needsKeyFrame = true
     private var receiverThread: Thread? = null
     private var socket: DatagramSocket? = null
-    @Volatile private var phoneAddress: InetAddress? = null
+    private lateinit var sensorManager: SensorManager
+    private var rotationSensor: Sensor? = null
+    @Volatile private var headX = 0f\n    @Volatile private var headY = 0f\n    @Volatile private var headZ = 0f\n    @Volatile private var headW = 1f\n    @Volatile private var phoneAddress: InetAddress? = null
     @Volatile private var controllerButtons = 0L
     @Volatile private var leftX = 0f
     @Volatile private var leftY = 0f
@@ -84,7 +90,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.decorView.systemUiVisibility =
+        sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
+        rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)\n            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)\n        window.decorView.systemUiVisibility =
             android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
             android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
@@ -133,6 +140,32 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
         ))
         setContentView(layout)
     }
+
+    override fun onResume() {
+        super.onResume()
+        rotationSensor?.let {
+            sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
+        }
+    }
+
+    override fun onPause() {
+        sensorManager.unregisterListener(this)
+        super.onPause()
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor.type != Sensor.TYPE_GAME_ROTATION_VECTOR &&
+            event.sensor.type != Sensor.TYPE_ROTATION_VECTOR) return
+        val quaternion = FloatArray(4)
+        SensorManager.getQuaternionFromVector(quaternion, event.values)
+        headW = quaternion[0]
+        headX = quaternion[1]
+        headY = quaternion[2]
+        headZ = quaternion[3]
+        sendControllerState()
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -207,8 +240,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
 
     private fun sendControllerState() {
         QuestControlTransport.sendControllerState(
-            controllerButtons, leftX, leftY, rightX, rightY
-        )
+            controllerButtons, leftX, leftY, rightX, rightY,\n            headX, headY, headZ, headW\n        )
     }
 
     private fun startReceiver() {
