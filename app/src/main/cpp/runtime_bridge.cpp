@@ -41,7 +41,7 @@ std::mutex g_surface_mutex;
 ANativeWindow* g_encoder_window = nullptr;
 
 std::mutex g_quest_input_mutex;
-float g_quest_input_state[26] = {};
+float g_quest_input_state[29] = {};
 
 std::mutex g_quest_endpoint_mutex;
 int g_quest_haptic_socket = -1;
@@ -424,9 +424,9 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetQuestControllerState(
     JNIEnv* env, jobject /* thiz */, jfloatArray values) {
     if (!values) return;
     const jsize length = env->GetArrayLength(values);
-    if (length < 26) return;
-    jfloat local[26] = {};
-    env->GetFloatArrayRegion(values, 0, 26, local);
+    if (length < 29) return;
+    jfloat local[29] = {};
+    env->GetFloatArrayRegion(values, 0, 29, local);
     if (env->ExceptionCheck()) return;
     std::lock_guard<std::mutex> lock(g_quest_input_mutex);
     std::memcpy(g_quest_input_state, local, sizeof(g_quest_input_state));
@@ -529,14 +529,14 @@ apcvr_send_quest_haptic(int controller, float amplitude, uint32_t duration_ms) {
 /*
  * Stable C ABI for the Wine Android driver / future XInput bridge.
  * Values: button mask, sticks/triggers, headset quaternion, then left and
- * right controller position/quaternion plus phone receive time (26 floats total).
+ * headset position, left/right controller poses, and phone receive time (29 floats total).
  */
 extern "C" __attribute__((visibility("default"))) int
 apcvr_read_quest_controller_state(float* output, size_t count) {
-    if (!output || count < 26) return -EINVAL;
+    if (!output || count < 29) return -EINVAL;
     std::lock_guard<std::mutex> lock(g_quest_input_mutex);
     std::memcpy(output, g_quest_input_state, sizeof(g_quest_input_state));
-    return 26;
+    return 29;
 }
 
 /*
