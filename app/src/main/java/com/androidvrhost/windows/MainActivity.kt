@@ -528,7 +528,7 @@ class MainActivity : Activity() {
             registryCommands.joinToString("") { command ->
                 "$command\r\nif errorlevel 1 exit /b 1\r\n"
             } +
-            "echo configured> C:\\apcvr\\prefix-configured.flag\r\n" +
+            "echo configured>C:\\apcvr\\prefix-configured.flag\r\n" +
             "if errorlevel 1 exit /b 1\r\n" +
             "exit /b 0\r\n"
         )
