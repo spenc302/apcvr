@@ -35,7 +35,7 @@ if [[ "$ACTUAL" != "$EXPECTED" ]]; then
   exit 2
 fi
 
-rm -rf "$BUILD"
+rm -rf "$BUILD" "$STAGE"
 mkdir -p "$BUILD" "$STAGE"
 meson setup "$BUILD" "$DXVK" \
   --cross-file "$CROSS" \
