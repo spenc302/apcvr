@@ -7,12 +7,13 @@ import android.view.Surface
 import java.nio.ByteBuffer
 
 /**
- * Creates the MediaCodec input Surface for the future Wine/Android graphics
- * presentation bridge.
+ * Creates the MediaCodec input Surface in the phone host process.
  *
- * The native bridge retains the ANativeWindow and exposes an acquire function
- * for Wine's Android Vulkan WSI. Vulkan presentation to MediaCodec surfaces is
- * device-dependent and remains unverified. Encoded access units are
+ * The isolated Wine process does not receive this process-local ANativeWindow.
+ * The current OpenXR path copies released eye images into a shared frame file;
+ * QuestStereoFrameRenderer consumes that file and renders into this Surface.
+ * Direct native-window attachment is reserved for the optional in-process
+ * launcher path. Encoded access units are
  * delivered through [onEncodedFrame]; codec configuration is delivered through
  * [onOutputFormatChanged]. The Quest transport layer sends them.
  */
