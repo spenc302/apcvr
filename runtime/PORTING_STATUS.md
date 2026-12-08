@@ -31,9 +31,15 @@ Last repository reconciliation: 2026-12-08.
 - [x] Extend Android CI to build both the phone APK and Quest receiver APK.
 - [ ] Confirm both APK builds pass after the Quest module was added.
 - [x] Add phone UI controls for Quest IP/port and start/stop the UDP sender and encoder.
-- [x] Add an independent MediaCodec-surface test pattern (source implementation only; not yet device-verified).
+- [x] Add an independent EGL/GLES test-pattern renderer targeting the MediaCodec input surface (source implementation only; not yet device-verified).
+- [x] Make the Quest receiver UDP port configurable so it can match the phone host's port setting.
+- [x] Serialize decoder reconfiguration, frame submission, and release across the receiver and surface lifecycle threads.
+- [x] Skip standalone codec-configuration output buffers because SPS/PPS are already carried in the codec-format message.
+- [x] Force keyframe recovery when packet assembly conflicts or video assemblies are evicted.
 - [x] Bound Quest UDP packet sizes, in-flight frame assemblies, and stale assembly lifetime.
 - [x] Add a source-level Wine Vulkan WSI route that acquires the encoder `ANativeWindow` through the native bridge.
+- [x] Stop advertising Win32/FD external-memory, semaphore, and fence interoperability until handle conversion is implemented.
+- [x] Set explicit Wine Unix/Windows DLL search paths in the Android Wine activity.
 - [x] Add a phone launcher path that starts the encoder/transport before starting a Wine game session.
 - [ ] Compile and verify the MediaCodec input surface as a Vulkan-presentable Android surface; confirm the runtime bridge symbol resolves in Wine's linker namespace.
 - [x] Add receiver-side keyframe gating and recovery after incomplete/dropped access units (periodic encoder keyframes are used; no reverse keyframe-request channel yet).
