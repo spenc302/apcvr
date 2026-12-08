@@ -31,6 +31,7 @@ object QuestVideoEncoder {
     private var nativeSurfaceAttached = false
     private var drainThread: Thread? = null
     private var testPatternRenderer: QuestTestPatternRenderer? = null
+    private var stereoFrameRenderer: QuestStereoFrameRenderer? = null
     @Volatile var testPatternError: String? = null
         private set
 
@@ -135,6 +136,26 @@ object QuestVideoEncoder {
     }
 
     @Synchronized
+    fun startStereoFrameInput(framePath: String): Boolean {
+        if (stereoFrameRenderer != null) return true
+        val target = inputSurface ?: return false
+        val renderer = QuestStereoFrameRenderer(target, framePath)
+        if (!renderer.start()) {
+            testPatternError = renderer.failureReason ?: "OpenXR stereo frame input could not start"
+            return false
+        }
+        stereoFrameRenderer = renderer
+        return true
+    }
+
+    @Synchronized
+    fun stopStereoFrameInput() {
+        val renderer = stereoFrameRenderer
+        stereoFrameRenderer = null
+        renderer?.stop()
+    }
+
+    @Synchronized
     fun stopTestPattern() {
         val renderer = testPatternRenderer
         testPatternRenderer = null
@@ -144,6 +165,7 @@ object QuestVideoEncoder {
     @Synchronized
     fun stop() {
         stopTestPattern()
+        stopStereoFrameInput()
         draining = false
 
         val worker = drainThread
