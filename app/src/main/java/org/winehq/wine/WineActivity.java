@@ -177,14 +177,6 @@ public class WineActivity extends Activity
             String error = runWine( command, env );
             if (error != null && error.length() != 0)
                 finishWine( error );
-            else
-                runOnUiThread( new Runnable() { public void run() {
-                    if (progress_dialog != null)
-                    {
-                        progress_dialog.dismiss();
-                        progress_dialog = null;
-                    }
-                }});
         }
         catch (Throwable error)
         {
@@ -854,7 +846,11 @@ public class WineActivity extends Activity
     {
         Log.i( LOGTAG, String.format( "create desktop view %08x", hwnd ));
         setContentView( new TopView( this, hwnd ));
-        progress_dialog.dismiss();
+        if (progress_dialog != null)
+        {
+            progress_dialog.dismiss();
+            progress_dialog = null;
+        }
         wine_config_changed( getResources().getConfiguration().densityDpi );
     }
 
