@@ -28,6 +28,18 @@ data class QuestControllerState(
     val rightQuatX: Float, val rightQuatY: Float, val rightQuatZ: Float, val rightQuatW: Float
 )
 
+{
+    fun toNativeArray(): FloatArray = floatArrayOf(
+        buttons.toFloat(),
+        leftX, leftY, rightX, rightY, leftTrigger, rightTrigger,
+        headX, headY, headZ, headW,
+        leftPosX, leftPosY, leftPosZ,
+        leftQuatX, leftQuatY, leftQuatZ, leftQuatW,
+        rightPosX, rightPosY, rightPosZ,
+        rightQuatX, rightQuatY, rightQuatZ, rightQuatW
+    )
+}
+
 /** Receives Quest controller telemetry; the Wine XInput adapter consumes this state in a later integration step. */
 object QuestInputReceiver {
     private const val TAG = "QuestInputReceiver"
