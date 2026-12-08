@@ -130,6 +130,39 @@ game button. The Quest XInput state channel uses a file-backed shared mapping
 and direct UDP haptics so it also works when Wine runs as a separate process.
 The runtime bundle and either launch path remain unvalidated on device.
 
+### Wine process and signal-thread startup
+
+The pinned Android/Bionic Wine entry point is invoked synchronously from a
+background Java thread through `wine_init`. Wine's ARM64 startup order is
+preserved: `start_main_thread` allocates the first TEB, calls
+`signal_init_threading`, initializes the server connection and per-thread
+pipes, maps the shared process state, loads ntdll, and calls
+`server_init_process_done`. That completion routine installs the process
+signal handlers, completes the wineserver handshake, and transfers control
+through the ARM64 assembly `signal_start_thread` trampoline. The trampoline
+builds the initial syscall frame on Wine's kernel stack and enters
+`RtlUserThreadStart` through Wine's syscall dispatcher.
+
+There is no separate ARM64 signal thread in this Wine path:
+`signal_init_threading` is intentionally empty in `signal_arm64.c`.
+Signal handling is installed per process by `signal_init_process`, while
+`init_thread_pipe` installs each Wine thread's alternate signal stack and
+creates its server reply/wait pipes. Additional Windows threads are backed by
+pthreads using Wine-allocated TEB and kernel-stack memory; `start_thread`
+registers the TEB/TLS state, performs `server_init_thread`, and enters the
+same architecture-specific signal trampoline. Android integration must retain
+this order and must not substitute a generic Java or pthread entrypoint for
+Wine's context setup.
+
+Wine's normal last-thread shutdown reaches `exit_process` and
+`process_exit_wrapper`, which calls native `exit()`. Since the Wine Activity
+runs in the dedicated Android `:wine` process, the process can disappear
+without delivering an Activity result to the phone host. APCVR therefore
+records a small app-private Wine session state file and has MainActivity monitor
+the isolated process by PID/name. Once it exits or reports a startup failure,
+the host requests wineserver shutdown and stops the Quest stream. This source
+lifecycle integration has not yet been built or exercised on device.
+
 The encoder surface must be treated as an external producer surface with
 explicit ownership. Verify Vulkan surface support. If direct presentation is
 unavailable, implement a GPU copy/interop stage into a Vulkan-presentable
