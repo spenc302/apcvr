@@ -162,7 +162,7 @@ const unixlib_entry_t __wine_unix_call_funcs[] =
     set_quest_haptic,
 };
 
-C_ASSERT(ARRAY_SIZE(__wine_unix_call_funcs) == unix_xinput_funcs_count);
+C_ASSERT(ARRAYSIZE(__wine_unix_call_funcs) == unix_xinput_funcs_count);
 '''
 (root / "dlls/xinput1_3/unixlib.c").write_text(unix_source)
 
