@@ -175,14 +175,12 @@ bool read_tracking(float (&values)[kTrackingFloats])
     if (!map_tracking()) return false;
     for (unsigned attempt = 0; attempt < 8; ++attempt)
     {
-        LONG before = InterlockedCompareExchange(
-            const_cast<volatile LONG*>(&g_tracking->sequence), 0, 0);
+        const LONG before = g_tracking->sequence;
         if (before & 1) continue;
         MemoryBarrier();
         std::memcpy(values, g_tracking->values, sizeof(values));
         MemoryBarrier();
-        LONG after = InterlockedCompareExchange(
-            const_cast<volatile LONG*>(&g_tracking->sequence), 0, 0);
+        const LONG after = g_tracking->sequence;
         if (before == after && !(after & 1))
         {
             const double stamp = values[28];
@@ -481,7 +479,8 @@ XrResult XRAPI_CALL xrEnumerateInstanceExtensionProperties(
 
 XrResult XRAPI_CALL xrCreateInstance(const XrInstanceCreateInfo* info, XrInstance* output)
 {
-    if (!info || !output || info->type != XR_TYPE_INSTANCE_CREATE_INFO)
+    if (!info || !output || info->type != XR_TYPE_INSTANCE_CREATE_INFO ||
+        (info->enabledExtensionCount && !info->enabledExtensionNames))
         return XR_ERROR_VALIDATION_FAILURE;
     if (XR_VERSION_MAJOR(info->applicationInfo.apiVersion) != 1)
         return XR_ERROR_API_VERSION_UNSUPPORTED;
@@ -658,7 +657,12 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
     session->device = binding->device;
     session->device->AddRef();
     session->device->GetImmediateContext(&session->context);
-    if (!session->context) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    if (!session->context)
+    {
+        session->device->Release();
+        session->device = nullptr;
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
     XrSession handle = session.release();
     instance->sessions.push_back(handle);
     queue_event(handle, XR_SESSION_STATE_READY);
@@ -789,6 +793,7 @@ XrResult XRAPI_CALL xrLocateViews(
     uint32_t capacity, uint32_t* count, XrView* views)
 {
     if (!session || !info || !viewState || !count ||
+        viewState->type != XR_TYPE_VIEW_STATE ||
         info->viewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO)
         return XR_ERROR_VALIDATION_FAILURE;
     *count = 2;
@@ -992,6 +997,7 @@ XrResult XRAPI_CALL xrAcquireSwapchainImage(
     if (!swapchain || !info || !index || info->type != XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO)
         return XR_ERROR_VALIDATION_FAILURE;
     if (swapchain->acquiredImage != UINT32_MAX) return XR_ERROR_CALL_ORDER_INVALID;
+    swapchain->lastReleasedImage = UINT32_MAX;
     swapchain->acquiredImage = swapchain->nextImage++ % static_cast<uint32_t>(swapchain->images.size());
     *index = swapchain->acquiredImage;
     return XR_SUCCESS;
@@ -1112,11 +1118,16 @@ XrResult XRAPI_CALL xrSuggestInteractionProfileBindings(
 XrResult XRAPI_CALL xrAttachSessionActionSets(
     XrSession session, const XrSessionActionSetsAttachInfo* info)
 {
-    if (!session || !info || info->type != XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO)
+    if (!session || !info || info->type != XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO ||
+        (info->countActionSets && !info->actionSets))
         return XR_ERROR_VALIDATION_FAILURE;
     if (!session->actionSets.empty()) return XR_ERROR_ACTIONSETS_ALREADY_ATTACHED;
     for (uint32_t i = 0; i < info->countActionSets; ++i)
+    {
+        if (!info->actionSets[i] || info->actionSets[i]->instance != session->instance)
+            return XR_ERROR_HANDLE_INVALID;
         session->actionSets.push_back(info->actionSets[i]);
+    }
     return XR_SUCCESS;
 }
 
@@ -1349,7 +1360,18 @@ extern "C" XrResult XRAPI_CALL xrNegotiateLoaderRuntimeInterface(
     return XR_SUCCESS;
 }
 
-BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID)
+BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID)
 {
+    if (reason == DLL_PROCESS_DETACH)
+    {
+        if (g_tracking) UnmapViewOfFile(g_tracking);
+        if (g_trackingMapping) CloseHandle(g_trackingMapping);
+        if (g_trackingFile != INVALID_HANDLE_VALUE) CloseHandle(g_trackingFile);
+        if (g_frameMemory) UnmapViewOfFile(g_frameMemory);
+        if (g_frameMapping) CloseHandle(g_frameMapping);
+        if (g_frameFile != INVALID_HANDLE_VALUE) CloseHandle(g_frameFile);
+        if (g_hapticSocket != INVALID_SOCKET) closesocket(g_hapticSocket);
+        if (g_winsockReady) WSACleanup();
+    }
     return TRUE;
 }
