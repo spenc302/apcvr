@@ -21,6 +21,7 @@ object Win32CoreBridge {
     ): Int
     external fun nativeStopGame(): Int
     external fun nativeInitializePrefix(runtimePath: String, prefixPath: String): Int
+    external fun nativeTerminateWineSession(runtimePath: String, prefixPath: String): Int
     external fun nativeSetEncoderSurface(surface: Surface?): Boolean
     private external fun nativeSetQuestControllerState(values: FloatArray)
     private external fun nativeSetQuestEndpoint(host: String, videoPort: Int): Int
@@ -99,6 +100,17 @@ object Win32CoreBridge {
         check(loaded) { "APCVR native host bridge is not initialized" }
         val runtime = runtimeDirectory ?: return -22
         return nativeInitializePrefix(runtime, prefixPath)
+    }
+
+    fun terminateWineSession(prefixPath: String): Int {
+        if (!loaded) return -22
+        val runtime = runtimeDirectory ?: return -22
+        return try {
+            nativeTerminateWineSession(runtime, prefixPath)
+        } catch (error: UnsatisfiedLinkError) {
+            Log.e(TAG, "Wine session shutdown JNI method unavailable", error)
+            -38
+        }
     }
 
     fun stopGame(): Int {
