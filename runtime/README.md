@@ -59,11 +59,35 @@ and override rules. VKD3D-Proton is the corresponding D3D12 path.
 
 The project's DXVK Android WSI work remains prototype code; the intended
 Windows ARM64EC graphics path is through Wine's Android Vulkan user driver.
-APCVR now includes source patches to acquire the MediaCodec encoder window
-from the JNI host library, but the Wine driver and MediaCodec/Vulkan
-presentation have not been compiled or device-validated. Android ELF DXVK
-libraries and Windows ARM64EC DXVK DLLs are different artifacts and must never
-be interchanged or loaded through the old custom import resolver.
+APCVR includes source patches to acquire the MediaCodec encoder window from
+the JNI host library, but the Wine driver and MediaCodec/Vulkan presentation
+have not been compiled or device-validated. Android ELF DXVK libraries and
+Windows ARM64EC DXVK DLLs are different artifacts and must never be
+interchanged or loaded through the old custom import resolver.
+
+## Windows OpenXR runtime provider
+
+The repository includes an initial Windows ARM64EC OpenXR runtime under
+`openxr_provider/`. Its runtime manifest is installed into the Wine prefix
+and registered at
+`HKLM\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime`. The provider
+negotiates with the Windows OpenXR loader and advertises
+`XR_KHR_D3D11_enable`.
+
+The first graphics binding creates D3D11 stereo swapchain textures. At
+`xrEndFrame`, it copies the two released projection images into a side-by-side
+RGBA shared-frame file. The Android app's EGL renderer consumes that file and
+submits the frame to the MediaCodec input surface. Quest tracking, action
+states, and haptic return use the existing phone/Quest tracking transport.
+
+This is an experimental first implementation, not a complete production
+runtime. It currently supports D3D11 only, uses synchronous CPU readback, and
+does not yet support D3D12 or Vulkan OpenXR graphics bindings. Some optional
+OpenXR extensions and game-specific runtime behaviors are also not yet
+implemented. The provider and its Android frame consumer have not been built
+or device-validated. The ARM64EC provider build is
+`runtime/build_openxr_provider.sh`; the Colab and manual full-build
+orchestration include it before runtime packaging.
 
 ## Android host boundary
 
@@ -79,14 +103,20 @@ Define a narrow host bridge for:
 - Quest transport, controller input, and haptics;
 - filesystem/prefix paths, process lifecycle, and logs.
 
+The Quest Android client has its own OpenXR session and per-eye swapchains. It
+receives the phone's encoded side-by-side stream and samples the left/right
+halves into the corresponding eye images. The phone-side Windows provider
+supplies the game-facing OpenXR API; these are separate runtime roles.
+
 The bridge must respect Android ABI and synchronization/lifetime rules. The
 Bionic-versus-glibc runtime strategy is selected in favor of Bionic Wine; the
 remaining gate is compiling and validating the chosen source path. A MediaCodec
 `createInputSurface()` is not automatically Vulkan-presentable: query
 presentation support and implement a tested intermediate image-copy or
-EGL/GLES bridge if direct presentation is unsupported. The Quest client
-currently implements a 2D UDP/H.264 receiver only; stereo OpenXR, tracking,
-controller input, and haptics remain outstanding.
+EGL/GLES bridge if direct presentation is unsupported. The Quest client implements OpenXR stereo composition, headset/controller
+tracking, and haptic return. The Windows game-facing provider now has an
+experimental D3D11 stereo path, but D3D12/Vulkan graphics bindings, GPU
+interop, and device validation remain outstanding.
 
 ## Runtime ownership rules
 
@@ -105,6 +135,7 @@ controller input, and haptics remain outstanding.
 
 No completed Wine/FEX runtime package or Windows-format DXVK/VKD3D package is
 currently produced by this repository. Source implementations exist for the
-Android Wine host, Vulkan-to-encoder native-window handoff, and 2D Quest video
-transport, but none has been built or device-validated. No build or device
-test is claimed.
+Android Wine host, the Windows ARM64EC OpenXR D3D11 provider, the D3D11
+swapchain-to-EGL shared-frame bridge, Vulkan-to-encoder native-window handoff,
+and Quest stereo transport. None has been built or device-validated. No build
+or device test is claimed.
