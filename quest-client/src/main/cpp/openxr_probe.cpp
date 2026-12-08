@@ -41,6 +41,8 @@ struct ControllerState {
 };
 std::mutex g_input_mutex;
 ControllerState g_controller_state;
+std::mutex g_video_surface_mutex;
+jobject g_video_surface_texture_global = nullptr;
 std::atomic<bool> g_actions_active{false};
 std::atomic<bool> g_stereo_side_by_side{false};
 std::atomic<uint32_t> g_pending_haptics{0};
@@ -428,6 +430,10 @@ bool create_decoder_surface(JNIEnv* env, jobject activity,
 
     *surface_texture_global = env->NewGlobalRef(texture_object);
     *surface_global = env->NewGlobalRef(surface_object);
+    if (*surface_texture_global) {
+        std::lock_guard<std::mutex> lock(g_video_surface_mutex);
+        g_video_surface_texture_global = *surface_texture_global;
+    }
     jclass activity_class = env->GetObjectClass(activity);
     jmethodID callback = activity_class ? env->GetMethodID(
         activity_class, "onOpenXrVideoSurfaceReady", "(Landroid/view/Surface;)V") : nullptr;
@@ -934,6 +940,11 @@ void render_loop(XrInstance instance, XrSystemId system_id, JavaVM* vm, jobject 
             jni_env->DeleteGlobalRef(video_surface_global);
         }
         if (video_texture_global) {
+            {
+                std::lock_guard<std::mutex> lock(g_video_surface_mutex);
+                if (g_video_surface_texture_global == video_texture_global)
+                    g_video_surface_texture_global = nullptr;
+            }
             jclass texture_class = jni_env->GetObjectClass(video_texture_global);
             jmethodID release = jni_env->GetMethodID(texture_class, "release", "()V");
             if (release) jni_env->CallVoidMethod(video_texture_global, release);
@@ -1062,6 +1073,29 @@ Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeInitialize(
     return env->NewStringUTF(g_render_status.c_str());
 }
 
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeSetVideoSurfaceSize(
+    JNIEnv* env, jobject /* thiz */, jint width, jint height) {
+    if (width <= 0 || height <= 0 || width > 4096 || height > 4096)
+        return JNI_FALSE;
+    jobject texture = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_video_surface_mutex);
+        if (g_video_surface_texture_global)
+            texture = env->NewLocalRef(g_video_surface_texture_global);
+    }
+    if (!texture) return JNI_FALSE;
+    jclass texture_class = env->GetObjectClass(texture);
+    jmethodID set_size = texture_class ? env->GetMethodID(
+        texture_class, "setDefaultBufferSize", "(II)V") : nullptr;
+    if (set_size) env->CallVoidMethod(texture, set_size, width, height);
+    const bool ok = set_size && !env->ExceptionCheck();
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (texture_class) env->DeleteLocalRef(texture_class);
+    env->DeleteLocalRef(texture);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativeSetStereoSideBySide(
