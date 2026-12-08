@@ -45,8 +45,14 @@ object QuestVideoEncoder {
         iFrameIntervalSeconds: Int = 1,
         attachNativeWindow: Boolean = true
     ): Boolean {
-        if (codec != null)
+        if (codec != null) {
+            if (attachNativeWindow && !nativeSurfaceAttached) {
+                val existingSurface = inputSurface ?: return false
+                if (!Win32CoreBridge.setEncoderSurface(existingSurface)) return false
+                nativeSurfaceAttached = true
+            }
             return true
+        }
 
         require(width > 0 && height > 0)
         require(bitRate > 0 && frameRate > 0)
