@@ -91,6 +91,7 @@ internal class QuestStereoFrameRenderer(
                 EGL14.EGL_ALPHA_SIZE, 8,
                 EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
                 EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT,
+                EGL_RECORDABLE_ANDROID, 1,
                 EGL14.EGL_NONE
             )
             val configs = arrayOfNulls<EGLConfig>(1)
@@ -156,7 +157,7 @@ internal class QuestStereoFrameRenderer(
             while (running.get()) {
                 var frameUpdated = false
                 val firstSequence = mapped.getInt(0)
-                if (firstSequence >= 0 && (firstSequence and 1) == 0) {
+                if ((firstSequence and 1) == 0) {
                     val magic = mapped.getInt(4)
                     val width = mapped.getInt(8)
                     val height = mapped.getInt(12)
@@ -273,6 +274,7 @@ internal class QuestStereoFrameRenderer(
         private const val MAX_WIDTH = 4096
         private const val MAX_HEIGHT = 2048
         private const val FRAME_MAGIC = 0x41504358
+        private const val EGL_RECORDABLE_ANDROID = 0x3142
 
         private const val VERTEX_SHADER = """
             attribute vec2 aPosition;
