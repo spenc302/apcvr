@@ -100,7 +100,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         val width: Int,
         val height: Int,
         val csd0: ByteArray,
-        val csd1: ByteArray
+        val csd1: ByteArray,
+        val stereoSideBySide: Boolean
     )
 
     private class Assembly(
@@ -456,7 +457,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
 
         val assembly = complete.first
         if (complete.third == TYPE_FORMAT) {
-            parseFormat(complete.second)?.let { format ->
+            parseFormat(complete.second, assembly.flags)?.let { format ->
                 pendingFormat = format
                 (xrOutputSurface ?: outputSurface)?.let { configureDecoder(format, it) }
             }
@@ -465,7 +466,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         }
     }
 
-    private fun parseFormat(bytes: ByteArray): VideoFormat? {
+    private fun parseFormat(bytes: ByteArray, flags: Int): VideoFormat? {
         return try {
             val input = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
             val width = input.int
@@ -478,7 +479,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
             val csd1Size = input.int
             if (csd1Size < 0 || csd1Size > input.remaining()) return null
             val csd1 = ByteArray(csd1Size).also { input.get(it) }
-            VideoFormat(width, height, csd0, csd1)
+            VideoFormat(width, height, csd0, csd1, (flags and FORMAT_FLAG_STEREO_SBS) != 0)
         } catch (_: Exception) {
             null
         }
@@ -499,7 +500,11 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
             decoder = newDecoder
             needsKeyFrame = true
             runOnUiThread {
-                status.text = "Receiving " + format.width + "×" + format.height + " video from phone"
+                status.text = if (format.stereoSideBySide) {
+                    "Receiving side-by-side stereo " + format.width + "×" + format.height + " from phone"
+                } else {
+                    "Receiving mono mirror " + format.width + "×" + format.height + " from phone"
+                }
             }
         } catch (error: Exception) {
             runOnUiThread { status.text = "Decoder setup failed: " + error.message }
@@ -568,6 +573,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         private const val VERSION = 1
         private const val TYPE_FORMAT = 1
         private const val TYPE_VIDEO = 2
+        private const val FORMAT_FLAG_STEREO_SBS = 1
         private const val HEADER_SIZE = 26
         private const val MAX_VIDEO_DIMENSION = 4096
         private const val MAX_PACKET_BYTES = 1174
