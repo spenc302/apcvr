@@ -51,6 +51,9 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     @Volatile private var headY = 0f
     @Volatile private var headZ = 0f
     @Volatile private var headW = 1f
+    @Volatile private var headPosX = 0f
+    @Volatile private var headPosY = 0f
+    @Volatile private var headPosZ = 0f
     @Volatile private var phoneAddress: InetAddress? = null
     @Volatile private var controlStarted = false
     @Volatile private var controllerButtons = 0L
@@ -78,18 +81,19 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     private val xrInputPoller = object : Runnable {
         override fun run() {
             val state = QuestOpenXrBridge.pollControllerState()
-            if (state.size >= 25) {
+            if (state.size >= 28) {
                 controllerButtons = state[0].toLong()
                 leftX = state[1]; leftY = state[2]
                 rightX = state[3]; rightY = state[4]
                 leftTrigger = state[5]; rightTrigger = state[6]
                 headX = state[7]; headY = state[8]; headZ = state[9]; headW = state[10]
-                leftPosX = state[11]; leftPosY = state[12]; leftPosZ = state[13]
-                leftQuatX = state[14]; leftQuatY = state[15]
-                leftQuatZ = state[16]; leftQuatW = state[17]
-                rightPosX = state[18]; rightPosY = state[19]; rightPosZ = state[20]
-                rightQuatX = state[21]; rightQuatY = state[22]
-                rightQuatZ = state[23]; rightQuatW = state[24]
+                headPosX = state[11]; headPosY = state[12]; headPosZ = state[13]
+                leftPosX = state[14]; leftPosY = state[15]; leftPosZ = state[16]
+                leftQuatX = state[17]; leftQuatY = state[18]
+                leftQuatZ = state[19]; leftQuatW = state[20]
+                rightPosX = state[21]; rightPosY = state[22]; rightPosZ = state[23]
+                rightQuatX = state[24]; rightQuatY = state[25]
+                rightQuatZ = state[26]; rightQuatW = state[27]
                 sendControllerState()
             }
             if (activityResumed) xrInputHandler.postDelayed(this, 16)
@@ -322,6 +326,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         QuestControlTransport.sendControllerState(
             controllerButtons, leftX, leftY, rightX, rightY,
             leftTrigger, rightTrigger, headX, headY, headZ, headW,
+            headPosX, headPosY, headPosZ,
             leftPosX, leftPosY, leftPosZ, leftQuatX, leftQuatY, leftQuatZ, leftQuatW,
             rightPosX, rightPosY, rightPosZ, rightQuatX, rightQuatY, rightQuatZ, rightQuatW
         )
