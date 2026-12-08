@@ -48,6 +48,32 @@ WoW64 module (experimental). The ARM64EC module must be installed into the
 Bionic Wine prefix and verified by actually launching a minimal x86-64 Windows
 program; successful compilation alone is not runtime validation.
 
+## Windows OpenXR provider (ARM64EC)
+
+The phone-side Windows OpenXR runtime is built as a Windows ARM64EC DLL
+against the pinned Khronos OpenXR SDK headers. It requires the same
+host-matched llvm-mingw toolchain used by the FEX ARM64EC build.
+
+After `runtime/build_fex_modules.sh` has unpacked the toolchain, run:
+
+```bash
+export LLVM_MINGW_BIN="$PWD/runtime/work/fex-arm64ec/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64/bin"
+bash runtime/build_openxr_provider.sh
+```
+
+The provider script checks out the exact OpenXR SDK commit in
+`sources.lock.json`, cross-compiles `openxr_apcvr.dll`, checks its PE
+machine type, and stages the DLL plus runtime manifest under
+`runtime/stage/openxr-apcvr/lib/apcvr-dlls`. The full runtime bundle step
+requires this stage and includes the provider and SDK license.
+
+The runtime manifest is copied into the Wine prefix beside the DLL and
+registered as the active Windows OpenXR runtime. The first implementation
+advertises `XR_KHR_D3D11_enable`, creates D3D11 stereo swapchains, and uses
+CPU readback into a shared RGBA frame file consumed by the Android EGL
+encoder renderer. D3D12/Vulkan bindings and GPU interop are not implemented.
+No provider build or runtime validation has been performed yet.
+
 ## Glibc reference build (not the Android target)
 
 ## Pinned source inputs
