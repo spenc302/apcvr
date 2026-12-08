@@ -23,11 +23,13 @@ and stages the result in `runtime/stage/android-bionic-wine`. The Termux
 sysroot archive is large (about 1.2 GB), so allow substantial disk space and
 download time.
 
-This build currently disables Wine's own `wineandroid.drv` and removes the
-upstream Termux-specific absolute RPATH. APCVR must provide its own Android
-window/input bridge and runtime `LD_LIBRARY_PATH`. The build does not yet
-include FEX, DXVK, VKD3D-Proton, or the complete dependency closure, and it
-does not make game launch functional.
+The APCVR patch re-enables Wine's `wineandroid.drv` and adds a
+`VK_KHR_android_surface` implementation that can acquire the encoder window
+through the app's JNI bridge. The build also replaces the upstream
+Termux-specific absolute RPATH with relocatable paths. These changes are
+source-level only and still need to compile and be validated together on
+Android. The build does not include FEX, DXVK, VKD3D-Proton, or the complete
+dependency closure, and it does not yet make game launch functional.
 
 ## FEX ARM64EC module build
 
