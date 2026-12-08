@@ -6,6 +6,8 @@ import android.media.MediaFormat
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.Surface
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.Button
@@ -34,6 +36,12 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
     @Volatile private var needsKeyFrame = true
     private var receiverThread: Thread? = null
     private var socket: DatagramSocket? = null
+    @Volatile private var phoneAddress: InetAddress? = null
+    @Volatile private var controllerButtons = 0L
+    @Volatile private var leftX = 0f
+    @Volatile private var leftY = 0f
+    @Volatile private var rightX = 0f
+    @Volatile private var rightY = 0f
 
     private data class VideoFormat(
         val width: Int,
@@ -151,6 +159,58 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
         releaseDecoder()
     }
 
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.source and android.view.InputDevice.SOURCE_JOYSTICK != 0 &&
+            event.action == MotionEvent.ACTION_MOVE) {
+            leftX = event.getAxisValue(MotionEvent.AXIS_X)
+            leftY = event.getAxisValue(MotionEvent.AXIS_Y)
+            rightX = event.getAxisValue(MotionEvent.AXIS_Z)
+            rightY = event.getAxisValue(MotionEvent.AXIS_RZ)
+            sendControllerState()
+            return true
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val bit = controllerButtonBit(keyCode) ?: return super.onKeyDown(keyCode, event)
+        controllerButtons = controllerButtons or bit
+        sendControllerState()
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        val bit = controllerButtonBit(keyCode) ?: return super.onKeyUp(keyCode, event)
+        controllerButtons = controllerButtons and bit.inv()
+        sendControllerState()
+        return true
+    }
+
+    private fun controllerButtonBit(keyCode: Int): Long? = when (keyCode) {
+        KeyEvent.KEYCODE_BUTTON_A -> 1L shl 0
+        KeyEvent.KEYCODE_BUTTON_B -> 1L shl 1
+        KeyEvent.KEYCODE_BUTTON_X -> 1L shl 2
+        KeyEvent.KEYCODE_BUTTON_Y -> 1L shl 3
+        KeyEvent.KEYCODE_BUTTON_L1 -> 1L shl 4
+        KeyEvent.KEYCODE_BUTTON_R1 -> 1L shl 5
+        KeyEvent.KEYCODE_BUTTON_THUMBL -> 1L shl 6
+        KeyEvent.KEYCODE_BUTTON_THUMBR -> 1L shl 7
+        KeyEvent.KEYCODE_BUTTON_START -> 1L shl 8
+        KeyEvent.KEYCODE_BUTTON_SELECT -> 1L shl 9
+        KeyEvent.KEYCODE_DPAD_UP -> 1L shl 10
+        KeyEvent.KEYCODE_DPAD_DOWN -> 1L shl 11
+        KeyEvent.KEYCODE_DPAD_LEFT -> 1L shl 12
+        KeyEvent.KEYCODE_DPAD_RIGHT -> 1L shl 13
+        else -> null
+    }
+
+    private fun sendControllerState() {
+        QuestControlTransport.sendControllerState(
+            controllerButtons, leftX, leftY, rightX, rightY
+        )
+    }
+
     private fun startReceiver() {
         if (running) return
         running = true
@@ -161,6 +221,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
         running = false
         socket?.close()
         socket = null
+        phoneAddress = null
+        QuestControlTransport.stop()
         receiverThread?.join(500)
         receiverThread = null
         synchronized(assemblies) { assemblies.clear() }
@@ -199,6 +261,11 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
             try {
                 val packet = DatagramPacket(buffer, buffer.size)
                 activeSocket.receive(packet)
+                if (packet.address != phoneAddress) {
+                    phoneAddress = packet.address
+                    QuestControlTransport.start(this, packet.address, receiverPort)
+                    runOnUiThread { status.text = "Phone connected: ${packet.address.hostAddress}. Video UDP $receiverPort; controller uplink ${receiverPort + 1}." }
+                }
                 handlePacket(packet.data, packet.length)
             } catch (_: java.net.SocketTimeoutException) {
                 Unit
