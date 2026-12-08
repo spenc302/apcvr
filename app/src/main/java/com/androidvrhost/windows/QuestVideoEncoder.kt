@@ -29,7 +29,6 @@ object QuestVideoEncoder {
 
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
-    private var nativeSurfaceAttached = false
     private var drainThread: Thread? = null
     private var testPatternRenderer: QuestTestPatternRenderer? = null
     private var stereoFrameRenderer: QuestStereoFrameRenderer? = null
@@ -42,17 +41,9 @@ object QuestVideoEncoder {
         height: Int,
         bitRate: Int,
         frameRate: Int = 72,
-        iFrameIntervalSeconds: Int = 1,
-        attachNativeWindow: Boolean = true
+        iFrameIntervalSeconds: Int = 1
     ): Boolean {
-        if (codec != null) {
-            if (attachNativeWindow && !nativeSurfaceAttached) {
-                val existingSurface = inputSurface ?: return false
-                if (!Win32CoreBridge.setEncoderSurface(existingSurface)) return false
-                nativeSurfaceAttached = true
-            }
-            return true
-        }
+        if (codec != null) return true
 
         require(width > 0 && height > 0)
         require(bitRate > 0 && frameRate > 0)
@@ -83,17 +74,6 @@ object QuestVideoEncoder {
             createdSurface = newSurface
             newCodec.start()
 
-            // Install the native window before launching DXVK/game rendering.
-            if (attachNativeWindow) {
-                if (!Win32CoreBridge.setEncoderSurface(newSurface)) {
-                    newCodec.stop()
-                    newCodec.release()
-                    newSurface.release()
-                    return false
-                }
-                nativeSurfaceAttached = true
-            }
-
             codec = newCodec
             inputSurface = newSurface
             draining = true
@@ -106,10 +86,6 @@ object QuestVideoEncoder {
 
             true
         } catch (error: Exception) {
-            if (nativeSurfaceAttached) {
-                try { Win32CoreBridge.setEncoderSurface(null) } catch (_: Exception) {}
-                nativeSurfaceAttached = false
-            }
             try {
                 createdCodec?.stop()
             } catch (_: Exception) {
@@ -177,12 +153,6 @@ object QuestVideoEncoder {
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             }
-        }
-
-        // Clear DXVK's retained ANativeWindow before releasing the Java Surface.
-        if (nativeSurfaceAttached) {
-            Win32CoreBridge.setEncoderSurface(null)
-            nativeSurfaceAttached = false
         }
 
         val activeCodec = codec
