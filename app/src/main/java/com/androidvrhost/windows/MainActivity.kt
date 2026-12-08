@@ -450,6 +450,10 @@ class MainActivity : Activity() {
     }
 
     private fun startWineActivity(target: String) {
+        if (wineMonitorActive) {
+            showMessage("A Wine session is already active.")
+            return
+        }
         if (!File(defaultRuntime, "lib/wine/aarch64-unix/ntdll.so").isFile) {
             showMessage("Import a complete Android/Bionic runtime bundle first.")
             return
