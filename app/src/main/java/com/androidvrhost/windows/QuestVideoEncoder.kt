@@ -31,6 +31,7 @@ object QuestVideoEncoder {
 
     private var codec: MediaCodec? = null
     private var inputSurface: Surface? = null
+    private var nativeSurfaceAttached = false
     private var drainThread: Thread? = null
     @Volatile private var patternRunning = false
     private var patternThread: Thread? = null
@@ -41,7 +42,8 @@ object QuestVideoEncoder {
         height: Int,
         bitRate: Int,
         frameRate: Int = 72,
-        iFrameIntervalSeconds: Int = 1
+        iFrameIntervalSeconds: Int = 1,
+        attachNativeWindow: Boolean = true
     ): Boolean {
         if (codec != null)
             return true
@@ -76,11 +78,14 @@ object QuestVideoEncoder {
             newCodec.start()
 
             // Install the native window before launching DXVK/game rendering.
-            if (!Win32CoreBridge.setEncoderSurface(newSurface)) {
-                newCodec.stop()
-                newCodec.release()
-                newSurface.release()
-                return false
+            if (attachNativeWindow) {
+                if (!Win32CoreBridge.setEncoderSurface(newSurface)) {
+                    newCodec.stop()
+                    newCodec.release()
+                    newSurface.release()
+                    return false
+                }
+                nativeSurfaceAttached = true
             }
 
             codec = newCodec
@@ -95,9 +100,9 @@ object QuestVideoEncoder {
 
             true
         } catch (error: Exception) {
-            try {
-                Win32CoreBridge.setEncoderSurface(null)
-            } catch (_: Exception) {
+            if (nativeSurfaceAttached) {
+                try { Win32CoreBridge.setEncoderSurface(null) } catch (_: Exception) {}
+                nativeSurfaceAttached = false
             }
             try {
                 createdCodec?.stop()
@@ -170,7 +175,10 @@ object QuestVideoEncoder {
         }
 
         // Clear DXVK's retained ANativeWindow before releasing the Java Surface.
-        Win32CoreBridge.setEncoderSurface(null)
+        if (nativeSurfaceAttached) {
+            Win32CoreBridge.setEncoderSurface(null)
+            nativeSurfaceAttached = false
+        }
 
         inputSurface?.release()
         inputSurface = null
