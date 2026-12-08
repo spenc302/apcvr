@@ -28,6 +28,26 @@ object QuestOpenXrBridge {
         }
     }
 
+    fun pollControllerState(): FloatArray {
+        if (!loaded) return FloatArray(25)
+        return try {
+            nativePollControllerState() ?: FloatArray(25)
+        } catch (error: UnsatisfiedLinkError) {
+            Log.e(TAG, "OpenXR controller state entry point unavailable", error)
+            FloatArray(25)
+        }
+    }
+
+    fun queueHaptic(controller: Int, amplitude: Float, durationMs: Long): Boolean {
+        if (!loaded) return false
+        return try {
+            nativeQueueHaptic(controller, amplitude, durationMs)
+        } catch (error: UnsatisfiedLinkError) {
+            Log.e(TAG, "OpenXR haptic entry point unavailable", error)
+            false
+        }
+    }
+
     @Synchronized
     fun shutdown() {
         if (!loaded) return
@@ -39,5 +59,7 @@ object QuestOpenXrBridge {
     }
 
     private external fun nativeInitialize(activity: Activity): String
+    private external fun nativePollControllerState(): FloatArray
+    private external fun nativeQueueHaptic(controller: Int, amplitude: Float, durationMs: Long): Boolean
     private external fun nativeShutdown()
 }
