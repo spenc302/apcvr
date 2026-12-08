@@ -35,6 +35,7 @@ struct ControllerState {
     float left_x = 0, left_y = 0, right_x = 0, right_y = 0;
     float left_trigger = 0, right_trigger = 0;
     float head_qx = 0, head_qy = 0, head_qz = 0, head_qw = 1;
+    XrPosef head_pose{{0, 0, 0, 1}, {0, 0, 0}};
     XrPosef left_pose{{0, 0, 0, 1}, {0, 0, 0}};
     XrPosef right_pose{{0, 0, 0, 1}, {0, 0, 0}};
 };
@@ -291,6 +292,7 @@ void sync_controller_state(XrSession session, XrTime display_time,
     state.head_qy = head_view.pose.orientation.y;
     state.head_qz = head_view.pose.orientation.z;
     state.head_qw = head_view.pose.orientation.w;
+    state.head_pose = head_view.pose;
 
     XrSpaceLocation left_location{XR_TYPE_SPACE_LOCATION};
     if (XR_SUCCEEDED(xrLocateSpace(actions.left_pose_space, base_space,
@@ -1080,6 +1082,7 @@ Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativePollControllerState(
         state.left_x, state.left_y, state.right_x, state.right_y,
         state.left_trigger, state.right_trigger,
         state.head_qx, state.head_qy, state.head_qz, state.head_qw,
+        state.head_pose.position.x, state.head_pose.position.y, state.head_pose.position.z,
         state.left_pose.position.x, state.left_pose.position.y, state.left_pose.position.z,
         state.left_pose.orientation.x, state.left_pose.orientation.y,
         state.left_pose.orientation.z, state.left_pose.orientation.w,
@@ -1087,8 +1090,8 @@ Java_com_androidvrhost_questclient_QuestOpenXrBridge_nativePollControllerState(
         state.right_pose.orientation.x, state.right_pose.orientation.y,
         state.right_pose.orientation.z, state.right_pose.orientation.w
     };
-    jfloatArray result = env->NewFloatArray(25);
-    if (result) env->SetFloatArrayRegion(result, 0, 25, values);
+    jfloatArray result = env->NewFloatArray(28);
+    if (result) env->SetFloatArrayRegion(result, 0, 28, values);
     return result;
 }
 
