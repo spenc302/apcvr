@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "AP-CVR"
-include(":app")
+include(":app", ":quest-client")
