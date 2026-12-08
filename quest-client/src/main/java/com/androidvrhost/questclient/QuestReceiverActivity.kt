@@ -13,6 +13,8 @@ import android.widget.TextView
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetSocketAddress
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.LinkedHashMap
@@ -129,7 +131,20 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
             return
         }
         socket = activeSocket
-        runOnUiThread { status.text = "Listening for phone stream on UDP 9944" }
+        val localAddresses = try {
+            NetworkInterface.getNetworkInterfaces().toList()
+                .flatMap { it.inetAddresses.toList() }
+                .filterIsInstance<Inet4Address>()
+                .filter { !it.isLoopbackAddress && it.isSiteLocalAddress }
+                .map { it.hostAddress }
+                .distinct()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        runOnUiThread {
+            status.text = "Listening on UDP 9944. Enter this Quest IP in the phone app: " +
+                (localAddresses.joinToString(", ").ifBlank { "IP unavailable; check Quest Wi-Fi settings" })
+        }
 
         val buffer = ByteArray(1200)
         while (running) {
