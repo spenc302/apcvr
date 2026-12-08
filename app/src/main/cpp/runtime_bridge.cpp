@@ -476,7 +476,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeTerminateWineSession(
     const std::string runtime_dir(runtime.get());
     const std::string prefix_dir(prefix.get());
     const std::string wineserver = join_path(join_path(runtime_dir, "bin"), "wineserver");
-    const std::string temp = join_path(runtime_dir, "tmp");
+    const std::string temp = join_path(app_home_directory(runtime_dir), "tmp");
     if (access(wineserver.c_str(), X_OK) != 0) return -errno;
     if (mkdir(temp.c_str(), 0700) != 0 && errno != EEXIST) return -errno;
 
