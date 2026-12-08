@@ -22,7 +22,7 @@ if [[ -z "${LLVM_MINGW_BIN:-}" ]]; then
   exit 2
 fi
 export PATH="$LLVM_MINGW_BIN:$PATH"
-for tool in arm64ec-w64-mingw32-clang arm64ec-w64-mingw32-clang++ arm64ec-w64-mingw32-ar; do
+for tool in arm64ec-w64-mingw32-clang arm64ec-w64-mingw32-clang++ arm64ec-w64-mingw32-ar llvm-objdump; do
   command -v "$tool" >/dev/null || { echo "Missing ARM64EC tool: $tool" >&2; exit 2; }
 done
 if ! command -v widl >/dev/null && ! command -v widl-stable >/dev/null && ! command -v arm64ec-w64-mingw32-widl >/dev/null; then
@@ -36,10 +36,13 @@ if [[ ! -d "$SOURCE/.git" ]]; then
 fi
 git -C "$SOURCE" fetch --depth=1 origin "$COMMIT"
 git -C "$SOURCE" checkout --detach "$COMMIT"
+git -C "$SOURCE" reset --hard "$COMMIT"
+git -C "$SOURCE" clean -fdx
 git -C "$SOURCE" submodule update --init --recursive
 ACTUAL="$(git -C "$SOURCE" rev-parse HEAD)"
 test "$ACTUAL" = "$COMMIT"
 
+rm -rf "$BUILD"
 meson setup "$BUILD" "$SOURCE" \
   --cross-file "$CROSS" \
   --buildtype=release \
@@ -49,5 +52,20 @@ meson setup "$BUILD" "$SOURCE" \
 meson compile -C "$BUILD"
 DESTDIR="$STAGE" meson install -C "$BUILD"
 
-echo "VKD3D-Proton ARM64EC build staged at: $STAGE"
+verify_arm64ec_dll() {
+  local name="$1" file format
+  file="$(find "$STAGE" -type f -iname "$name" -print -quit)"
+  [[ -n "$file" ]] || { echo "VKD3D-Proton output missing: $name" >&2; exit 1; }
+  format="$(llvm-objdump --file-headers "$file" | sed -n 's/.*file format //p' | head -n1)"
+  [[ "$format" == "coff-arm64ec" ]] || {
+    echo "Wrong VKD3D-Proton PE machine type for $name: expected coff-arm64ec, got $format" >&2
+    exit 1
+  }
+}
+for dll in d3d12.dll d3d12core.dll; do
+  verify_arm64ec_dll "$dll"
+done
+printf '%s\n' "$COMMIT" > "$STAGE/vkd3d-proton-source-commit.txt"
+
+echo "VKD3D-Proton ARM64EC build staged and PE machine types checked at: $STAGE"
 echo "Verify PE architecture, Wine loading, and Vulkan initialization before packaging."
