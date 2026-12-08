@@ -359,14 +359,21 @@ class MainActivity : Activity() {
                 } else {
                     data?.getStringExtra("apcvr_error") ?: "Wine session ended with an error."
                 }
+                val winePid = data?.getIntExtra("apcvr_wine_pid", -1) ?: -1
                 Thread {
                     val shutdownStatus = if (bridgeReady) {
                         Win32CoreBridge.terminateWineSession(defaultPrefix.absolutePath)
                     } else {
                         -38
                     }
-                    val finalMessage = if (shutdownStatus == 0) resultMessage
-                        else "$resultMessage (Wine shutdown status $shutdownStatus)"
+                    if (winePid > 0 && winePid != android.os.Process.myPid()) {
+                        android.os.Process.killProcess(winePid)
+                    }
+                    val finalMessage = if (shutdownStatus == 0 || shutdownStatus == -38) {
+                        resultMessage
+                    } else {
+                        "$resultMessage (Wine shutdown status $shutdownStatus)"
+                    }
                     runOnUiThread { stopQuestStream(finalMessage) }
                 }.start()
                 return
