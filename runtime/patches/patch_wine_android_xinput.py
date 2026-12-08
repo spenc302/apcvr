@@ -276,7 +276,7 @@ replace_once(
     if (index == 0 && caps)
     {
         struct quest_state_params params;
-        if (XINPUT_CALL(get_quest_state, &params) == STATUS_SUCCESS)
+        if (XINPUT_CALL(get_quest_state, &params) == 0)
         {
             memset(caps, 0, sizeof(*caps));
             caps->Capabilities.Type = XINPUT_DEVTYPE_GAMEPAD;
