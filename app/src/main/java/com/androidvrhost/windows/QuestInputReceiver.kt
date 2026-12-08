@@ -36,7 +36,8 @@ data class QuestControllerState(
         leftPosX, leftPosY, leftPosZ,
         leftQuatX, leftQuatY, leftQuatZ, leftQuatW,
         rightPosX, rightPosY, rightPosZ,
-        rightQuatX, rightQuatY, rightQuatZ, rightQuatW
+        rightQuatX, rightQuatY, rightQuatZ, rightQuatW,
+        timestampNanos.toDouble().div(1_000_000.0).toFloat()
     )
 }
 
