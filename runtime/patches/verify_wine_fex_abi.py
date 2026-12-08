@@ -29,7 +29,7 @@ wine_build_text = wine_build.read_text()
 module_text = fex_module.read_text()
 cmake_text = fex_cmake.read_text()
 
-wine_callbacks = set(re.findall(r"GET_PTR\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)", signal_text))
+wine_callbacks = set(re.findall(r"GET_PTR\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", signal_text))
 fex_exports = set()
 inside_exports = False
 for line in def_text.splitlines():
@@ -67,7 +67,7 @@ if "libarm64ecfex.def" not in cmake_text:
     raise SystemExit("Pinned FEX ARM64EC target is not using the verified export definition.")
 
 machine_path = re.search(
-    r"case IMAGE_FILE_MACHINE_AMD64:\\s*#ifdef __aarch64__\\s*return \"/aarch64-windows\";\\s*#else\\s*return \"/x86_64-windows\";\\s*#endif",
+    r"case IMAGE_FILE_MACHINE_AMD64:\s*#ifdef __aarch64__\s*return \"/aarch64-windows\";\s*#else\s*return \"/x86_64-windows\";\s*#endif",
     loader_text,
 )
 if not machine_path:
