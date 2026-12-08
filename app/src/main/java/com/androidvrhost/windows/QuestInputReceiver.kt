@@ -16,6 +16,8 @@ data class QuestControllerState(
     val leftY: Float,
     val rightX: Float,
     val rightY: Float,
+    val leftTrigger: Float,
+    val rightTrigger: Float,
     val headX: Float,
     val headY: Float,
     val headZ: Float,
@@ -28,7 +30,7 @@ object QuestInputReceiver {
     private const val MAGIC = 0x41504349
     private const val VERSION = 1
     private const val TYPE_CONTROLLER = 3
-    private const val PACKET_SIZE = 58
+    private const val PACKET_SIZE = 66
 
     private val running = AtomicBoolean(false)
     @Volatile private var socket: DatagramSocket? = null
@@ -85,6 +87,8 @@ object QuestInputReceiver {
                     leftY = input.float.coerceIn(-1f, 1f),
                     rightX = input.float.coerceIn(-1f, 1f),
                     rightY = input.float.coerceIn(-1f, 1f),
+                    leftTrigger = input.float.coerceIn(0f, 1f),
+                    rightTrigger = input.float.coerceIn(0f, 1f),
                     headX = input.float,
                     headY = input.float,
                     headZ = input.float,
