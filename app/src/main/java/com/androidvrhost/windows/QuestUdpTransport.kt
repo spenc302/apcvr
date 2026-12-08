@@ -57,6 +57,29 @@ object QuestUdpTransport {
         address = null
     }
 
+
+    /** Send a bounded haptic command to the Quest receiver's control port. */
+    fun sendHaptic(controller: Int, amplitude: Float, durationMs: Long) {
+        val target = address ?: return
+        val activeSocket = socket ?: return
+        val targetPort = port + 2
+        if (targetPort !in 1..65535) return
+        val packet = ByteBuffer.allocate(15)
+            .order(ByteOrder.BIG_ENDIAN)
+            .putInt(0x41504349)
+            .put(VERSION.toByte())
+            .put(4.toByte())
+            .put(controller.coerceIn(0, 1).toByte())
+            .putFloat(amplitude.coerceIn(0f, 1f))
+            .putInt(durationMs.coerceIn(1L, 1000L).toInt())
+            .array()
+        try {
+            activeSocket.send(DatagramPacket(packet, packet.size, target, targetPort))
+        } catch (error: Exception) {
+            Log.w(TAG, "Haptic command send failed", error)
+        }
+    }
+
     private fun sendFormat(format: MediaFormat) {
         try {
             val width = format.getInteger(MediaFormat.KEY_WIDTH)
