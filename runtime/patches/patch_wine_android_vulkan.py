@@ -93,7 +93,7 @@ static void android_vulkan_client_surface_destroy(struct client_surface *client)
         CONTAINING_RECORD(client, struct android_vulkan_client_surface, client);
     if (surface->window)
     {
-        if (surface->uses_encoder_window) ANativeWindow_release(surface->window);
+        if (surface->uses_encoder_window) pANativeWindow_release(surface->window);
         else release_ioctl_window(surface->window);
     }
 }
