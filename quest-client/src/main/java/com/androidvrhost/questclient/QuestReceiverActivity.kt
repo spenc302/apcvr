@@ -5,6 +5,8 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import android.os.Bundle
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -55,6 +57,41 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     @Volatile private var rightY = 0f
     @Volatile private var leftTrigger = 0f
     @Volatile private var rightTrigger = 0f
+    @Volatile private var leftPosX = 0f
+    @Volatile private var leftPosY = 0f
+    @Volatile private var leftPosZ = 0f
+    @Volatile private var leftQuatX = 0f
+    @Volatile private var leftQuatY = 0f
+    @Volatile private var leftQuatZ = 0f
+    @Volatile private var leftQuatW = 1f
+    @Volatile private var rightPosX = 0f
+    @Volatile private var rightPosY = 0f
+    @Volatile private var rightPosZ = 0f
+    @Volatile private var rightQuatX = 0f
+    @Volatile private var rightQuatY = 0f
+    @Volatile private var rightQuatZ = 0f
+    @Volatile private var rightQuatW = 1f
+    private val xrInputHandler = Handler(Looper.getMainLooper())
+    private val xrInputPoller = object : Runnable {
+        override fun run() {
+            val state = QuestOpenXrBridge.pollControllerState()
+            if (state.size >= 25) {
+                controllerButtons = state[0].toLong()
+                leftX = state[1]; leftY = state[2]
+                rightX = state[3]; rightY = state[4]
+                leftTrigger = state[5]; rightTrigger = state[6]
+                headX = state[7]; headY = state[8]; headZ = state[9]; headW = state[10]
+                leftPosX = state[11]; leftPosY = state[12]; leftPosZ = state[13]
+                leftQuatX = state[14]; leftQuatY = state[15]
+                leftQuatZ = state[16]; leftQuatW = state[17]
+                rightPosX = state[18]; rightPosY = state[19]; rightPosZ = state[20]
+                rightQuatX = state[21]; rightQuatY = state[22]
+                rightQuatZ = state[23]; rightQuatW = state[24]
+                sendControllerState()
+            }
+            if (running) xrInputHandler.postDelayed(this, 16)
+        }
+    }
 
     private data class VideoFormat(
         val width: Int,
@@ -166,10 +203,13 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         rotationSensor?.let {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
+        xrInputHandler.removeCallbacks(xrInputPoller)
+        xrInputHandler.post(xrInputPoller)
     }
 
     override fun onPause() {
         sensorManager.unregisterListener(this)
+        xrInputHandler.removeCallbacks(xrInputPoller)
         super.onPause()
     }
 
