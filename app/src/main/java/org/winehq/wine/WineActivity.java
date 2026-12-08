@@ -52,6 +52,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class WineActivity extends Activity
 {
@@ -64,6 +65,7 @@ public class WineActivity extends Activity
 
     private final String LOGTAG = "wine";
     private ProgressDialog progress_dialog;
+    private final AtomicBoolean finishStarted = new AtomicBoolean(false);
 
     protected WineWindow desktop_window;
     protected WineWindow message_window;
@@ -207,6 +209,7 @@ public class WineActivity extends Activity
 
     private void finishWine( final String error )
     {
+        if (!finishStarted.compareAndSet(false, true)) return;
         runOnUiThread( new Runnable() { public void run() {
             if (progress_dialog != null)
             {
