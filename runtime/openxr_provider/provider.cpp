@@ -1191,6 +1191,8 @@ XrResult XRAPI_CALL xrGetActionStateBoolean(
     else if (binding.find("/input/y/") != std::string::npos) bit = 3;
     else if (binding.find("thumbstick/click") != std::string::npos) bit = left ? 7 : 8;
     else if (binding.find("menu/click") != std::string::npos) bit = 6;
+    else if (binding.find("squeeze/click") != std::string::npos ||
+             binding.find("grip/click") != std::string::npos) bit = left ? 4 : 5;
     else if (binding.find("trigger/click") != std::string::npos)
         state->currentState = (tracked && v[left ? 5 : 6] > 0.5f) ? XR_TRUE : XR_FALSE;
     if (bit != UINT32_MAX)
@@ -1212,9 +1214,14 @@ XrResult XRAPI_CALL xrGetActionStateFloat(
     const bool tracked = read_tracking(v);
     const bool left = action_left(info->action, info->subactionPath);
     const std::string binding = action_binding(info->action);
-    state->currentState = tracked
-        ? (binding.find("trigger") != std::string::npos ? v[left ? 5 : 6] : 0.0f)
-        : 0.0f;
+    if (binding.find("trigger") != std::string::npos)
+        state->currentState = tracked ? v[left ? 5 : 6] : 0.0f;
+    else if (binding.find("squeeze") != std::string::npos ||
+             binding.find("grip") != std::string::npos)
+        state->currentState = tracked &&
+            (static_cast<uint32_t>(v[0]) & (1u << (left ? 4 : 5))) ? 1.0f : 0.0f;
+    else
+        state->currentState = 0.0f;
     state->changedSinceLastSync = XR_TRUE;
     state->lastChangeTime = now_ns();
     state->isActive = tracked ? XR_TRUE : XR_FALSE;
