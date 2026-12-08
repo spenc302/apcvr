@@ -1,0 +1,134 @@
+package com.androidvrhost.questclient
+
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Quest -> phone controller telemetry and phone -> Quest haptic commands.
+ *
+ * Packet format is deliberately separate from the video-fragment protocol:
+ * magic, version, type, sequence, monotonic timestamp, button mask,
+ * four normalized stick/trigger axes, and a four-float head orientation.
+ * The phone listens on video-port + 1; haptics arrive on video-port + 2.
+ */
+object QuestControlTransport {
+    private const val MAGIC = 0x41504349 // APCI
+    private const val VERSION = 1
+    private const val TYPE_CONTROLLER = 3
+    private const val TYPE_HAPTIC = 4
+    private const val CONTROL_PACKET_SIZE = 60
+
+    private val sequence = AtomicInteger()
+    @Volatile private var target: InetAddress? = null
+    @Volatile private var phoneControlPort = 9945
+    @Volatile private var running = false
+    @Volatile private var hapticSocket: DatagramSocket? = null
+    private var hapticThread: Thread? = null
+    private var sender: DatagramSocket? = null
+
+    @Synchronized
+    fun start(context: Context, phone: InetAddress, videoPort: Int) {
+        stop()
+        require(videoPort in 1..65533)
+        target = phone
+        phoneControlPort = videoPort + 1
+        sender = DatagramSocket()
+        running = true
+        val active = DatagramSocket(videoPort + 2).also { hapticSocket = it }
+        hapticThread = Thread({
+            val bytes = ByteArray(64)
+            while (running) {
+                try {
+                    val packet = DatagramPacket(bytes, bytes.size)
+                    active.receive(packet)
+                    if (packet.length < 18) continue
+                    val input = ByteBuffer.wrap(packet.data, 0, packet.length)
+                        .order(ByteOrder.BIG_ENDIAN)
+                    if (input.int != MAGIC || input.get().toInt() != VERSION ||
+                        input.get().toInt() != TYPE_HAPTIC) continue
+                    val controller = input.get().toInt() and 0xff
+                    val amplitude = input.float.coerceIn(0f, 1f)
+                    val duration = input.int.coerceIn(1, 1000)
+                    vibrate(context, controller, amplitude, duration)
+                } catch (_: Exception) {
+                    if (running) continue
+                }
+            }
+        }, "APCVR-Quest-Haptics").also { it.start() }
+    }
+
+    @Synchronized
+    fun stop() {
+        running = false
+        hapticSocket?.close()
+        hapticSocket = null
+        sender?.close()
+        sender = null
+        hapticThread?.join(250)
+        hapticThread = null
+        target = null
+    }
+
+    fun sendControllerState(
+        buttons: Long,
+        leftX: Float, leftY: Float,
+        rightX: Float, rightY: Float,
+        headX: Float = 0f, headY: Float = 0f,
+        headZ: Float = 0f, headW: Float = 1f
+    ) {
+        val address = target ?: return
+        val socket = sender ?: return
+        val packet = ByteBuffer.allocate(CONTROL_PACKET_SIZE)
+            .order(ByteOrder.BIG_ENDIAN)
+            .putInt(MAGIC)
+            .put(VERSION.toByte())
+            .put(TYPE_CONTROLLER.toByte())
+            .putInt(sequence.getAndIncrement())
+            .putLong(android.os.SystemClock.elapsedRealtimeNanos())
+            .putLong(buttons)
+            .putFloat(leftX.coerceIn(-1f, 1f))
+            .putFloat(leftY.coerceIn(-1f, 1f))
+            .putFloat(rightX.coerceIn(-1f, 1f))
+            .putFloat(rightY.coerceIn(-1f, 1f))
+            .putFloat(headX).putFloat(headY).putFloat(headZ).putFloat(headW)
+            .array()
+        try {
+            socket.send(DatagramPacket(packet, packet.size, address, phoneControlPort))
+        } catch (_: Exception) {
+            // Controller telemetry is best-effort; the next event sends a fresh state.
+        }
+    }
+
+    private fun vibrate(context: Context, controller: Int, amplitude: Float, durationMs: Int) {
+        val vibrator = if (Build.VERSION.SDK_INT >= 31) {
+            context.getSystemService(VibratorManager::class.java)
+                ?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        } ?: return
+        if (!vibrator.hasVibrator()) return
+        val effect = if (Build.VERSION.SDK_INT >= 26) {
+            VibrationEffect.createOneShot(
+                durationMs.toLong(),
+                (amplitude * 255f).toInt().coerceIn(1, 255)
+            )
+        } else {
+            null
+        }
+        if (effect != null) vibrator.vibrate(effect)
+        else {
+            @Suppress("DEPRECATION")
+            vibrator.vibrate(durationMs.toLong())
+        }
+    }
+}
