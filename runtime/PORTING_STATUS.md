@@ -47,8 +47,10 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add a user-consented Android playback-capture foreground service, AAC encoder/UDP packet sender, Quest AAC decoder, and AudioTrack playback (source only; Android capture policy may exclude Wine game audio and the path is not device-verified).
 - [x] Add the Khronos OpenXR Android loader, Quest immersive-HMD manifest category, native HMD discovery, an OpenXR session, and separate per-eye GLES swapchains with compositor frame submission (source only; not built or device-verified).
 - [x] Add a bidirectional Quest control datagram channel for OpenXR Touch buttons, sticks, triggers, headset pose, left/right controller poses, and haptic commands (source only; not device-verified).
-- [x] Connect the H.264 decoder to a SurfaceTexture-backed MediaCodec surface and draw the decoded mono frame into both OpenXR eye swapchains (source only; not built or device-verified; both eyes currently receive the same image).
-- [x] Add OpenXR Touch controller action bindings, tracked hand pose spaces, headset view pose, and controller haptic actions.
+- [x] Connect the H.264 decoder to a SurfaceTexture-backed MediaCodec surface and composite it into both OpenXR eye swapchains (source only; not built or device-verified).
+- [x] Add optional side-by-side stereo stream metadata and per-eye UV selection in the Quest compositor; mono remains the default unless the phone announces SBS layout (source only; no phone-side SBS frame producer yet).
+- [x] Add OpenXR Touch controller action bindings, tracked hand pose spaces, headset orientation and position, and controller haptic actions.
+- [x] Extend Quest tracking telemetry through UDP, the phone JNI bridge, and the Wine XInput adapter to include headset position as well as controller poses (29-float native state; source only; not built or verified).
 - [x] Add a native phone-side controller-state bridge and a pinned Wine XInput 1.3/1.4 Unixlib patch that maps Quest input to XInput state and XInput rumble back to Quest haptics (source only; not built or verified).
 
 ## Runtime and graphics validation still outstanding
@@ -65,12 +67,12 @@ Last repository reconciliation: 2026-12-08.
 
 ## Explicitly not complete
 
-The repository now contains source for a Quest OpenXR stereo session, per-eye swapchains, Touch controller actions and poses, controller haptics, a phone-side native controller-state bridge, and a Wine XInput 1.3/1.4 Unixlib adapter. The phone also has a user-consented AAC playback-capture sender and the Quest has an AAC/AudioTrack receiver. These additions have not been built or device-verified. The OpenXR renderer still submits cleared eye images; decoded game video is not yet composited into those images. Android playback capture may exclude Wine/game audio depending on Android audio usage and capture policy. The Wine Android Vulkan patch and MediaCodec input-surface presentation remain uncompiled and unverified. No complete runtime bundle or device-tested Windows game session exists. The candidate FEX/Wine pair has not been proven compatible. The old PE loader does not make x86-64 Windows games executable on ARM64 and is not a fallback.
+The repository now contains source for a Quest OpenXR stereo session, per-eye swapchains, Touch controller actions, headset and controller poses, controller haptics, a phone-side tracking bridge, and a Wine XInput 1.3/1.4 Unixlib adapter. The Quest compositor can display a mono mirror or split a side-by-side stereo stream into separate eye images. However, the phone does not yet produce that SBS stream from a Windows game's OpenXR swapchains, and the phone-side Windows OpenXR runtime/provider is still missing. These additions have not been built or device-verified. Android playback capture may exclude Wine/game audio depending on Android audio usage and capture policy. The Wine Android Vulkan patch and MediaCodec input-surface presentation remain uncompiled and unverified. No complete runtime bundle or device-tested Windows game session exists. The candidate FEX/Wine pair has not been proven compatible. The old PE loader does not make x86-64 Windows games executable on ARM64 and is not a fallback.
 
 ## Next implementation order
 
 1. Finish WineActivity/JNI process, surface, and lifecycle integration; resolve remaining Bionic Wine runtime mismatches.
 2. Reconcile FEX, DXVK, and VKD3D-Proton pinned sources and make the build scripts/package layout internally consistent.
-3. Implement the phone-side Windows OpenXR runtime for real stereo game rendering, then validate the OpenXR, XInput, haptics, and AAC audio paths on-device.
+3. Implement the phone-side Windows OpenXR runtime/provider and connect its two game eye swapchains to the SBS encoder input; then validate OpenXR, XInput, haptics, and AAC audio paths on-device.
 4. Finish source-level runtime packaging and Google Colab build orchestration.
 5. Only after source implementation is complete, perform the first builds and device validation.
