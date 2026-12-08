@@ -96,6 +96,10 @@ class MainActivity : Activity() {
             startWineActivity("prefix", null, REQUEST_WINE_PREFIX)
         })
 
+        content.addView(TextView(this).apply {
+            text = "Open AP-CVR Quest Receiver on the headset first. Enter the IP it displays below; phone and Quest must be on the same local network."
+            textSize = 13f
+        }, params())
         content.addView(TextView(this).apply { text = "Quest receiver IP address" })
         questHost = EditText(this).apply { setSingleLine(true); hint = "Quest IP address" }
         content.addView(questHost, params())
