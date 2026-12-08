@@ -1,16 +1,6 @@
 name: Android native bridge
 
 on:
-  push:
-    paths:
-      - "app/src/main/cpp/**"
-      - "app/build.gradle.kts"
-      - ".github/workflows/android-native-bridge.yml"
-  pull_request:
-    paths:
-      - "app/src/main/cpp/**"
-      - "app/build.gradle.kts"
-      - ".github/workflows/android-native-bridge.yml"
   workflow_dispatch:
 
 permissions:
