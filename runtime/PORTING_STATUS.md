@@ -48,7 +48,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add the Khronos OpenXR Android loader, Quest immersive-HMD manifest category, native HMD discovery, an OpenXR session, and separate per-eye GLES swapchains with compositor frame submission (source only; not built or device-verified).
 - [x] Add a bidirectional Quest control datagram channel for OpenXR Touch buttons, sticks, triggers, headset pose, left/right controller poses, and haptic commands (source only; not device-verified).
 - [x] Connect the H.264 decoder to a SurfaceTexture-backed MediaCodec surface and composite it into both OpenXR eye swapchains (source only; not built or device-verified).
-- [x] Add optional side-by-side stereo stream metadata, per-eye UV selection, and dynamic SurfaceTexture sizing in the Quest compositor; mono remains the default unless the phone announces SBS layout (source only; no phone-side SBS frame producer yet).
+- [x] Add optional side-by-side stereo stream metadata, per-eye UV selection, and dynamic SurfaceTexture sizing in the Quest compositor; mono remains the default unless the phone announces SBS layout (phone-side D3D11 OpenXR producer now exists in source; not built or verified).
 - [x] Add OpenXR Touch controller action bindings, tracked hand pose spaces, headset orientation and position, and controller haptic actions.
 - [x] Extend Quest tracking telemetry through UDP, the phone JNI bridge, and the Wine XInput adapter to include headset position as well as controller poses (29-float state; source only; not built or verified).
 - [x] Replace the invalid post-exec JNI symbol lookup with a shared mmap tracking-state file and a direct Wine-process UDP haptics return path; pass IPC configuration through the Wine process environment (source only; not built or verified).
@@ -67,7 +67,7 @@ Last repository reconciliation: 2026-12-08.
 - [ ] Build FEX and both graphics components from their pinned sources and validate their PE/ARM64EC outputs.
 - [ ] Build/test the Android Vulkan WSI patch and WineActivity/JVM execution together; the Android driver has not been compiled or exercised.
 - [ ] Implement and validate Vulkan presentation to the MediaCodec encoder path.
-- [ ] Package runtime files, Wine prefix template, licenses, and runtime configuration.
+- [x] Author runtime bundle packaging, Wine prefix DLL/manifest installation, license collection, and active-runtime registry configuration (source only; package not built or validated).
 - [ ] Validate game launch, logging, process lifecycle, controller mapping, and Quest transport together.
 
 ## Explicitly not complete
