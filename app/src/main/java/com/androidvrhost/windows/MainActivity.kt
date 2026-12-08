@@ -396,6 +396,10 @@ class MainActivity : Activity() {
             require(File(staging, "lib/apcvr-dlls/libarm64ecfex.dll").isFile) {
                 "Bundle is missing the FEX ARM64EC module."
             }
+            require(File(staging, "lib/apcvr-dlls/openxr_apcvr.dll").isFile &&
+                File(staging, "lib/apcvr-dlls/openxr_apcvr.json").isFile) {
+                "Bundle is missing the APCVR Windows OpenXR runtime."
+            }
             File(staging, "bin").walkTopDown()
                 .filter { it.isFile }
                 .forEach { it.setExecutable(true, false) }
@@ -453,13 +457,18 @@ class MainActivity : Activity() {
 
         val names = listOf(
             "libarm64ecfex.dll", "dxgi.dll", "d3d8.dll", "d3d9.dll",
-            "d3d10.dll", "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll"
+            "d3d10.dll", "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll",
+            "openxr_apcvr.dll"
         )
         names.forEach { name ->
             val dll = File(source, name)
             require(dll.isFile) { "Runtime bundle is missing $name." }
             dll.copyTo(File(system32, name), overwrite = true)
         }
+
+        val openXrManifest = File(source, "openxr_apcvr.json")
+        require(openXrManifest.isFile) { "Runtime bundle is missing openxr_apcvr.json." }
+        openXrManifest.copyTo(File(system32, "openxr_apcvr.json"), overwrite = true)
 
         val configure = File(appDirectory, "configure.cmd")
         configure.writeText(
@@ -469,6 +478,7 @@ class MainActivity : Activity() {
                 .joinToString("") { dll ->
                     "reg add \"HKCU\\Software\\Wine\\DllOverrides\" /v $dll /d native /f\r\n"
                 } +
+            "reg add \"HKLM\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime\" /ve /d \"C:\\windows\\system32\\openxr_apcvr.json\" /f\r\n" +
             "exit /b 0\r\n"
         )
     }
