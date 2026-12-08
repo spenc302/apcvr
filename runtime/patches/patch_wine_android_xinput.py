@@ -256,6 +256,8 @@ replace_once(
 
     if (index == 0 && vibration)
     {
+        struct quest_state_params current;
+        if (XINPUT_CALL(get_quest_state, &current) != 0) goto fallback_hid;
         struct quest_haptic_params left = { 0, vibration->wLeftMotorSpeed / 65535.0f, 100 };
         struct quest_haptic_params right = { 1, vibration->wRightMotorSpeed / 65535.0f, 100 };
         if (XINPUT_CALL(set_quest_haptic, &left) == 0 &&
