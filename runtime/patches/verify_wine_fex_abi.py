@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""Verify the pinned Wine ARM64EC BT ABI against the pinned FEX module exports."""
+from pathlib import Path
+import re
+import sys
+
+if len(sys.argv) != 3:
+    raise SystemExit("usage: verify_wine_fex_abi.py WINE_SOURCE FEX_SOURCE")
+
+wine = Path(sys.argv[1])
+fex = Path(sys.argv[2])
+signal = wine / "dlls/ntdll/signal_arm64ec.c"
+spec = wine / "dlls/ntdll/ntdll.spec"
+loader = wine / "dlls/ntdll/unix/loader.c"
+wine_build = wine / "build-scripts/build-step-arm64ec.sh"
+fex_def = fex / "Source/Windows/ARM64EC/libarm64ecfex.def"
+fex_module = fex / "Source/Windows/ARM64EC/Module.cpp"
+fex_cmake = fex / "Source/Windows/ARM64EC/CMakeLists.txt"
+
+for path in (signal, spec, loader, wine_build, fex_def, fex_module, fex_cmake):
+    if not path.is_file():
+        raise SystemExit(f"Required Wine/FEX ABI source is missing: {path}")
+
+signal_text = signal.read_text()
+def_text = fex_def.read_text()
+spec_text = spec.read_text()
+loader_text = loader.read_text()
+wine_build_text = wine_build.read_text()
+module_text = fex_module.read_text()
+cmake_text = fex_cmake.read_text()
+
+wine_callbacks = set(re.findall(r"GET_PTR\\(\\s*([A-Za-z_][A-Za-z0-9_]*)\\s*\\)", signal_text))
+fex_exports = set()
+inside_exports = False
+for line in def_text.splitlines():
+    stripped = line.strip()
+    if stripped == "EXPORTS":
+        inside_exports = True
+        continue
+    if inside_exports and stripped and not stripped.startswith(";"):
+        fex_exports.add(stripped.split()[0])
+
+dispatch_exports = {"ExitToX64", "DispatchJump", "RetToEntryThunk"}
+missing = sorted((wine_callbacks | dispatch_exports) - fex_exports)
+if missing:
+    raise SystemExit("FEX ARM64EC DLL is missing Wine-required exports: " + ", ".join(missing))
+
+for required in ("ProcessInit", "ProcessTerm", "ThreadInit", "ThreadTerm",
+                 "ResetToConsistentState", "UpdateProcessorInformation"):
+    if required not in wine_callbacks or required not in fex_exports:
+        raise SystemExit(f"Wine/FEX ARM64EC lifecycle callback mismatch: {required}")
+
+if "__wine_syscall_dispatcher" not in spec_text:
+    raise SystemExit("Pinned Wine ntdll.spec does not export __wine_syscall_dispatcher.")
+if 'GetProcAddress(NtDll, "__wine_syscall_dispatcher")' not in module_text:
+    raise SystemExit("Pinned FEX module no longer detects Wine's syscall dispatcher.")
+if "ParseWineSyscallNumbers(NtDll)" not in module_text:
+    raise SystemExit("Pinned FEX module lacks Wine syscall-number discovery.")
+if "GetNTSyscallNo(NtDll" not in module_text:
+    raise SystemExit("Pinned FEX module lacks the non-Wine syscall fallback.")
+
+if "--enable-archs=arm64ec,aarch64,i386" not in wine_build_text:
+    raise SystemExit("Pinned Wine build helper does not configure ARM64EC.")
+if "add_library(arm64ecfex SHARED" not in cmake_text:
+    raise SystemExit("Pinned FEX source does not build the ARM64EC BT module.")
+if "libarm64ecfex.def" not in cmake_text:
+    raise SystemExit("Pinned FEX ARM64EC target is not using the verified export definition.")
+
+machine_path = re.search(
+    r"case IMAGE_FILE_MACHINE_AMD64:\\s*#ifdef __aarch64__\\s*return \"/aarch64-windows\";\\s*#else\\s*return \"/x86_64-windows\";\\s*#endif",
+    loader_text,
+)
+if not machine_path:
+    raise SystemExit("Wine AMD64 PE lookup is not redirected to aarch64-windows on ARM64.")
+
+print("Wine/FEX ARM64EC source ABI contract is internally consistent.")
+print("Verified Wine callbacks: " + ", ".join(sorted(wine_callbacks)))
