@@ -76,9 +76,8 @@ public class WineActivity extends Activity
 
         requestWindowFeature( android.view.Window.FEATURE_NO_TITLE );
 
-        final String mode = getIntent().getStringExtra( "apcvr_mode" );
         final String target = getIntent().getStringExtra( "apcvr_target" );
-        new Thread( new Runnable() { public void run() { loadWine( mode, target ); }} ).start();
+        new Thread( new Runnable() { public void run() { loadWine( target ); }} ).start();
     }
 
     @TargetApi(21)
@@ -106,7 +105,7 @@ public class WineActivity extends Activity
         return "";
     }
 
-    private void loadWine( String mode, String target )
+    private void loadWine( String target )
     {
         String wine_abi = get_wine_abi();
         if (wine_abi == null)
