@@ -696,6 +696,7 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
     }
     XrSession handle = session.release();
     instance->sessions.push_back(handle);
+    handle->state = XR_SESSION_STATE_READY;
     queue_event(handle, XR_SESSION_STATE_READY);
     *output = handle;
     return XR_SUCCESS;
@@ -749,7 +750,15 @@ XrResult XRAPI_CALL xrEndSession(XrSession session)
 XrResult XRAPI_CALL xrRequestExitSession(XrSession session)
 {
     if (!session || !session->running) return XR_ERROR_SESSION_NOT_RUNNING;
+    session->state = XR_SESSION_STATE_STOPPING;
     queue_event(session, XR_SESSION_STATE_STOPPING);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetSessionState(XrSession session, XrSessionState* state)
+{
+    if (!session || !state) return XR_ERROR_VALIDATION_FAILURE;
+    *state = session->state;
     return XR_SUCCESS;
 }
 
@@ -1273,6 +1282,43 @@ XrResult XRAPI_CALL xrGetActionStatePose(
     return XR_SUCCESS;
 }
 
+XrResult XRAPI_CALL xrEnumerateBoundSourcesForAction(
+    XrSession session, const XrBoundSourcesForActionEnumerateInfo* info,
+    uint32_t capacity, uint32_t* count, XrPath* sources)
+{
+    if (!session || !info || info->type != XR_TYPE_BOUND_SOURCES_FOR_ACTION_ENUMERATE_INFO ||
+        !info->action || !count)
+        return XR_ERROR_VALIDATION_FAILURE;
+    std::vector<XrPath> paths;
+    for (const auto& binding : info->action->bindings)
+    {
+        XrPath path = XR_NULL_PATH;
+        if (XR_SUCCEEDED(xrStringToPath(session->instance, binding.c_str(), &path)))
+            paths.push_back(path);
+    }
+    return enumerate_values(capacity, count, sources, paths);
+}
+
+XrResult XRAPI_CALL xrGetInputSourceLocalizedName(
+    XrSession session, const XrInputSourceLocalizedNameGetInfo* info,
+    uint32_t capacity, uint32_t* count, char* buffer)
+{
+    if (!session || !info ||
+        info->type != XR_TYPE_INPUT_SOURCE_LOCALIZED_NAME_GET_INFO || !count)
+        return XR_ERROR_VALIDATION_FAILURE;
+    const std::string path = path_name(session->instance, info->sourcePath);
+    if (path.empty()) return XR_ERROR_PATH_INVALID;
+    const char* name = path.find("/left/") != std::string::npos
+        ? "Left Touch Controller" : "Right Touch Controller";
+    const uint32_t required = static_cast<uint32_t>(std::strlen(name) + 1);
+    *count = required;
+    if (!capacity) return XR_SUCCESS;
+    if (capacity < required) return XR_ERROR_SIZE_INSUFFICIENT;
+    if (!buffer) return XR_ERROR_VALIDATION_FAILURE;
+    std::memcpy(buffer, name, required);
+    return XR_SUCCESS;
+}
+
 XrResult XRAPI_CALL xrGetCurrentInteractionProfile(
     XrSession session, XrPath, XrInteractionProfileState* state)
 {
@@ -1339,6 +1385,7 @@ const std::unordered_map<std::string, PFN_xrVoidFunction> g_functions = {
     XR_ENTRY(xrBeginSession),
     XR_ENTRY(xrEndSession),
     XR_ENTRY(xrRequestExitSession),
+    XR_ENTRY(xrGetSessionState),
     XR_ENTRY(xrPollEvent),
     XR_ENTRY(xrWaitFrame),
     XR_ENTRY(xrBeginFrame),
@@ -1370,6 +1417,8 @@ const std::unordered_map<std::string, PFN_xrVoidFunction> g_functions = {
     XR_ENTRY(xrGetActionStateFloat),
     XR_ENTRY(xrGetActionStateVector2f),
     XR_ENTRY(xrGetActionStatePose),
+    XR_ENTRY(xrEnumerateBoundSourcesForAction),
+    XR_ENTRY(xrGetInputSourceLocalizedName),
     XR_ENTRY(xrGetCurrentInteractionProfile),
     XR_ENTRY(xrApplyHapticFeedback),
     XR_ENTRY(xrStopHapticFeedback),
