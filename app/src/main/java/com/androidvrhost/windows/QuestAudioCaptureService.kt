@@ -5,6 +5,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.MediaCodecInfo
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
@@ -44,7 +46,14 @@ class QuestAudioCaptureService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (running.get()) return START_NOT_STICKY
-        startForeground(NOTIFICATION_ID, buildNotification())
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(
+                NOTIFICATION_ID, buildNotification(),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, buildNotification())
+        }
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val permissionData = intent?.getParcelableExtra<Intent>(EXTRA_PERMISSION_DATA)
         val host = intent?.getStringExtra(EXTRA_HOST)
@@ -64,7 +73,8 @@ class QuestAudioCaptureService : Service() {
                 ?: error("MediaProjection permission was not granted")
             projection?.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
-                    stopCapture()
+                    stopCapture(stopProjection = false)
+                    stopSelf()
                 }
             }, null)
             startCapture()
@@ -100,18 +110,19 @@ class QuestAudioCaptureService : Service() {
             "Android playback capture could not initialize"
         }
 
+        recorder = newRecorder
         val format = MediaFormat.createAudioFormat(
             MediaFormat.MIMETYPE_AUDIO_AAC, SAMPLE_RATE, CHANNELS
         ).apply {
-            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfoProfile.AAC_LC)
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
         }
         val newEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        encoder = newEncoder
         newEncoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         newEncoder.start()
 
-        recorder = newRecorder
         encoder = newEncoder
         running.set(true)
         newRecorder.startRecording()
@@ -128,6 +139,10 @@ class QuestAudioCaptureService : Service() {
                 audio.read(pcm, 0, pcm.size, AudioRecord.READ_BLOCKING)
             } catch (error: Exception) {
                 Log.e(TAG, "Playback capture read failed", error)
+                break
+            }
+            if (read < 0) {
+                Log.w(TAG, "AudioRecord returned error $read")
                 break
             }
             if (read > 0) {
@@ -225,8 +240,8 @@ class QuestAudioCaptureService : Service() {
         }
     }
 
-    private fun stopCapture() {
-        if (!running.getAndSet(false)) return
+    private fun stopCapture(stopProjection: Boolean = true) {
+        running.set(false)
         try { recorder?.stop() } catch (_: Exception) {}
         worker?.let { if (it !== Thread.currentThread()) it.join(500) }
         worker = null
@@ -237,8 +252,9 @@ class QuestAudioCaptureService : Service() {
         encoder = null
         socket?.close()
         socket = null
-        try { projection?.stop() } catch (_: Exception) {}
+        val activeProjection = projection
         projection = null
+        if (stopProjection) try { activeProjection?.stop() } catch (_: Exception) {}
     }
 
     override fun onDestroy() {
@@ -295,8 +311,4 @@ class QuestAudioCaptureService : Service() {
         private const val PAYLOAD_SIZE = 1174
         private const val MAX_PACKET_COUNT = 256
     }
-}
-
-private object MediaCodecInfoProfile {
-    const val AAC_LC = 2
 }
