@@ -15,6 +15,8 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -97,6 +99,7 @@ struct XrSwapchain_T {
     std::vector<ID3D11Texture2D*> images;
     uint32_t nextImage = 0;
     uint32_t acquiredImage = UINT32_MAX;
+    uint32_t lastReleasedImage = UINT32_MAX;
 };
 
 struct XrActionSet_T {
@@ -343,14 +346,17 @@ bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
     if (destinationHeight != height || xOffset + width > destinationWidth)
         return false;
 
-    const uint32_t imageIndex = swapchain->acquiredImage;
+    const uint32_t imageIndex = swapchain->lastReleasedImage;
     if (imageIndex >= swapchain->images.size()) return false;
     ID3D11Texture2D* source = swapchain->images[imageIndex];
 
     D3D11_TEXTURE2D_DESC desc{};
     source->GetDesc(&desc);
     if (desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM ||
-        desc.SampleDesc.Count != 1) return false;
+        desc.SampleDesc.Count != 1 ||
+        static_cast<uint32_t>(std::max(0, rect.offset.x)) + width > desc.Width ||
+        static_cast<uint32_t>(std::max(0, rect.offset.y)) + height > desc.Height)
+        return false;
 
     D3D11_TEXTURE2D_DESC stagingDesc{};
     stagingDesc.Width = width;
@@ -643,13 +649,15 @@ XrResult XRAPI_CALL xrDestroySession(XrSession session)
     for (auto* swapchain : session->swapchains) release_swapchain(swapchain);
     for (auto* swapchain : session->swapchains) delete swapchain;
     session->swapchains.clear();
-    for (auto* set : session->actionSets) delete set;
     session->actionSets.clear();
     if (session->context) session->context->Release();
     if (session->device) session->device->Release();
     auto& sessions = session->instance->sessions;
     sessions.erase(std::remove(sessions.begin(), sessions.end(), session), sessions.end());
-    g_events.erase(session);
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        g_events.erase(session);
+    }
     delete session;
     return XR_SUCCESS;
 }
@@ -745,6 +753,8 @@ XrResult XRAPI_CALL xrEndFrame(XrSession session, const XrFrameEndInfo* info)
             }
         }
     }
+    for (auto* swapchain : session->swapchains)
+        swapchain->lastReleasedImage = UINT32_MAX;
     session->frameBegun = false;
     session->frameWaited = false;
     return XR_SUCCESS;
@@ -976,6 +986,7 @@ XrResult XRAPI_CALL xrReleaseSwapchainImage(
 {
     if (!swapchain || !info || info->type != XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO ||
         swapchain->acquiredImage == UINT32_MAX) return XR_ERROR_CALL_ORDER_INVALID;
+    swapchain->lastReleasedImage = swapchain->acquiredImage;
     swapchain->acquiredImage = UINT32_MAX;
     return XR_SUCCESS;
 }
@@ -1042,8 +1053,9 @@ XrResult XRAPI_CALL xrCreateAction(
     action->name = info->actionName;
     action->localizedName = info->localizedActionName;
     action->type = info->actionType;
-    action->subactionPaths.assign(info->subactionPaths,
-        info->subactionPaths + info->countSubactionPaths);
+    if (info->countSubactionPaths && info->subactionPaths)
+        action->subactionPaths.assign(info->subactionPaths,
+            info->subactionPaths + info->countSubactionPaths);
     XrAction handle = action.release();
     set->actions.push_back(handle);
     *output = handle;
@@ -1229,6 +1241,7 @@ XrResult XRAPI_CALL xrStructureTypeToString(
 
 #define XR_ENTRY(name) {#name, reinterpret_cast<PFN_xrVoidFunction>(name)}
 const std::unordered_map<std::string, PFN_xrVoidFunction> g_functions = {
+    XR_ENTRY(xrGetInstanceProcAddr),
     XR_ENTRY(xrEnumerateInstanceExtensionProperties),
     XR_ENTRY(xrCreateInstance),
     XR_ENTRY(xrDestroyInstance),
