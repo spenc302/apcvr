@@ -162,7 +162,7 @@ class MainActivity : Activity() {
         Thread {
             QuestVideoEncoder.stopTestPattern()
             val transportReady = QuestUdpTransport.start(host, port)
-            val encoderReady = transportReady && QuestVideoEncoder.start(1920, 1080, 12000000, 60, attachNativeWindow = true)
+            val inputReady = transportReady && QuestInputReceiver.start(port + 1)\n            val encoderReady = inputReady && QuestVideoEncoder.start(1920, 1080, 12000000, 60, attachNativeWindow = true)
             runOnUiThread {
                 if (encoderReady) {
                     questStreaming = true
@@ -182,7 +182,7 @@ class MainActivity : Activity() {
         }
         Thread {
             val transportReady = QuestUdpTransport.start(host, port)
-            val encoderReady = transportReady && QuestVideoEncoder.start(1280, 720, 8000000, 30, attachNativeWindow = false)
+            val inputReady = transportReady && QuestInputReceiver.start(port + 1)\n            val encoderReady = inputReady && QuestVideoEncoder.start(1280, 720, 8000000, 30, attachNativeWindow = false)
             val patternReady = encoderReady && QuestVideoEncoder.startTestPattern()
             runOnUiThread {
                 questStreaming = patternReady
