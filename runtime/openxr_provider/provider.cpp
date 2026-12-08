@@ -193,9 +193,9 @@ bool read_tracking(float (&values)[kTrackingFloats])
         if (before == after && !(after & 1))
         {
             const double stamp = values[28];
-            const double now = static_cast<double>(now_ns()) / 1.0e6;
-            /* Android elapsedRealtime and Windows steady_clock share the
-               device boot-time origin; reject stale controller samples. */
+            const double now = static_cast<double>(GetTickCount64());
+            /* Android elapsedRealtime and GetTickCount64 are both uptime
+               clocks; reject stale controller samples before exposing poses. */
             if (stamp > 0.0 && std::abs(now - stamp) < 500.0) return true;
         }
     }
