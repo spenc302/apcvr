@@ -13,12 +13,6 @@ def replace_once(path, old, new):
 
 replace_once(
     "include/wine/vulkan.h",
-    '#define VK_KHR_WIN32_SURFACE_EXTENSION_NAME "VK_KHR_win32_surface"\n',
-    '#define VK_KHR_WIN32_SURFACE_EXTENSION_NAME "VK_KHR_win32_surface"\n'
-    '#define VK_KHR_ANDROID_SURFACE_EXTENSION_NAME "VK_KHR_android_surface"\n'
-)
-replace_once(
-    "include/wine/vulkan.h",
     '#define ALL_VK_INSTANCE_EXTS ALL_VK_CLIENT_INSTANCE_EXTS \\\n',
     '#define ALL_VK_INSTANCE_EXTS ALL_VK_CLIENT_INSTANCE_EXTS \\\n'
     '    USE_VK_EXT(VK_KHR_android_surface) \\\n'
