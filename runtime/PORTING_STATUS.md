@@ -47,7 +47,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add a user-consented Android playback-capture foreground service, AAC encoder/UDP packet sender, Quest AAC decoder, and AudioTrack playback (source only; Android capture policy may exclude Wine game audio and the path is not device-verified).
 - [x] Add the Khronos OpenXR Android loader, Quest immersive-HMD manifest category, native HMD discovery, an OpenXR session, and separate per-eye GLES swapchains with compositor frame submission (source only; not built or device-verified).
 - [x] Add a bidirectional Quest control datagram channel for OpenXR Touch buttons, sticks, triggers, headset pose, left/right controller poses, and haptic commands (source only; not device-verified).
-- [ ] Render the phone's decoded game stream into both OpenXR eye swapchains; the current XR renderer clears each eye and the H.264 decoder still targets a 2D SurfaceView.
+- [x] Connect the H.264 decoder to a SurfaceTexture-backed MediaCodec surface and draw the decoded mono frame into both OpenXR eye swapchains (source only; not built or device-verified; both eyes currently receive the same image).
 - [x] Add OpenXR Touch controller action bindings, tracked hand pose spaces, headset view pose, and controller haptic actions.
 - [x] Add a native phone-side controller-state bridge and a pinned Wine XInput 1.3/1.4 Unixlib patch that maps Quest input to XInput state and XInput rumble back to Quest haptics (source only; not built or verified).
 
@@ -71,6 +71,6 @@ The repository now contains source for a Quest OpenXR stereo session, per-eye sw
 
 1. Finish WineActivity/JNI process, surface, and lifecycle integration; resolve remaining Bionic Wine runtime mismatches.
 2. Reconcile FEX, DXVK, and VKD3D-Proton pinned sources and make the build scripts/package layout internally consistent.
-3. Composite decoded video into the OpenXR eye swapchains and validate the OpenXR, XInput, haptics, and AAC audio paths on-device.
+3. Implement the phone-side Windows OpenXR runtime for real stereo game rendering, then validate the OpenXR, XInput, haptics, and AAC audio paths on-device.
 4. Finish source-level runtime packaging and Google Colab build orchestration.
 5. Only after source implementation is complete, perform the first builds and device validation.
