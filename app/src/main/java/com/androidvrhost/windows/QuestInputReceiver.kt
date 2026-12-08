@@ -24,6 +24,7 @@ data class QuestControllerState(
     val headY: Float,
     val headZ: Float,
     val headW: Float,
+    val headPosX: Float, val headPosY: Float, val headPosZ: Float,
     val leftPosX: Float, val leftPosY: Float, val leftPosZ: Float,
     val leftQuatX: Float, val leftQuatY: Float, val leftQuatZ: Float, val leftQuatW: Float,
     val rightPosX: Float, val rightPosY: Float, val rightPosZ: Float,
@@ -35,6 +36,7 @@ data class QuestControllerState(
         buttons.toFloat(),
         leftX, leftY, rightX, rightY, leftTrigger, rightTrigger,
         headX, headY, headZ, headW,
+        headPosX, headPosY, headPosZ,
         leftPosX, leftPosY, leftPosZ,
         leftQuatX, leftQuatY, leftQuatZ, leftQuatW,
         rightPosX, rightPosY, rightPosZ,
@@ -49,7 +51,7 @@ object QuestInputReceiver {
     private const val MAGIC = 0x41504349
     private const val VERSION = 1
     private const val TYPE_CONTROLLER = 3
-    private const val PACKET_SIZE = 122
+    private const val PACKET_SIZE = 134
 
     private val running = AtomicBoolean(false)
     @Volatile private var socket: DatagramSocket? = null
@@ -87,7 +89,7 @@ object QuestInputReceiver {
     }
 
     private fun receiveLoop(active: DatagramSocket) {
-        val bytes = ByteArray(128)
+        val bytes = ByteArray(160)
         while (running.get()) {
             try {
                 val packet = DatagramPacket(bytes, bytes.size)
@@ -113,6 +115,7 @@ object QuestInputReceiver {
                     headY = input.float,
                     headZ = input.float,
                     headW = input.float,
+                    headPosX = input.float, headPosY = input.float, headPosZ = input.float,
                     leftPosX = input.float, leftPosY = input.float, leftPosZ = input.float,
                     leftQuatX = input.float, leftQuatY = input.float,
                     leftQuatZ = input.float, leftQuatW = input.float,
