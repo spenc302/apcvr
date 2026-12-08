@@ -10,6 +10,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <cstdint>
 #include <filesystem>
 #include <mutex>
 #include <spawn.h>
@@ -486,6 +487,11 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserv
     if (child > 0) kill(-child, SIGKILL);
     if (g_wait_thread.joinable()) g_wait_thread.join();
     release_encoder_window();
+    {
+        std::lock_guard<std::mutex> lock(g_quest_endpoint_mutex);
+        if (g_quest_haptic_socket >= 0) close(g_quest_haptic_socket);
+        g_quest_haptic_socket = -1;
+    }
 }
 
 
