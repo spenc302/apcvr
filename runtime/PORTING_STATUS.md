@@ -52,7 +52,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Bound Quest UDP packet sizes, in-flight frame assemblies, and stale assembly lifetime.
 - [x] Periodically resend the H.264 codec configuration over the video channel and avoid resetting an already configured Quest decoder for identical format packets.
 - [x] Release the MediaCodec encoder before releasing its input Surface, and release partially initialized Quest decoders when setup fails.
-- [x] Add a source-level Wine Vulkan WSI route that acquires the encoder `ANativeWindow` through the native bridge.
+- [x] Add a source-level Wine Vulkan WSI route that uses the WineActivity-owned Android native window inside the isolated `:wine` process.
 - [x] Stop advertising Win32/FD external-memory, semaphore, and fence interoperability until handle conversion is implemented.
 - [x] Set explicit Wine Unix/Windows DLL search paths in the Android Wine activity.
 - [x] Add a phone launcher path that starts the encoder/transport before starting a Wine game session.
@@ -86,7 +86,7 @@ Last repository reconciliation: 2026-12-08.
 - [ ] Execute the Android/Bionic Wine build on a cloud worker and validate its outputs.
 - [ ] Build FEX and both graphics components from their pinned sources and validate their PE/ARM64EC outputs.
 - [ ] Build/test the Android Vulkan WSI patch and WineActivity/JVM execution together; the Android driver has not been compiled or exercised.
-- [ ] Implement and validate Vulkan presentation to the MediaCodec encoder path.
+- [ ] Validate Wine Vulkan presentation to the WineActivity window and the separate shared-frame EGL/MediaCodec path; do not assume direct Vulkan presentation to MediaCodec without explicit interop.
 - [x] Author runtime bundle packaging, Wine prefix DLL/manifest installation, license collection, and active-runtime registry configuration (source only; package not built or validated).
 - [ ] Validate game launch, logging, process lifecycle, controller mapping, and Quest transport together.
 
@@ -96,7 +96,7 @@ The repository now contains source for both the Quest Android OpenXR client and 
 
 ## Next implementation order
 
-1. Finish the remaining WineActivity/JNI surface integration and Android linker-namespace handling; prefix setup, isolated Wine process startup, and wineserver teardown are now source-integrated.
+1. Finish the remaining WineActivity/JNI surface integration and validate the isolated Wine process lifecycle; prefix setup, process monitoring, and wineserver teardown are now source-integrated.
 2. Reconcile FEX, DXVK, and VKD3D-Proton pinned sources and make the build scripts/package layout internally consistent.
 3. Complete the Windows OpenXR provider's missing core commands/extensions and add D3D12/Vulkan graphics bindings; replace or optimize D3D11 CPU readback with a GPU interop path.
 4. Reconcile FEX/Wine/DXVK/VKD3D compatibility and finish runtime packaging/Colab orchestration.
