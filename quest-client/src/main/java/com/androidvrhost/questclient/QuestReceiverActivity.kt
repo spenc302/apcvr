@@ -245,13 +245,18 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback {
             }
             if (current.type != type || current.count != packetCount) {
                 assemblies.remove(frameId)
+                if (type == TYPE_VIDEO || current.type == TYPE_VIDEO) needsKeyFrame = true
                 return
             }
             val assembled = current.add(packetIndex, payload)
             if (assembled != null) assemblies.remove(frameId)
             while (assemblies.size > MAX_IN_FLIGHT_FRAMES) {
-                val oldest = assemblies.keys.iterator()
-                if (oldest.hasNext()) assemblies.remove(oldest.next())
+                val oldest = assemblies.entries.iterator()
+                if (oldest.hasNext()) {
+                    val evicted = oldest.next().value
+                    if (evicted.type == TYPE_VIDEO) needsKeyFrame = true
+                    oldest.remove()
+                }
             }
             assembled?.let { Triple(current, it, type) }
         } ?: return
