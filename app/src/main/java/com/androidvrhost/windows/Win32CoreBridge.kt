@@ -22,6 +22,7 @@ object Win32CoreBridge {
     external fun nativeStopGame(): Int
     external fun nativeInitializePrefix(runtimePath: String, prefixPath: String): Int
     external fun nativeSetEncoderSurface(surface: Surface?): Boolean
+    private external fun nativeSetQuestControllerState(values: FloatArray)
     external fun nativeInjectHaptic(
         sessionId: String,
         controller: Int,
@@ -113,6 +114,15 @@ object Win32CoreBridge {
         } catch (error: UnsatisfiedLinkError) {
             Log.e(TAG, "Encoder surface JNI method unavailable", error)
             false
+        }
+    }
+
+    fun updateQuestControllerState(state: QuestControllerState) {
+        if (!loaded) return
+        try {
+            nativeSetQuestControllerState(state.toNativeArray())
+        } catch (error: UnsatisfiedLinkError) {
+            Log.e(TAG, "Quest controller state JNI method unavailable", error)
         }
     }
 
