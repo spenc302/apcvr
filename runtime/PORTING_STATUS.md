@@ -52,6 +52,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add a phone launcher path that starts the encoder/transport before starting a Wine game session.
 - [x] Make phone-side Quest test/game stream startup transactional: catch transport, input-bind, encoder, and frame-renderer startup failures and stop partially initialized services instead of leaving a half-started stream.
 - [x] Make Quest control-socket startup transactional and join the phone-side controller receiver thread during shutdown/restart.
+- [x] Keep the phone-side encoder and Quest UDP transports in a connected-device foreground-service lifetime while the isolated Wine Activity is foreground.
 - [ ] Complete and verify WineActivity/JNI ownership, Wine process lifecycle, encoder-window symbol visibility across Android linker namespaces, and Vulkan presentation to a MediaCodec-compatible surface.
 - [x] Add receiver-side keyframe gating and recovery after incomplete/dropped access units (periodic encoder keyframes are used; no reverse keyframe-request channel yet).
 - [x] Add a user-consented Android playback-capture foreground service, AAC encoder/UDP packet sender, Quest AAC decoder, and AudioTrack playback (source only; Android capture policy may exclude Wine game audio and the path is not device-verified).
