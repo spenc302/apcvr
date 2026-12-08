@@ -320,7 +320,15 @@ bool send_haptic(XrAction action, XrPath subaction, float amplitude, uint32_t du
         g_hapticSocket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         if (g_hapticSocket == INVALID_SOCKET) return false;
     }
-    const bool left = is_left_path(action->actionSet->instance, subaction);
+    bool left = is_left_path(action->actionSet->instance, subaction);
+    if (!subaction)
+    {
+        for (const auto& binding : action->bindings)
+        {
+            if (binding.find("/left/") != std::string::npos) { left = true; break; }
+            if (binding.find("/right/") != std::string::npos) { left = false; break; }
+        }
+    }
     sockaddr_in target{};
     target.sin_family = AF_INET;
     target.sin_port = htons(g_hapticPort);
@@ -1169,8 +1177,15 @@ bool action_left(XrAction action, XrPath subaction)
     return false;
 }
 
-std::string action_binding(XrAction action)
+std::string action_binding(XrAction action, XrPath subaction)
 {
+    if (subaction)
+    {
+        const bool left = is_left_path(action->actionSet->instance, subaction);
+        const std::string side = left ? "/left/" : "/right/";
+        for (const auto& binding : action->bindings)
+            if (binding.find(side) != std::string::npos) return binding;
+    }
     return action->bindings.empty() ? action->name : action->bindings.front();
 }
 
@@ -1183,7 +1198,8 @@ XrResult XRAPI_CALL xrGetActionStateBoolean(
     float v[kTrackingFloats]{};
     const bool tracked = read_tracking(v);
     const bool left = action_left(info->action, info->subactionPath);
-    const std::string binding = action_binding(info->action);
+    const std::string binding = action_binding(info->action, info->subactionPath);
+    state->currentState = XR_FALSE;
     uint32_t bit = UINT32_MAX;
     if (binding.find("/input/a/") != std::string::npos) bit = left ? 2 : 0;
     else if (binding.find("/input/b/") != std::string::npos) bit = left ? 3 : 1;
@@ -1213,7 +1229,8 @@ XrResult XRAPI_CALL xrGetActionStateFloat(
     float v[kTrackingFloats]{};
     const bool tracked = read_tracking(v);
     const bool left = action_left(info->action, info->subactionPath);
-    const std::string binding = action_binding(info->action);
+    const std::string binding = action_binding(info->action, info->subactionPath);
+    state->currentState = 0.0f;
     if (binding.find("trigger") != std::string::npos)
         state->currentState = tracked ? v[left ? 5 : 6] : 0.0f;
     else if (binding.find("squeeze") != std::string::npos ||
