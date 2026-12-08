@@ -43,7 +43,11 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     private var socket: DatagramSocket? = null
     private lateinit var sensorManager: SensorManager
     private var rotationSensor: Sensor? = null
-    @Volatile private var headX = 0f\n    @Volatile private var headY = 0f\n    @Volatile private var headZ = 0f\n    @Volatile private var headW = 1f\n    @Volatile private var phoneAddress: InetAddress? = null
+    @Volatile private var headX = 0f
+    @Volatile private var headY = 0f
+    @Volatile private var headZ = 0f
+    @Volatile private var headW = 1f
+    @Volatile private var phoneAddress: InetAddress? = null
     @Volatile private var controllerButtons = 0L
     @Volatile private var leftX = 0f
     @Volatile private var leftY = 0f
@@ -94,7 +98,9 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
-        rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)\n            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)\n        window.decorView.systemUiVisibility =
+        rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        window.decorView.systemUiVisibility =
             android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
             android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
             android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
@@ -256,7 +262,9 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
 
     private fun sendControllerState() {
         QuestControlTransport.sendControllerState(
-            controllerButtons, leftX, leftY, rightX, rightY,\n            headX, headY, headZ, headW\n        )
+            controllerButtons, leftX, leftY, rightX, rightY,
+            headX, headY, headZ, headW
+        )
     }
 
     private fun startReceiver() {
