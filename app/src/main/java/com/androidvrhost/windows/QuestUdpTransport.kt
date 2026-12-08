@@ -19,6 +19,8 @@ object QuestUdpTransport {
     private const val HEADER_SIZE = 26
     private const val DATAGRAM_LIMIT = 1200
     private const val PAYLOAD_LIMIT = DATAGRAM_LIMIT - HEADER_SIZE
+    private const val MAX_FRAME_BYTES = 4 * 1024 * 1024
+    private const val MAX_PACKET_COUNT = 4096
 
     private val frameIds = AtomicInteger(1)
     @Volatile private var socket: DatagramSocket? = null
@@ -92,9 +94,13 @@ object QuestUdpTransport {
     private fun sendPayload(type: Int, flags: Int, ptsUs: Long, payload: ByteArray) {
         val target = address ?: return
         val activeSocket = socket ?: return
+        if (payload.size > MAX_FRAME_BYTES) {
+            Log.w(TAG, "Dropping oversized frame payload: ${payload.size} bytes")
+            return
+        }
         val frameId = if (type == TYPE_VIDEO) frameIds.getAndIncrement() else 0
         val packetCount = maxOf(1, (payload.size + PAYLOAD_LIMIT - 1) / PAYLOAD_LIMIT)
-        if (packetCount > 0xffff) return
+        if (packetCount > MAX_PACKET_COUNT) return
 
         for (index in 0 until packetCount) {
             val offset = index * PAYLOAD_LIMIT
