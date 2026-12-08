@@ -410,6 +410,15 @@ class MainActivity : Activity() {
             showMessage("Import a complete Android/Bionic runtime bundle first.")
             return
         }
+
+        val questStateFile = if (mode == "game" && questStreaming) {
+            Win32CoreBridge.prepareQuestIpc(defaultRuntime.absolutePath)
+        } else null
+        if (mode == "game" && questStreaming && questStateFile == null) {
+            showMessage("Could not prepare the shared Quest tracking channel.")
+            return
+        }
+
         status.text = when (mode) {
             "prefix" -> "Initializing Wine prefix…"
             "configure" -> "Configuring ARM64EC and graphics DLLs…"
@@ -418,6 +427,12 @@ class MainActivity : Activity() {
         val intent = Intent(this, WineActivity::class.java).apply {
             putExtra("apcvr_mode", mode)
             if (target != null) putExtra("apcvr_target", target)
+            if (questStateFile != null) {
+                putExtra("apcvr_quest_state_file", questStateFile)
+                putExtra("apcvr_quest_haptic_host", questHost.text.toString().trim())
+                val videoPort = questPort.text.toString().trim().toIntOrNull() ?: 9944
+                putExtra("apcvr_quest_haptic_port", videoPort + 2)
+            }
         }
         startActivityForResult(intent, requestCode)
     }
