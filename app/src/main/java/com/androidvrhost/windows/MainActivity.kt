@@ -154,7 +154,7 @@ class MainActivity : Activity() {
         }
         Thread {
             val transportReady = QuestUdpTransport.start(host, port)
-            val encoderReady = transportReady && QuestVideoEncoder.start(2560, 1440, 16000000, 72, attachNativeWindow = true)
+            val encoderReady = transportReady && QuestVideoEncoder.start(1920, 1080, 12000000, 60, attachNativeWindow = true)
             runOnUiThread {
                 if (encoderReady) {
                     questStreaming = true
@@ -239,11 +239,12 @@ class MainActivity : Activity() {
                 return
             }
             REQUEST_WINE_GAME -> {
-                status.text = if (resultCode == RESULT_OK) {
+                val resultMessage = if (resultCode == RESULT_OK) {
                     "Wine session ended."
                 } else {
                     data?.getStringExtra("apcvr_error") ?: "Wine session ended with an error."
                 }
+                stopQuestStream(resultMessage)
                 return
             }
         }
