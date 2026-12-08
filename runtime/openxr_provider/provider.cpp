@@ -303,6 +303,40 @@ void rotate_vector(const XrQuaternionf& q, const XrVector3f& v, XrVector3f& out)
     };
 }
 
+XrQuaternionf multiply_quaternion(const XrQuaternionf& a, const XrQuaternionf& b)
+{
+    return {
+        a.w*b.x + a.x*b.w + a.y*b.z - a.z*b.y,
+        a.w*b.y - a.x*b.z + a.y*b.w + a.z*b.x,
+        a.w*b.z + a.x*b.y - a.y*b.x + a.z*b.w,
+        a.w*b.w - a.x*b.x - a.y*b.y - a.z*b.z
+    };
+}
+
+XrPosef compose_pose(const XrPosef& parent, const XrPosef& child)
+{
+    XrPosef result{};
+    result.orientation = multiply_quaternion(parent.orientation, child.orientation);
+    XrVector3f translated{};
+    rotate_vector(parent.orientation, child.position, translated);
+    result.position = {
+        parent.position.x + translated.x,
+        parent.position.y + translated.y,
+        parent.position.z + translated.z
+    };
+    return result;
+}
+
+XrPosef inverse_pose(const XrPosef& pose)
+{
+    XrPosef result{};
+    result.orientation = {-pose.orientation.x, -pose.orientation.y,
+                          -pose.orientation.z, pose.orientation.w};
+    const XrVector3f negative{-pose.position.x, -pose.position.y, -pose.position.z};
+    rotate_vector(result.orientation, negative, result.position);
+    return result;
+}
+
 bool send_haptic(XrAction action, XrPath subaction, float amplitude, uint32_t durationMs)
 {
     if (!action) return false;
@@ -934,6 +968,7 @@ XrResult XRAPI_CALL xrLocateSpace(
     float values[kTrackingFloats]{};
     const bool tracked = read_tracking(values);
     XrPosef pose{{0,0,0,1},{0,0,0}};
+    XrPosef basePose{{0,0,0,1},{0,0,0}};
     if (space->action)
     {
         const bool left = is_left_path(space->session->instance, space->subactionPath);
@@ -942,10 +977,17 @@ XrResult XRAPI_CALL xrLocateSpace(
     else if (space->referenceType == XR_REFERENCE_SPACE_TYPE_VIEW)
         pose = tracked ? pose_from_tracking(values, 11) : pose;
 
-    pose.position.x += space->offset.position.x;
-    pose.position.y += space->offset.position.y;
-    pose.position.z += space->offset.position.z;
-    location->pose = pose;
+    if (base->action)
+    {
+        const bool left = is_left_path(base->session->instance, base->subactionPath);
+        basePose = tracked ? pose_from_tracking(values, left ? 14 : 21) : basePose;
+    }
+    else if (base->referenceType == XR_REFERENCE_SPACE_TYPE_VIEW)
+        basePose = tracked ? pose_from_tracking(values, 11) : basePose;
+
+    pose = compose_pose(pose, space->offset);
+    basePose = compose_pose(basePose, base->offset);
+    location->pose = compose_pose(inverse_pose(basePose), pose);
     location->locationFlags = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT |
                               XR_SPACE_LOCATION_POSITION_VALID_BIT;
     if (tracked)
