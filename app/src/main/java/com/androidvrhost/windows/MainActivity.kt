@@ -505,15 +505,23 @@ class MainActivity : Activity() {
         require(openXrManifest.isFile) { "Runtime bundle is missing openxr_apcvr.json." }
         openXrManifest.copyTo(File(system32, "openxr_apcvr.json"), overwrite = true)
 
+        val registryCommands = mutableListOf(
+            "reg add \"HKLM\\Software\\Microsoft\\Wow64\\amd64\" /ve /d libarm64ecfex.dll /f"
+        )
+        registryCommands += listOf(
+            "dxgi", "d3d8", "d3d9", "d3d10", "d3d10core", "d3d11", "d3d12", "d3d12core"
+        ).map { dll ->
+            "reg add \"HKCU\\Software\\Wine\\DllOverrides\" /v $dll /d native /f"
+        }
+        registryCommands +=
+            "reg add \"HKLM\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime\" /ve /d \"C:\\windows\\system32\\openxr_apcvr.json\" /f"
+
         val configure = File(appDirectory, "configure.cmd")
         configure.writeText(
             "@echo off\r\n" +
-            "reg add \"HKLM\\Software\\Microsoft\\Wow64\\amd64\" /ve /d libarm64ecfex.dll /f\r\n" +
-            listOf("dxgi", "d3d8", "d3d9", "d3d10", "d3d10core", "d3d11", "d3d12", "d3d12core")
-                .joinToString("") { dll ->
-                    "reg add \"HKCU\\Software\\Wine\\DllOverrides\" /v $dll /d native /f\r\n"
-                } +
-            "reg add \"HKLM\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime\" /ve /d \"C:\\windows\\system32\\openxr_apcvr.json\" /f\r\n" +
+            registryCommands.joinToString("") { command ->
+                "$command\r\nif errorlevel 1 exit /b 1\r\n"
+            } +
             "exit /b 0\r\n"
         )
     }
