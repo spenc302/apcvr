@@ -23,6 +23,7 @@ object Win32CoreBridge {
     external fun nativeInitializePrefix(runtimePath: String, prefixPath: String): Int
     external fun nativeSetEncoderSurface(surface: Surface?): Boolean
     private external fun nativeSetQuestControllerState(values: FloatArray)
+    private external fun nativeSetQuestEndpoint(host: String, videoPort: Int): Int
     external fun nativeInjectHaptic(
         sessionId: String,
         controller: Int,
@@ -114,6 +115,16 @@ object Win32CoreBridge {
         } catch (error: UnsatisfiedLinkError) {
             Log.e(TAG, "Encoder surface JNI method unavailable", error)
             false
+        }
+    }
+
+    fun setQuestEndpoint(host: String, videoPort: Int): Int {
+        if (!loaded) return -22
+        return try {
+            nativeSetQuestEndpoint(host, videoPort)
+        } catch (error: UnsatisfiedLinkError) {
+            Log.e(TAG, "Quest endpoint JNI method unavailable", error)
+            -38
         }
     }
 
