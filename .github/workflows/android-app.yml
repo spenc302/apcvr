@@ -1,20 +1,8 @@
 name: Android APK build
 
+# Intentionally manual-only. The project is being implemented in full before
+# the user performs the first build from GitHub in Google Colab.
 on:
-  push:
-    paths:
-      - "app/**"
-      - "quest-client/**"
-      - "*.gradle.kts"
-      - "gradle.properties"
-      - ".github/workflows/android-app.yml"
-  pull_request:
-    paths:
-      - "app/**"
-      - "quest-client/**"
-      - "*.gradle.kts"
-      - "gradle.properties"
-      - ".github/workflows/android-app.yml"
   workflow_dispatch:
 
 permissions:
