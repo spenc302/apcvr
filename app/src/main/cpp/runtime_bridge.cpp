@@ -2,8 +2,6 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
-#include <android/native_window.h>
-#include <android/native_window_jni.h>
 #include <android/log.h>
 
 #include <cerrno>
@@ -39,9 +37,6 @@ int g_last_exit_code = -1;
 std::string g_last_error = "No game has been launched";
 std::thread g_wait_thread;
 
-std::mutex g_surface_mutex;
-ANativeWindow* g_encoder_window = nullptr;
-
 struct QuestSharedState {
     uint32_t sequence;
     float values[29];
@@ -74,14 +69,6 @@ private:
     jstring value_;
     const char* chars_ = nullptr;
 };
-
-void release_encoder_window() {
-    std::lock_guard<std::mutex> lock(g_surface_mutex);
-    if (g_encoder_window) {
-        ANativeWindow_release(g_encoder_window);
-        g_encoder_window = nullptr;
-    }
-}
 
 std::string join_path(const std::string& root, const char* child) {
     return root + "/" + child;
@@ -513,18 +500,6 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeStopGame(
     return g_game_pid == child ? -ETIMEDOUT : 0;
 }
 
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetEncoderSurface(
-    JNIEnv* env, jobject /* thiz */, jobject surface) {
-    ANativeWindow* next = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
-    if (surface != nullptr && next == nullptr) return JNI_FALSE;
-
-    std::lock_guard<std::mutex> lock(g_surface_mutex);
-    if (g_encoder_window) ANativeWindow_release(g_encoder_window);
-    g_encoder_window = next;
-    return JNI_TRUE;
-}
-
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetQuestControllerState(
@@ -617,7 +592,6 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserv
     }
     if (child > 0) kill(-child, SIGKILL);
     if (g_wait_thread.joinable()) g_wait_thread.join();
-    release_encoder_window();
     {
         std::lock_guard<std::mutex> lock(g_quest_endpoint_mutex);
         if (g_quest_haptic_socket >= 0) close(g_quest_haptic_socket);
@@ -684,15 +658,3 @@ apcvr_read_quest_controller_state(float* output, size_t count) {
     return 29;
 }
 
-/*
- * Wine's Android Vulkan driver resolves this symbol dynamically so it can
- * acquire the encoder ANativeWindow without linking against the app library.
- * The returned reference belongs to the caller and must be released.
- */
-extern "C" __attribute__((visibility("default"))) ANativeWindow*
-apcvr_acquire_encoder_window() {
-    std::lock_guard<std::mutex> lock(g_surface_mutex);
-    if (!g_encoder_window) return nullptr;
-    ANativeWindow_acquire(g_encoder_window);
-    return g_encoder_window;
-}
