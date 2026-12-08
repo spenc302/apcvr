@@ -502,7 +502,7 @@ class MainActivity : Activity() {
         return try {
             val cmdline = File("/proc/$pid/cmdline").readBytes()
                 .toString(Charsets.UTF_8).trimEnd('\u0000')
-            cmdline == expectedName
+            cmdline.startsWith(expectedName)
         } catch (_: Exception) {
             false
         }
