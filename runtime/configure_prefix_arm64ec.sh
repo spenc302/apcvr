@@ -31,6 +31,7 @@ find_dll() {
 FEX_ROOT="$STAGE/fex-arm64ec/build-arm64ec"
 DXVK_ROOT="$STAGE/dxvk-arm64ec"
 VKD3D_ROOT="$STAGE/vkd3d-arm64ec"
+OPENXR_ROOT="$STAGE/openxr-apcvr/lib/apcvr-dlls"
 
 install_dll() {
   local root="$1" name="$2"
@@ -38,6 +39,8 @@ install_dll() {
 }
 
 install_dll "$FEX_ROOT" "libarm64ecfex.dll"
+install -m 0644 "$OPENXR_ROOT/openxr_apcvr.dll" "$SYSTEM32/openxr_apcvr.dll"
+install -m 0644 "$OPENXR_ROOT/openxr_apcvr.json" "$SYSTEM32/openxr_apcvr.json"
 for dll in dxgi.dll d3d8.dll d3d9.dll d3d10core.dll d3d11.dll; do
   install_dll "$DXVK_ROOT" "$dll"
 done
@@ -48,6 +51,10 @@ done
 # FEX's ARM64EC module is selected by Wine's amd64 emulator registry value.
 "$WINE_BIN" reg add 'HKEY_LOCAL_MACHINE\Software\Microsoft\Wow64\amd64' \
   /ve /d 'libarm64ecfex.dll' /f
+
+# Register the APCVR Windows OpenXR runtime with the Windows OpenXR loader.
+"$WINE_BIN" reg add 'HKEY_LOCAL_MACHINE\Software\Khronos\OpenXR\1\ActiveRuntime' \
+  /ve /d 'C:\windows\system32\openxr_apcvr.json' /f
 
 # Direct3D native overrides for the staged Windows-format ARM64EC DLLs.
 for dll in dxgi d3d8 d3d9 d3d10core d3d11 d3d12 d3d12core; do
