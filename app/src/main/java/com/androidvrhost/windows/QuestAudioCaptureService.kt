@@ -196,7 +196,7 @@ class QuestAudioCaptureService : Service() {
     private fun sendFormat(format: MediaFormat) {
         val csd = format.getByteBuffer("csd-0")?.let { buffer ->
             val copy = buffer.duplicate()
-            ByteArray(copy.remaining()).also(copy::get)
+            ByteArray(copy.remaining()).also { bytes -> copy.get(bytes) }
         } ?: ByteArray(0)
         val payload = ByteBuffer.allocate(12 + csd.size)
             .order(ByteOrder.BIG_ENDIAN)
