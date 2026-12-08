@@ -57,10 +57,13 @@ Windows games import Windows DLL names such as `dxgi.dll` and `d3d11.dll`.
 Wine loads the Windows-format ARM64EC DXVK DLLs through its normal DLL loading
 and override rules. VKD3D-Proton is the corresponding D3D12 path.
 
-The existing Android WSI work in the DXVK fork is a prototype, not the finished
-Wine integration. Android ELF DXVK libraries and Windows ARM64EC DXVK DLLs are
-different artifacts and must never be interchanged or loaded through the old
-custom import resolver.
+The project's DXVK Android WSI work remains prototype code; the intended
+Windows ARM64EC graphics path is through Wine's Android Vulkan user driver.
+APCVR now includes source patches to acquire the MediaCodec encoder window
+from the JNI host library, but the Wine driver and MediaCodec/Vulkan
+presentation have not been compiled or device-validated. Android ELF DXVK
+libraries and Windows ARM64EC DXVK DLLs are different artifacts and must never
+be interchanged or loaded through the old custom import resolver.
 
 ## Android host boundary
 
@@ -77,11 +80,13 @@ Define a narrow host bridge for:
 - filesystem/prefix paths, process lifecycle, and logs.
 
 The bridge must respect Android ABI and synchronization/lifetime rules. The
-Bionic-versus-glibc runtime strategy is still an explicit unresolved gate; see
-[architecture.md](architecture.md). A
-MediaCodec `createInputSurface()` is not automatically Vulkan-presentable:
-query presentation support and implement a tested intermediate image-copy or
-EGL/GLES bridge if direct presentation is unsupported.
+Bionic-versus-glibc runtime strategy is selected in favor of Bionic Wine; the
+remaining gate is compiling and validating the chosen source path. A MediaCodec
+`createInputSurface()` is not automatically Vulkan-presentable: query
+presentation support and implement a tested intermediate image-copy or
+EGL/GLES bridge if direct presentation is unsupported. The Quest client
+currently implements a 2D UDP/H.264 receiver only; stereo OpenXR, tracking,
+controller input, and haptics remain outstanding.
 
 ## Runtime ownership rules
 
@@ -98,6 +103,8 @@ EGL/GLES bridge if direct presentation is unsupported.
 
 ## Current limitations
 
-No completed Wine/FEX runtime package, Windows-format DXVK/VKD3D package,
-Android Wine host bridge, or end-to-end Vulkan/MediaCodec path is currently
-produced by this repository. No build or device test is claimed.
+No completed Wine/FEX runtime package or Windows-format DXVK/VKD3D package is
+currently produced by this repository. Source implementations exist for the
+Android Wine host, Vulkan-to-encoder native-window handoff, and 2D Quest video
+transport, but none has been built or device-validated. No build or device
+test is claimed.
