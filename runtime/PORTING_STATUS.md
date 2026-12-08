@@ -58,8 +58,6 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add the Khronos OpenXR Android loader, Quest immersive-HMD manifest category, native HMD discovery, an OpenXR session, and separate per-eye GLES swapchains with compositor frame submission (source only; not built or device-verified).
 - [x] Add a bidirectional Quest control datagram channel for OpenXR Touch buttons, sticks, triggers, headset pose, left/right controller poses, and haptic commands (source only; not device-verified).
 - [x] Align the phone-side XInput button mask with the Quest OpenXR Touch action bit layout, including menu/start and thumbstick clicks.
-- [x] Make generated Wine prefix configuration stop on the first registry command failure rather than reporting unconditional success.
-- [x] Require a Wine-written completion marker before the Android app reports prefix registry configuration as successful.
 - [x] Connect the H.264 decoder to a SurfaceTexture-backed MediaCodec surface and composite it into both OpenXR eye swapchains (source only; not built or device-verified).
 - [x] Add optional side-by-side stereo stream metadata, per-eye UV selection, and dynamic SurfaceTexture sizing in the Quest compositor; mono remains the default unless the phone announces SBS layout (phone-side D3D11 OpenXR producer now exists in source; not built or verified).
 - [x] Add OpenXR Touch controller action bindings, tracked hand pose spaces, headset orientation and position, and controller haptic actions.
@@ -91,7 +89,7 @@ The repository now contains source for both the Quest Android OpenXR client and 
 
 ## Next implementation order
 
-1. Finish WineActivity/JNI process, surface, and lifecycle integration; resolve remaining Bionic Wine runtime mismatches.
+1. Finish the remaining WineActivity/JNI surface integration and Android linker-namespace handling; prefix setup, isolated Wine process startup, and wineserver teardown are now source-integrated.
 2. Reconcile FEX, DXVK, and VKD3D-Proton pinned sources and make the build scripts/package layout internally consistent.
 3. Complete the Windows OpenXR provider's missing core commands/extensions and add D3D12/Vulkan graphics bindings; replace or optimize D3D11 CPU readback with a GPU interop path.
 4. Reconcile FEX/Wine/DXVK/VKD3D compatibility and finish runtime packaging/Colab orchestration.
