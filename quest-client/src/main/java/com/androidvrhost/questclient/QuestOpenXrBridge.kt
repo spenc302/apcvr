@@ -31,10 +31,10 @@ object QuestOpenXrBridge {
     fun pollControllerState(): FloatArray {
         if (!loaded) return FloatArray(0)
         return try {
-            nativePollControllerState() ?: FloatArray(25)
+            nativePollControllerState() ?: FloatArray(28)
         } catch (error: UnsatisfiedLinkError) {
             Log.e(TAG, "OpenXR controller state entry point unavailable", error)
-            FloatArray(25)
+            FloatArray(28)
         }
     }
 
