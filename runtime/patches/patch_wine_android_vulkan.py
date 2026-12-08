@@ -79,18 +79,13 @@ struct android_vulkan_client_surface
 {
     struct client_surface client;
     ANativeWindow *window;
-    BOOL uses_encoder_window;
 };
 
 static void android_vulkan_client_surface_destroy(struct client_surface *client)
 {
     struct android_vulkan_client_surface *surface =
         CONTAINING_RECORD(client, struct android_vulkan_client_surface, client);
-    if (surface->window)
-    {
-        if (surface->uses_encoder_window) pANativeWindow_release(surface->window);
-        else release_ioctl_window(surface->window);
-    }
+    if (surface->window) release_ioctl_window(surface->window);
 }
 
 static void android_vulkan_client_surface_detach(struct client_surface *client) {}
@@ -146,23 +141,11 @@ static VkResult android_vulkan_surface_create(
               sizeof(*surface), &android_vulkan_client_surface_funcs, hwnd)))
         return VK_ERROR_OUT_OF_HOST_MEMORY;
 
-    surface->uses_encoder_window = FALSE;
-    {
-        typedef ANativeWindow *(*get_encoder_window_fn)(void);
-        static void *host_library;
-        if (!host_library)
-            host_library = dlopen("libapcvr_runtime.so", RTLD_NOW | RTLD_NOLOAD);
-        get_encoder_window_fn get_encoder_window = host_library ?
-            (get_encoder_window_fn)dlsym(host_library, "apcvr_acquire_encoder_window") : NULL;
-        if (!get_encoder_window)
-            get_encoder_window = (get_encoder_window_fn)dlsym(RTLD_DEFAULT, "apcvr_acquire_encoder_window");
-        if (get_encoder_window)
-        {
-            surface->window = get_encoder_window();
-            surface->uses_encoder_window = surface->window != NULL;
-        }
-    }
-    if (!surface->window) surface->window = get_client_window(hwnd);
+    /* WineActivity is isolated in :wine; the MediaCodec surface belongs to
+     * the host process. Use the local Wine window here, never a foreign-process
+     * ANativeWindow pointer. Quest frames reach MediaCodec through the shared
+     * OpenXR frame-file renderer in the host process. */
+    surface->window = get_client_window(hwnd);
     if (!surface->window)
     {
         client_surface_release(&surface->client);
