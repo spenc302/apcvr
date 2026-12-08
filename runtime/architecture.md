@@ -54,10 +54,14 @@ loads the Windows-format ARM64EC DXVK DLLs through its standard DLL loading and
 override rules. The Windows-format DXVK code reaches the native ARM64
 Wine/Vulkan side through supported Wine interfaces.
 
-The Android-native WSI work in the DXVK fork is not yet the complete
-integration. It must be reconciled with Wine's WSI/Unix-driver boundary and
-Android's Vulkan surface rules. Android ELF DXVK builds and Windows ARM64EC
-DXVK DLL builds are different artifacts.
+The Android-native WSI work in the DXVK fork is not the primary game presentation
+path. The Windows ARM64EC DXVK DLLs use Wine's Android Vulkan user-driver WSI.
+The current source patch attempts to acquire the MediaCodec encoder
+ANativeWindow through the app JNI bridge, with the Wine window as a fallback.
+This is still experimental: the driver patch has not been compiled, the
+symbol lookup has not been exercised across Android linker namespaces, and
+the MediaCodec input surface may not be Vulkan-presentable on the target GPU.
+Android ELF DXVK builds and Windows ARM64EC DXVK DLL builds are different artifacts.
 
 ## Android host boundary — Bionic Wine is the preferred path
 
