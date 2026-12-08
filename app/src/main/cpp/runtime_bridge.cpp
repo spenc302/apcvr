@@ -323,7 +323,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeInitializePrefix(
 
         const char* dlls[] = {
             "libarm64ecfex.dll", "dxgi.dll", "d3d8.dll", "d3d9.dll",
-            "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll"
+            "d3d10.dll", "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll"
         };
         for (const char* name : dlls) {
             const auto source = dll_source / name;
@@ -355,7 +355,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeInitializePrefix(
     if (result != 0) return result < 0 ? result : -ECHILD;
 
     const char* overrides[] = {
-        "dxgi", "d3d8", "d3d9", "d3d10core", "d3d11", "d3d12", "d3d12core"
+        "dxgi", "d3d8", "d3d9", "d3d10", "d3d10core", "d3d11", "d3d12", "d3d12core"
     };
     for (const char* dll : overrides) {
         result = set_registry({
