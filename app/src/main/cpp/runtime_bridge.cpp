@@ -135,10 +135,12 @@ std::vector<std::string> make_environment(
     const std::string unix_lib = join_path(lib, "wine/aarch64-unix");
     const std::string windows_lib = join_path(lib, "wine/aarch64-windows");
     const std::string temp = join_path(runtime, "tmp");
+    const std::string home = std::filesystem::path(runtime).parent_path().string();
 
     const std::string path = bin + ":/system/bin:/system/xbin";
     const std::string library_path = lib + ":" + unix_lib + ":" + windows_lib;
-    const std::string dll_path = unix_lib + ":" + windows_lib;
+    const std::string dll_path = unix_lib + ":" + windows_lib + ":" +
+                                 join_path(lib, "wine");
 
     const char* replaced[] = {
         "PATH", "LD_LIBRARY_PATH", "WINEPREFIX", "WINEARCH", "WINEDEBUG",
@@ -168,7 +170,7 @@ std::vector<std::string> make_environment(
     result.emplace_back("WINELOADER=" + join_path(bin, "wine"));
     result.emplace_back("WINESERVER=" + join_path(bin, "wineserver"));
     result.emplace_back("WINEDLLPATH=" + dll_path);
-    result.emplace_back("HOME=" + runtime);
+    result.emplace_back("HOME=" + (home.empty() ? runtime : home));
     result.emplace_back("TMPDIR=" + temp);
     result.emplace_back("APCVR_QUEST_STATE_FILE=" + quest_state_path);
     result.emplace_back("APCVR_QUEST_HAPTIC_HOST=" + haptic_host);
