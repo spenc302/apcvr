@@ -13,9 +13,9 @@ import java.nio.ByteBuffer
  * Creates the MediaCodec input Surface for the future Wine/Android graphics
  * presentation bridge.
  *
- * The current JNI layer only retains the ANativeWindow reference; it does not
- * yet connect Wine/Vulkan presentation to this surface. Do not treat encoder
- * startup as proof that DXVK can present to it. Encoded access units are
+ * The native bridge retains the ANativeWindow and exposes an acquire function
+ * for Wine's Android Vulkan WSI. Vulkan presentation to MediaCodec surfaces is
+ * device-dependent and remains unverified. Encoded access units are
  * delivered through [onEncodedFrame]; codec configuration is delivered through
  * [onOutputFormatChanged]. The Quest transport layer sends them.
  */
