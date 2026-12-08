@@ -48,7 +48,7 @@ copy_license() {
   local source="$1" name="$2"
   if [[ -f "$source" ]]; then install -m 0644 "$source" "$BUNDLE/licenses/$name"; fi
 }
-for license in "$WINE/licenses/"* "$FEX/licenses/"* "$STAGE/graphics-licenses/"*; do
+for license in "$WINE/licenses/"* "$FEX/licenses/"* "$OPENXR/licenses/"* "$STAGE/graphics-licenses/"*; do
   [[ -f "$license" ]] || continue
   install -m 0644 "$license" "$BUNDLE/licenses/$(basename "$license")"
 done
@@ -71,6 +71,8 @@ manifest={
   },
   "notes": [
     "This bundle contains build outputs only; it does not certify game compatibility.",
+    "The phone-side OpenXR provider currently supports D3D11 only and uses CPU readback.",
+    "D3D12/Vulkan OpenXR graphics bindings and device-side performance validation remain outstanding.",
     "Android Vulkan presentation and Quest transport still require device-side validation."
   ]
 }
