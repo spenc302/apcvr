@@ -507,6 +507,7 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
             current.csd0.contentEquals(format.csd0) &&
             current.csd1.contentEquals(format.csd1)) return
         releaseDecoder()
+        var candidateDecoder: MediaCodec? = null
         try {
             val mediaFormat = MediaFormat.createVideoFormat(
                 MediaFormat.MIMETYPE_VIDEO_AVC, format.width, format.height
@@ -514,9 +515,11 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
             if (format.csd0.isNotEmpty()) mediaFormat.setByteBuffer("csd-0", ByteBuffer.wrap(format.csd0))
             if (format.csd1.isNotEmpty()) mediaFormat.setByteBuffer("csd-1", ByteBuffer.wrap(format.csd1))
             val newDecoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            candidateDecoder = newDecoder
             newDecoder.configure(mediaFormat, surface, null, 0)
             newDecoder.start()
             decoder = newDecoder
+            candidateDecoder = null
             decoderSurface = surface
             activeVideoFormat = format
             needsKeyFrame = true
@@ -528,6 +531,8 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
                 }
             }
         } catch (error: Exception) {
+            try { candidateDecoder?.stop() } catch (_: Exception) {}
+            try { candidateDecoder?.release() } catch (_: Exception) {}
             decoderSurface = null
             activeVideoFormat = null
             runOnUiThread { status.text = "Decoder setup failed: " + error.message }
