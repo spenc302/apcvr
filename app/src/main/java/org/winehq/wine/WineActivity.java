@@ -167,22 +167,24 @@ public class WineActivity extends Activity
             System.load( dlldir.toString() + get_so_dir(wine_abi) + "/ntdll.so" );
             prefix.mkdirs();
 
-            String[] command;
-            if ("prefix".equals(mode))
-                command = new String[] { loader.toString(), "c:\\windows\\system32\\wineboot.exe", "-u" };
-            else if ("configure".equals(mode))
-                command = new String[] { loader.toString(), "c:\\windows\\system32\\cmd.exe",
-                                         "/c", "c:\\apcvr\\configure.cmd" };
-            else
-            {
-                if (target == null || target.length() == 0)
-                    throw new IllegalArgumentException("No Windows game path was supplied.");
-                command = new String[] { loader.toString(), "c:\\windows\\system32\\explorer.exe",
-                                         "/desktop=shell,,android", target };
-            }
+            if (target == null || target.length() == 0)
+                throw new IllegalArgumentException("No Windows game path was supplied.");
+            String[] command = new String[] {
+                loader.toString(), "c:\\windows\\system32\\explorer.exe",
+                "/desktop=shell,,android", target
+            };
 
             String error = runWine( command, env );
-            finishWine( error );
+            if (error != null && error.length() != 0)
+                finishWine( error );
+            else
+                runOnUiThread( new Runnable() { public void run() {
+                    if (progress_dialog != null)
+                    {
+                        progress_dialog.dismiss();
+                        progress_dialog = null;
+                    }
+                }});
         }
         catch (Throwable error)
         {
@@ -204,6 +206,12 @@ public class WineActivity extends Activity
         String error = wine_init( cmd, env );
         if (error != null && error.length() != 0) Log.e( LOGTAG, error );
         return error;
+    }
+
+    @Override
+    public void onBackPressed()
+    {
+        finishWine( null );
     }
 
     private void finishWine( final String error )
