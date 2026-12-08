@@ -8,6 +8,7 @@
 #include <d3d11.h>
 #include <dxgi.h>
 #include <dxgi1_2.h>
+#define XR_NO_PROTOTYPES
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
 #include <openxr/openxr_loader_negotiation.h>
@@ -26,6 +27,9 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+extern "C" XrResult XRAPI_CALL xrGetInstanceProcAddr(
+    XrInstance instance, const char* name, PFN_xrVoidFunction* function);
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
