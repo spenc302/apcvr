@@ -314,9 +314,9 @@ class QuestReceiverActivity : Activity(), SurfaceHolder.Callback, SensorEventLis
         KeyEvent.KEYCODE_BUTTON_Y -> 1L shl 3
         KeyEvent.KEYCODE_BUTTON_L1 -> 1L shl 4
         KeyEvent.KEYCODE_BUTTON_R1 -> 1L shl 5
-        KeyEvent.KEYCODE_BUTTON_THUMBL -> 1L shl 6
-        KeyEvent.KEYCODE_BUTTON_THUMBR -> 1L shl 7
-        KeyEvent.KEYCODE_BUTTON_START -> 1L shl 8
+        KeyEvent.KEYCODE_BUTTON_START -> 1L shl 6
+        KeyEvent.KEYCODE_BUTTON_THUMBL -> 1L shl 7
+        KeyEvent.KEYCODE_BUTTON_THUMBR -> 1L shl 8
         KeyEvent.KEYCODE_BUTTON_SELECT -> 1L shl 9
         KeyEvent.KEYCODE_DPAD_UP -> 1L shl 10
         KeyEvent.KEYCODE_DPAD_DOWN -> 1L shl 11
