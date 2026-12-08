@@ -144,6 +144,14 @@ public class WineActivity extends Activity
         env.put( "TMPDIR", temp.toString() );
         env.put( "WINEARCH", "win64" );
         env.put( "WINEDEBUG", "-all" );
+        String wineDebug = readFileString( new File( getFilesDir(), "winedebug" ));
+        if (wineDebug != null && wineDebug.trim().length() != 0)
+        {
+            File log = new File( getFilesDir(), "apcvr-wine.log" );
+            log.delete();
+            env.put( "WINEDEBUG", wineDebug.trim() );
+            env.put( "WINEDEBUGLOG", log.toString() );
+        }
 
         // Quest tracking is shared with the Wine Unix side through a file-backed
         // mmap region. Haptics return directly from Wine to the Quest UDP port.
