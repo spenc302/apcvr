@@ -50,8 +50,9 @@ Last repository reconciliation: 2026-12-08.
 - [x] Connect the H.264 decoder to a SurfaceTexture-backed MediaCodec surface and composite it into both OpenXR eye swapchains (source only; not built or device-verified).
 - [x] Add optional side-by-side stereo stream metadata and per-eye UV selection in the Quest compositor; mono remains the default unless the phone announces SBS layout (source only; no phone-side SBS frame producer yet).
 - [x] Add OpenXR Touch controller action bindings, tracked hand pose spaces, headset orientation and position, and controller haptic actions.
-- [x] Extend Quest tracking telemetry through UDP, the phone JNI bridge, and the Wine XInput adapter to include headset position as well as controller poses (29-float native state; source only; not built or verified).
-- [x] Add a native phone-side controller-state bridge and a pinned Wine XInput 1.3/1.4 Unixlib patch that maps Quest input to XInput state and XInput rumble back to Quest haptics (source only; not built or verified).
+- [x] Extend Quest tracking telemetry through UDP, the phone JNI bridge, and the Wine XInput adapter to include headset position as well as controller poses (29-float state; source only; not built or verified).
+- [x] Replace the invalid post-exec JNI symbol lookup with a shared mmap tracking-state file and a direct Wine-process UDP haptics return path; pass IPC configuration through the Wine process environment (source only; not built or verified).
+- [x] Add a pinned Wine XInput 1.3/1.4 Unixlib patch that reads Quest state from shared memory and maps XInput rumble to Quest haptic UDP packets (source only; not built or verified).
 
 ## Runtime and graphics validation still outstanding
 
