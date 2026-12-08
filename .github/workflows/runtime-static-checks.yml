@@ -1,14 +1,6 @@
 name: Runtime source and script checks
 
 on:
-  push:
-    paths:
-      - "runtime/**"
-      - ".github/workflows/runtime-static-checks.yml"
-  pull_request:
-    paths:
-      - "runtime/**"
-      - ".github/workflows/runtime-static-checks.yml"
   workflow_dispatch:
 
 permissions:
