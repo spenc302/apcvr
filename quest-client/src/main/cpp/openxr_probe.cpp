@@ -827,9 +827,19 @@ void render_loop(XrInstance instance, XrSystemId system_id, JavaVM* vm, jobject 
         uint32_t located_count = 0;
         result = xrLocateViews(session, &locate_info, &view_state,
                                view_count, &located_count, views.data());
-        if (actions_ready && XR_SUCCEEDED(result) && located_count == view_count)
+        if (actions_ready && XR_SUCCEEDED(result) && located_count == view_count) {
+            // OpenXR reports one pose per eye. Use their midpoint for the
+            // headset center instead of leaking the left-eye IPD offset.
+            XrView head_view = views[0];
+            head_view.pose.position.x =
+                0.5f * (views[0].pose.position.x + views[1].pose.position.x);
+            head_view.pose.position.y =
+                0.5f * (views[0].pose.position.y + views[1].pose.position.y);
+            head_view.pose.position.z =
+                0.5f * (views[0].pose.position.z + views[1].pose.position.z);
             sync_controller_state(session, frame_state.predictedDisplayTime,
-                                  local_space, actions, views[0]);
+                                  local_space, actions, head_view);
+        }
 
         XrCompositionLayerProjection projection_layer{
             XR_TYPE_COMPOSITION_LAYER_PROJECTION
