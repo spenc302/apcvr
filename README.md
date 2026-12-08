@@ -27,7 +27,7 @@ This direction deliberately does **not** use Box64 + x86-64 Linux Wine, an x86-6
 
 The repository has been realigned to the ARM64 Wine + FEX design, but this is not yet a runnable Windows game runtime. The Android app now contains a phone-to-Quest 2D H.264 test-stream path, a game-launch path that attaches the encoder native window, and an experimental Wine Android Vulkan WSI patch. The Quest receiver is a 2D prototype. The Android/Bionic Wine build, FEX ARM64EC module, Windows-format DXVK/VKD3D components, and runtime dependency closure still need successful cloud builds and packaging. Vulkan presentation, Windows game execution, stereo OpenXR, tracking, and controller input remain unvalidated or incomplete. No build or device test is claimed.
 
-Start with [runtime/README.md](runtime/README.md), then see [runtime/BUILDING.md](runtime/BUILDING.md), [runtime/architecture.md](runtime/architecture.md), and [runtime/PORTING_STATUS.md](runtime/PORTING_STATUS.md).
+Start with [runtime/README.md](runtime/README.md), then see [runtime/BUILDING.md](runtime/BUILDING.md), [runtime/architecture.md](runtime/architecture.md), and [runtime/PORTING_STATUS.md](runtime/PORTING_STATUS.md). The prepared [Google Colab build notebook](https://colab.research.google.com/github/spenc302/apcvr/blob/main/colab/APCVR_Colab_Build.ipynb) builds the phone APK, Quest receiver APK, and runtime bundle after implementation is complete.
 
 ## Build the Android shell
 
