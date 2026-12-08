@@ -721,6 +721,7 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
     const auto* binding = static_cast<const XrGraphicsBindingD3D11KHR*>(info->next);
     if (!binding || binding->type != XR_TYPE_GRAPHICS_BINDING_D3D11_KHR ||
         !binding->device) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    if (!map_frame_output()) return XR_ERROR_RUNTIME_FAILURE;
 
     auto session = std::make_unique<XrSession_T>();
     session->instance = instance;
@@ -842,13 +843,17 @@ XrResult XRAPI_CALL xrEndFrame(XrSession session, const XrFrameEndInfo* info)
     if (!info || info->type != XR_TYPE_FRAME_END_INFO ||
         !session->frameBegun) return XR_ERROR_CALL_ORDER_INVALID;
     session->context->Flush();
+    bool projectionSubmitted = false;
+    bool framePublished = true;
     if (info->layerCount && info->layers)
     {
         for (uint32_t i = 0; i < info->layerCount; ++i)
         {
             if (info->layers[i] && info->layers[i]->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION)
             {
-                publish_projection(reinterpret_cast<const XrCompositionLayerProjection*>(info->layers[i]));
+                projectionSubmitted = true;
+                framePublished = publish_projection(
+                    reinterpret_cast<const XrCompositionLayerProjection*>(info->layers[i]));
                 break;
             }
         }
@@ -857,7 +862,7 @@ XrResult XRAPI_CALL xrEndFrame(XrSession session, const XrFrameEndInfo* info)
         swapchain->lastReleasedImage = UINT32_MAX;
     session->frameBegun = false;
     session->frameWaited = false;
-    return XR_SUCCESS;
+    return (!projectionSubmitted || framePublished) ? XR_SUCCESS : XR_ERROR_RUNTIME_FAILURE;
 }
 
 XrResult XRAPI_CALL xrLocateViews(
