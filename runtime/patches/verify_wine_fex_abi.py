@@ -108,6 +108,8 @@ if "LIBRARY libarm64ecfex.dll" not in def_text:
     raise SystemExit("FEX ARM64EC export definition has an unexpected module name.")
 if "libarm64ecfex.dll" not in arm64ec_patch_text or "load_arm64ec_module" not in wine_loader_text:
     raise SystemExit("Wine's ARM64EC loader patch does not select the built FEX module.")
+if r'C:\\windows\\system32\\libarm64ecfex.dll' not in arm64ec_patch_text:
+    raise SystemExit("Wine's ARM64EC loader does not resolve FEX from the prefix system32 path.")
 if "dlls_ntdll_loader_c.patch" not in wine_build_text:
     raise SystemExit("Wine build helper does not apply the ARM64EC FEX loader patch.")
 if "libwow64fex.dll" not in wow64_patch_text or "dlls_wow64_syscall_c.patch" not in wine_build_text:
