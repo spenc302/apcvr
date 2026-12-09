@@ -72,7 +72,11 @@ internal class QuestStereoFrameRenderer(
         var texture = 0
         var startupReported = false
         try {
-            RandomAccessFile(framePath, "rw").use { it.setLength(FILE_BYTES.toLong()) }
+            RandomAccessFile(framePath, "rw").use {
+                it.setLength(FILE_BYTES.toLong())
+                it.seek(0)
+                it.write(ByteArray(FRAME_HEADER_BYTES))
+            }
             frameReader = Win32CoreBridge.openOpenXrFrameReader(framePath)
             check(frameReader != 0L) { "Could not map the OpenXR shared-frame file in the native reader" }
 
@@ -259,7 +263,8 @@ internal class QuestStereoFrameRenderer(
 
     companion object {
         private const val MAX_FRAME_BYTES = 32 * 1024 * 1024
-        private const val FILE_BYTES = 40 + MAX_FRAME_BYTES
+        private const val FRAME_HEADER_BYTES = 40
+        private const val FILE_BYTES = FRAME_HEADER_BYTES + MAX_FRAME_BYTES
         private const val MAX_WIDTH = 4096
         private const val MAX_HEIGHT = 2048
         private const val EGL_RECORDABLE_ANDROID = 0x3142
