@@ -83,12 +83,16 @@ Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeAcquireFrame(
     const int64_t local_handle = apcvr_gpu_buffer_adopt(hardware);
     if (!local_handle) {
         AHardwareBuffer_release(hardware);
+        apcvr_gpu_broker_release_frame(
+            client, buffer_id, frame_id, producer_fence_fd);
         close(producer_fence_fd);
         return nullptr;
     }
     uint32_t width = 0, height = 0;
     if (apcvr_gpu_buffer_describe(local_handle, &width, &height) != 0) {
         apcvr_gpu_buffer_release(local_handle);
+        apcvr_gpu_broker_release_frame(
+            client, buffer_id, frame_id, producer_fence_fd);
         close(producer_fence_fd);
         return nullptr;
     }
@@ -101,6 +105,8 @@ Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeAcquireFrame(
     if (output) env->SetLongArrayRegion(output, 0, 6, values);
     if (env->ExceptionCheck()) {
         apcvr_gpu_buffer_release(local_handle);
+        apcvr_gpu_broker_release_frame(
+            client, buffer_id, frame_id, producer_fence_fd);
         close(producer_fence_fd);
         return nullptr;
     }
