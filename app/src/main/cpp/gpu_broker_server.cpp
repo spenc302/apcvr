@@ -22,6 +22,9 @@ std::atomic<bool> g_running{false};
 int g_listener = -1;
 std::string g_path;
 std::thread g_thread;
+std::mutex g_clients_mutex;
+std::vector<int> g_client_fds;
+std::vector<std::thread> g_client_threads;
 
 bool read_exact(int fd, void* output, size_t bytes) {
     auto* cursor = static_cast<unsigned char*>(output);
@@ -172,8 +175,26 @@ void server_loop(int listener) {
             if (!g_running.load(std::memory_order_acquire)) break;
             continue;
         }
-        serve_client(client);
-        close(client);
+        {
+            std::lock_guard<std::mutex> clients_lock(g_clients_mutex);
+            g_client_fds.push_back(client);
+            try {
+                g_client_threads.emplace_back([client] {
+                    serve_client(client);
+                    shutdown(client, SHUT_RDWR);
+                    close(client);
+                    std::lock_guard<std::mutex> lock(g_clients_mutex);
+                    g_client_fds.erase(
+                        std::remove(g_client_fds.begin(), g_client_fds.end(), client),
+                        g_client_fds.end());
+                });
+            } catch (...) {
+                g_client_fds.erase(
+                    std::remove(g_client_fds.begin(), g_client_fds.end(), client),
+                    g_client_fds.end());
+                close(client);
+            }
+        }
     }
 }
 } // namespace
@@ -228,7 +249,18 @@ extern "C" void apcvr_gpu_broker_server_stop() {
     std::lock_guard<std::mutex> lock(g_server_mutex);
     if (!g_running.exchange(false, std::memory_order_acq_rel)) return;
     if (g_listener >= 0) shutdown(g_listener, SHUT_RDWR);
+    {
+        std::lock_guard<std::mutex> clients_lock(g_clients_mutex);
+        for (int client : g_client_fds) shutdown(client, SHUT_RDWR);
+    }
     if (g_thread.joinable()) g_thread.join();
+    for (auto& worker : g_client_threads)
+        if (worker.joinable()) worker.join();
+    g_client_threads.clear();
+    {
+        std::lock_guard<std::mutex> clients_lock(g_clients_mutex);
+        g_client_fds.clear();
+    }
     if (g_listener >= 0) close(g_listener);
     g_listener = -1;
     if (!g_path.empty()) unlink(g_path.c_str());
