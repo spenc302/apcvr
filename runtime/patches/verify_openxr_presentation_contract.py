@@ -46,7 +46,7 @@ require("bridge", [
 
 # EGL compositor and MediaCodec surface encoder.
 require("renderer", [
-    "eglCreateWindowSurface", "eglMakeCurrent", "glTexImage2D",
+    "eglCreateWindowSurface", "eglMakeCurrent", "eglBindAPI", "eglPresentationTimeANDROID", "glTexImage2D",
     "glTexSubImage2D", "eglSwapBuffers", "openOpenXrFrameReader",
     "closeOpenXrFrameReader",
 ], "EGL frame compositor")
