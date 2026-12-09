@@ -50,7 +50,7 @@ environment.
 ## Graphics and headset path
 
 The current game-facing Windows OpenXR provider is an ARM64EC DLL and
-advertises `XR_KHR_D3D11_enable`. The current path is:
+advertises `XR_KHR_D3D11_enable`. The current production path remains:
 
 1. Game D3D11 calls enter the Wine-loaded ARM64EC graphics DLLs.
 2. The phone-side OpenXR provider creates D3D11 stereo swapchains.
@@ -61,9 +61,55 @@ advertises `XR_KHR_D3D11_enable`. The current path is:
    halves into its eye swapchains.
 
 This is the implemented source design, not a claim of successful device
-execution. The provider remains D3D11-only and uses CPU readback. D3D12/Vulkan
-OpenXR graphics bindings, GPU zero-copy interop, Android Vulkan presentation,
-and device validation remain outstanding.
+execution. The provider remains D3D11-only and uses CPU readback.
+
+## Android GPU-buffer broker milestone
+
+The Android app now has an initial native allocation/import primitive:
+
+- `AndroidGpuBufferBroker.kt` owns a broker allocation and exposes an EGL
+  texture import operation on the caller's current EGL context.
+- `android_gpu_buffer_broker.cpp` allocates RGBA Android Hardware Buffers
+  with GPU sampling and color-output usage, imports them as EGLImages, and
+  exposes a process-local acquired `AHardwareBuffer*` reference for native
+  graphics code.
+- The native library links Android EGL and GLESv2.
+
+This is a real Android-side GPU resource primitive, not yet a complete
+cross-ABI sharing pipeline. It does not currently export the buffer to the
+Wine/FEX graphics process, import it into a Windows Vulkan device, provide
+producer/consumer fence handoff, or replace the APCX CPU frame-file path.
+The EGL import also requires the render thread's EGL context to be current,
+and broker release must occur on that same context-owning thread.
+
+## Remaining graphics work
+
+The following are still required before claiming GPU-direct streaming:
+
+1. Add a supported Android Hardware Buffer handle transport between the
+   Android process and the Wine/FEX native graphics side, with explicit
+   ownership and lifetime rules.
+2. Import the same allocation into the Vulkan device used by DXVK/VKD3D using
+   `VK_ANDROID_external_memory_android_hardware_buffer`, with verified
+   format/usage support on the Adreno driver.
+3. Add external semaphore/fence synchronization for producer completion and
+   Android compositor consumption. Do not rely on CPU polling or implicit
+   synchronization as a substitute.
+4. Implement and advertise `XR_KHR_D3D12_enable` only after a real D3D12
+   device/queue/resource path can supply frames to the broker.
+5. Implement and advertise `XR_KHR_vulkan_enable2` only after the Vulkan
+   graphics binding, queue ownership, image lifetime, and synchronization
+   paths are complete.
+6. Retain the current D3D11 CPU readback route as an explicit compatibility
+   fallback until its GPU export/import path is implemented and validated.
+7. Route broker-backed images into the MediaCodec input compositor. A GPU
+   shader pass into the encoder surface may still be required; that avoids
+   CPU readback but is not literal zero GPU-copy.
+
+No D3D12 or Vulkan OpenXR graphics extension is advertised by the current
+provider. This is intentional: reporting an extension without implementing
+its complete graphics binding would cause applications to select an unusable
+path.
 
 ## Build-time enforcement
 
