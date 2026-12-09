@@ -110,6 +110,7 @@ struct XrSwapchain_T {
     uint32_t arraySize = 1;
     DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
     std::vector<ID3D11Texture2D*> images;
+    std::vector<ID3D11Texture2D*> stagingImages;
     uint32_t nextImage = 0;
     uint32_t acquiredImage = UINT32_MAX;
     uint32_t lastReleasedImage = UINT32_MAX;
@@ -398,6 +399,8 @@ bool send_haptic(XrAction action, XrPath subaction, float amplitude, uint32_t du
 void release_swapchain(XrSwapchain swapchain)
 {
     if (!swapchain) return;
+    for (auto* image : swapchain->stagingImages) if (image) image->Release();
+    swapchain->stagingImages.clear();
     for (auto* image : swapchain->images) if (image) image->Release();
     swapchain->images.clear();
 }
@@ -408,6 +411,7 @@ bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
               uint32_t xOffset)
 {
     if (!swapchain || arrayIndex >= swapchain->arraySize ||
+        rect.offset.x < 0 || rect.offset.y < 0 ||
         rect.extent.width <= 0 || rect.extent.height <= 0 ||
         static_cast<uint32_t>(rect.extent.width) > kMaxEyeDimension ||
         static_cast<uint32_t>(rect.extent.height) > kMaxEyeDimension)
@@ -430,23 +434,44 @@ bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
         static_cast<uint32_t>(std::max(0, rect.offset.y)) + height > desc.Height)
         return false;
 
-    D3D11_TEXTURE2D_DESC stagingDesc{};
-    stagingDesc.Width = width;
-    stagingDesc.Height = height;
-    stagingDesc.MipLevels = 1;
-    stagingDesc.ArraySize = 1;
-    stagingDesc.Format = desc.Format;
-    stagingDesc.SampleDesc.Count = 1;
-    stagingDesc.Usage = D3D11_USAGE_STAGING;
-    stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    const size_t stagingIndex =
+        static_cast<size_t>(imageIndex) * swapchain->arraySize + arrayIndex;
+    const size_t stagingCount =
+        swapchain->images.size() * static_cast<size_t>(swapchain->arraySize);
+    if (swapchain->stagingImages.size() != stagingCount)
+        swapchain->stagingImages.resize(stagingCount, nullptr);
 
-    ID3D11Texture2D* staging = nullptr;
-    if (FAILED(swapchain->session->device->CreateTexture2D(&stagingDesc, nullptr, &staging)))
-        return false;
+    ID3D11Texture2D*& staging = swapchain->stagingImages[stagingIndex];
+    if (staging)
+    {
+        D3D11_TEXTURE2D_DESC cachedDesc{};
+        staging->GetDesc(&cachedDesc);
+        if (cachedDesc.Width != width || cachedDesc.Height != height ||
+            cachedDesc.Format != desc.Format)
+        {
+            staging->Release();
+            staging = nullptr;
+        }
+    }
+    if (!staging)
+    {
+        D3D11_TEXTURE2D_DESC stagingDesc{};
+        stagingDesc.Width = width;
+        stagingDesc.Height = height;
+        stagingDesc.MipLevels = 1;
+        stagingDesc.ArraySize = 1;
+        stagingDesc.Format = desc.Format;
+        stagingDesc.SampleDesc.Count = 1;
+        stagingDesc.Usage = D3D11_USAGE_STAGING;
+        stagingDesc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(swapchain->session->device->CreateTexture2D(
+                &stagingDesc, nullptr, &staging)))
+            return false;
+    }
 
     D3D11_BOX box{};
-    box.left = static_cast<UINT>(std::max(0, rect.offset.x));
-    box.top = static_cast<UINT>(std::max(0, rect.offset.y));
+    box.left = static_cast<UINT>(rect.offset.x);
+    box.top = static_cast<UINT>(rect.offset.y);
     box.front = 0;
     box.right = box.left + width;
     box.bottom = box.top + height;
@@ -459,7 +484,7 @@ bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
     D3D11_MAPPED_SUBRESOURCE mapped{};
     const HRESULT hr = swapchain->session->context->Map(
         staging, 0, D3D11_MAP_READ, 0, &mapped);
-    if (FAILED(hr)) { staging->Release(); return false; }
+    if (FAILED(hr)) return false;
 
     for (uint32_t row = 0; row < height; ++row)
     {
@@ -470,7 +495,6 @@ bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
         std::memcpy(dst, src, static_cast<size_t>(width) * 4);
     }
     swapchain->session->context->Unmap(staging, 0);
-    staging->Release();
     return true;
 }
 
