@@ -49,13 +49,10 @@ internal class AndroidGpuBufferClient(socketPath: String) : AutoCloseable {
         override fun close() {
             if (released) return
             // Must be called on the EGL context-owning render thread.
-            nativeReleaseBuffer(localHandle)
+            AndroidGpuBufferClient.nativeReleaseBuffer(localHandle)
             released = true
         }
 
-        companion object {
-            @JvmStatic private external fun nativeReleaseBuffer(handle: Long)
-        }
     }
 
     companion object {
