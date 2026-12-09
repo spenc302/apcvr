@@ -55,6 +55,21 @@ replace_once(
 )
 replace_once(
     "dlls/winevulkan/vulkan_thunks.c",
+    "    params->result = vk_funcs->p_vkCreateDevice(params->physicalDevice, &pCreateInfo_host, params->pAllocator, params->pDevice);\n",
+    "    params->result = apcvr_wine_gpu_broker_create_device(\\n"
+    "        vk_funcs->p_vkCreateDevice, params->physicalDevice, &pCreateInfo_host,\\n"
+    "        params->pAllocator, params->pDevice);\\n",
+)
+replace_once(
+    "dlls/winevulkan/vulkan_thunks.c",
+    "    params->result = vk_funcs->p_vkCreateDevice((VkPhysicalDevice)UlongToPtr(params->physicalDevice), &pCreateInfo_host, (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator), &pDevice_host);\\n",
+    "    params->result = apcvr_wine_gpu_broker_create_device(\\n"
+    "        vk_funcs->p_vkCreateDevice, (VkPhysicalDevice)UlongToPtr(params->physicalDevice),\\n"
+    "        &pCreateInfo_host, (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator),\\n"
+    "        &pDevice_host);\\n",
+)
+replace_once(
+    "dlls/winevulkan/vulkan_thunks.c",
     "    params->result = wine_vkCreateInstance(&pCreateInfo_host, params->pAllocator, params->pInstance);\n",
     "    params->result = wine_vkCreateInstance(&pCreateInfo_host, params->pAllocator, params->pInstance);\n"
     "    if (params->result == VK_SUCCESS) apcvr_wine_gpu_broker_init();\n",
