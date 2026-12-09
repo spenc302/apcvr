@@ -23,7 +23,7 @@ sudo apt-get install -y --no-install-recommends \
   build-essential cmake ninja-build make python3 pkg-config \
   flex bison gettext autoconf automake libtool mingw-w64 \
   gcc-multilib g++-multilib libfreetype6-dev libpng-dev zlib1g-dev \
-  meson glslang-tools spirv-tools libvulkan-dev wine64-tools
+  meson glslang-tools spirv-tools libvulkan-dev wine64-tools llvm
 
 if [[ ! -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]]; then
   mkdir -p "$ANDROID_HOME/cmdline-tools"
