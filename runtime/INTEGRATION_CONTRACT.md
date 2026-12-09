@@ -85,38 +85,47 @@ The broker now also exposes EGL native-fence synchronization primitives:
   `SCM_RIGHTS`, separately from AHardwareBuffer handle transfer.
 - Kotlin exposes explicit producer-wait and completion-fence methods.
 
-These are synchronization building blocks, not yet an active frame protocol.
-No socket is created by the broker, no frame-slot ownership protocol exists,
-and neither the Windows graphics producer nor MediaCodec consumer currently
-calls these APIs. The Android Vulkan importer also does not yet import or signal
-external Vulkan semaphores; the EGL native-fence path applies only to EGL/GL
-queues. The receiver must use a compatible sync-file FD and the platform must
-support `EGL_ANDROID_native_fence_sync` and `EGL_KHR_wait_sync`.
+The Android launcher now owns a private Unix-domain socket at
+`$TMPDIR/apcvr-gpu.sock`, mode 0600 and restricted to peers with the same
+Android UID. Both the native `Win32CoreBridge` launch path and the Java
+`WineActivity` launch path start and stop this service with the Wine session,
+and pass its location as `APCVR_GPU_BROKER_SOCKET`.
 
-This is a real Android-side GPU resource primitive. The native broker can now
-transfer an AHardwareBuffer handle over an already-connected Unix-domain
-socket using Android's NDK handle-transfer APIs, and the receiving native side
-can obtain its own buffer reference. The socket connection lifecycle and the
-Wine/FEX graphics-side client are not yet wired into the runtime. The broker
-also does not yet import the allocation into the Windows Vulkan device,
-provide producer/consumer fence handoff, or replace the APCX CPU frame-file
-path. The EGL import requires the render thread's EGL context to be current,
-and broker release must occur on that same context-owning thread.
+The version-1 control protocol supports a hello/capability handshake,
+RGBA8 AHardwareBuffer allocation, and per-client buffer release. The native
+client API can connect using the environment variable, request an allocation,
+receive its AHardwareBuffer handle through Android's NDK Unix-socket handle
+transfer, and release the allocation. The server tracks buffer IDs per client
+and reclaims allocations when a client disconnects. Requests are bounded and
+validated; the server does not allow one client to release another client's
+buffer. The native client API is compiled into `libapcvr_runtime.so` so a
+Wine/FEX Unix-side module can dynamically load or link against the C ABI.
+
+This is now a live resource-allocation and handle-transport service, but it is
+not yet the frame producer/consumer path. The Windows graphics backend has not
+been wired to the client API; no frame-slot queue or back-pressure exists; and
+MediaCodec does not yet consume these broker buffers. EGL native-fence FD
+primitives are present, but no end-to-end fence messages are handled by the
+service, and Vulkan external semaphore import/export is still absent. The
+Android Vulkan importer remains a separate helper. The EGL import requires the
+render thread's EGL context to be current, and imported GL views must be
+destroyed on that context-owning thread before their broker allocation can be
+released.
 
 ## Remaining graphics work
 
 The following are still required before claiming GPU-direct streaming:
 
-1. Create and own the Unix-domain socket lifecycle and connect the existing
-   AHardwareBuffer/SCM_RIGHTS transfer APIs to the Wine/FEX graphics process,
-   with explicit ownership, authentication, reconnection, and lifetime rules.
+1. Wire the native broker client C ABI into the Wine/FEX Unix-side graphics
+   path and the DXVK/VKD3D Windows-facing graphics backends; the launcher now
+   creates the private endpoint and the client/server allocation protocol exists.
 2. Import the same allocation into the Vulkan device used by DXVK/VKD3D using
    `VK_ANDROID_external_memory_android_hardware_buffer`, with verified
    format/usage support on the Adreno driver.
-3. Wire the EGL native-fence FD primitives into a defined producer/consumer
-   frame-slot protocol, including back-pressure, ownership, and teardown. Add
-   Vulkan external-semaphore import/export for Vulkan queues. Do not rely on
-   CPU polling or implicit synchronization as a substitute.
+3. Extend the control protocol with a frame-slot lifecycle and fence-FD
+   handoff, including back-pressure, ownership, and teardown. Add Vulkan
+   external-semaphore import/export for Vulkan queues. Do not rely on CPU
+   polling or implicit synchronization as a substitute.
 4. Implement and advertise `XR_KHR_D3D12_enable` only after a real D3D12
    device/queue/resource path can supply frames to the broker.
 5. Implement and advertise `XR_KHR_vulkan_enable2` only after the Vulkan
