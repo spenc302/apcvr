@@ -82,8 +82,8 @@ callback_returns = {
     "UpdateProcessorInformation": "void",
 }
 for name, return_type in callback_returns.items():
-    wine_decl = rf"static\\s+{return_type}\\s+\\(WINAPI\\s+\\*p{name}\\)"
-    fex_decl = rf"\\b{return_type}\\s+STDMETHODCALLTYPE\\s+{name}\\s*\\("
+    wine_decl = rf"static\s+{return_type}\s+\(WINAPI\s+\*p{name}\)"
+    fex_decl = rf"\b{return_type}\s+STDMETHODCALLTYPE\s+{name}\s*\("
     if not re.search(wine_decl, signal_text):
         raise SystemExit(f"Wine ARM64EC callback return type mismatch: {name}")
     if not re.search(fex_decl, interface_text):
