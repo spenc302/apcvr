@@ -204,10 +204,44 @@ cp -a "$OUTPUT/." "$STAGE/"
 mkdir -p "$STAGE/lib"
 DEPS_LIB="$TERMUX_ROOT/data/data/com.termux/files/usr/lib"
 if [[ -d "$DEPS_LIB" ]]; then
-  find "$DEPS_LIB" -maxdepth 1 \( -type f -o -type l \) -name '*.so*' \
-    ! -name 'libandroid.so*' ! -name 'liblog.so*' ! -name 'libvulkan.so*' \
-    ! -name 'libEGL.so*' ! -name 'libGLESv2.so*' \
-    -exec cp -a -t "$STAGE/lib" {} +
+  python3 - "$DEPS_LIB" "$STAGE/lib" <<'PY'
+from pathlib import Path
+import hashlib
+import shutil
+import sys
+
+source_root = Path(sys.argv[1])
+output_root = Path(sys.argv[2])
+android_system = {
+    "libandroid.so", "liblog.so", "libvulkan.so", "libEGL.so",
+    "libGLESv2.so", "libGLESv3.so"
+}
+def digest(path):
+    value = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            value.update(chunk)
+    return value.digest()
+
+for source in sorted(source_root.rglob("*.so*")):
+    if not source.is_file() or source.name in android_system:
+        continue
+    relative = source.relative_to(source_root)
+    nested = output_root / relative
+    nested.parent.mkdir(parents=True, exist_ok=True)
+    if not nested.exists():
+        shutil.copy2(source, nested)
+    # Wine's patched $ORIGIN/../.. RUNPATH points to runtime/lib. Flatten
+    # ELF dependencies there as well, while retaining plugin subdirectories.
+    flat = output_root / source.name
+    if flat.exists():
+        if digest(flat) != digest(source):
+            raise SystemExit(
+                f"Conflicting Termux shared-library basenames: {flat} and {source}"
+            )
+    else:
+        shutil.copy2(source, flat)
+PY
 fi
 NDK_LIB="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android"
 if [[ -f "$NDK_LIB/libc++_shared.so" ]]; then
