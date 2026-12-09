@@ -179,7 +179,12 @@ extern "C" int apcvr_gpu_broker_import_buffer(
     const int result = transact(client, request, reply);
     if (result != 0) return result;
     const int received = apcvr_gpu_buffer_receive_from_socket(client->fd, out_buffer);
-    if (received != 0 || !*out_buffer) return received ? received : -EIO;
+    if (received != 0 || !*out_buffer) {
+        shutdown(client->fd, SHUT_RDWR);
+        close(client->fd);
+        client->fd = -1;
+        return received ? received : -EIO;
+    }
     return 0;
 }
 
@@ -200,7 +205,13 @@ extern "C" int apcvr_gpu_broker_publish_frame(
     if (!send_exact(client->fd, &request, sizeof(request))) return -ECONNRESET;
     const int sent_fence = apcvr_gpu_buffer_send_fence_fd(
         client->fd, producer_fence_fd);
-    if (sent_fence != 0) return -errno;
+    if (sent_fence != 0) {
+        const int error = errno ? errno : EIO;
+        shutdown(client->fd, SHUT_RDWR);
+        close(client->fd);
+        client->fd = -1;
+        return -error;
+    }
     ApcvrGpuIpcMessage reply{};
     if (!receive_exact(client->fd, &reply, sizeof(reply))) return -ECONNRESET;
     if (reply.magic != APCVR_GPU_IPC_MAGIC ||
@@ -266,7 +277,13 @@ extern "C" int apcvr_gpu_broker_release_frame(
     if (!send_exact(client->fd, &request, sizeof(request))) return -ECONNRESET;
     const int sent_fence = apcvr_gpu_buffer_send_fence_fd(
         client->fd, consumer_fence_fd);
-    if (sent_fence != 0) return -errno;
+    if (sent_fence != 0) {
+        const int error = errno ? errno : EIO;
+        shutdown(client->fd, SHUT_RDWR);
+        close(client->fd);
+        client->fd = -1;
+        return -error;
+    }
     ApcvrGpuIpcMessage reply{};
     if (!receive_exact(client->fd, &reply, sizeof(reply))) return -ECONNRESET;
     if (reply.magic != APCVR_GPU_IPC_MAGIC ||
