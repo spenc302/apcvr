@@ -57,6 +57,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class WineActivity extends Activity
 {
     private native String wine_init( String[] cmdline, String[] env );
+    private native String nativeStartGpuBroker( String tempDirectory );
+    private native void nativeStopGpuBroker();
+    private boolean gpuBrokerStarted = false;
     public native void wine_desktop_changed( int width, int height );
     public native void wine_config_changed( int dpi );
     public native void wine_surface_changed( int hwnd, Surface surface, boolean opengl );
@@ -127,6 +130,23 @@ public class WineActivity extends Activity
         File prefixSystem32 = new File( prefix, "drive_c/windows/system32" );
         temp.mkdirs();
 
+        // Keep the broker alive for the entire Wine session. Its private
+        // same-UID Unix socket is inherited by Wine/FEX Unix-side modules.
+        final String gpuBrokerSocket;
+        try
+        {
+            System.loadLibrary( "apcvr_runtime" );
+            gpuBrokerSocket = nativeStartGpuBroker( temp.toString() );
+            if (gpuBrokerSocket == null)
+                throw new IllegalStateException("Could not start the APCVR GPU broker.");
+            gpuBrokerStarted = true;
+        }
+        catch (Throwable error)
+        {
+            finishWine( "Could not initialize the GPU broker: " + error );
+            return;
+        }
+
         // Do not enter Wine with a partially installed prefix. The ARM64EC
         // loader resolves its FEX BT module from system32; the OpenXR provider
         // and graphics overrides must be installed in that same Windows view.
@@ -175,6 +195,7 @@ public class WineActivity extends Activity
         env.put( "PATH", bindir.toString() + ":" + System.getenv( "PATH" ));
         env.put( "HOME", getFilesDir().toString() );
         env.put( "TMPDIR", temp.toString() );
+        env.put( "APCVR_GPU_BROKER_SOCKET", gpuBrokerSocket );
         env.put( "WINEARCH", "win64" );
         env.put( "WINEDEBUG", "-all" );
         String wineDebug = readFileString( new File( getFilesDir(), "winedebug" ));
@@ -280,6 +301,12 @@ public class WineActivity extends Activity
     private void finishWine( final String error )
     {
         if (!finishStarted.compareAndSet(false, true)) return;
+        if (gpuBrokerStarted)
+        {
+            try { nativeStopGpuBroker(); }
+            catch (Throwable brokerError) { Log.w( LOGTAG, "GPU broker shutdown failed", brokerError ); }
+            gpuBrokerStarted = false;
+        }
         writeSessionState( error == null ? "ended" : "failed", error );
         runOnUiThread( new Runnable() { public void run() {
             if (progress_dialog != null)
