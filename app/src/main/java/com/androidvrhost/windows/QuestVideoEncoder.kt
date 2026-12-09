@@ -113,11 +113,11 @@ object QuestVideoEncoder {
     }
 
     @Synchronized
-    fun startStereoFrameInput(framePath: String): Boolean {
+    fun startStereoFrameInput(framePath: String, gpuSocketPath: String? = null): Boolean {
         if (gpuFrameRenderer != null) return false
         if (stereoFrameRenderer != null) return true
         val target = inputSurface ?: return false
-        val renderer = QuestStereoFrameRenderer(target, framePath)
+        val renderer = QuestStereoFrameRenderer(target, framePath, gpuSocketPath)
         if (!renderer.start()) {
             testPatternError = renderer.failureReason ?: "OpenXR stereo frame input could not start"
             return false
