@@ -68,7 +68,7 @@ internal class AndroidGpuBufferBroker(
 
     companion object {
         init {
-            System.loadLibrary("apcvr_runtime")
+            System.loadLibrary("apcvr_gpu_broker")
         }
 
         @JvmStatic private external fun nativeAllocate(width: Int, height: Int): Long
