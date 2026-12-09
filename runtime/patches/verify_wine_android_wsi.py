@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Verify WineActivity's process-local Vulkan window ownership and host encoder IPC."""
+from pathlib import Path
+import sys
+
+if len(sys.argv) != 3:
+    raise SystemExit("usage: verify_wine_android_wsi.py REPOSITORY_ROOT WINE_SOURCE")
+
+root = Path(sys.argv[1])
+wine = Path(sys.argv[2])
+files = {
+    "wsi": wine / "dlls/wineandroid.drv/vulkan.c",
+    "driver_makefile": wine / "dlls/wineandroid.drv/Makefile.in",
+    "driver_init": wine / "dlls/wineandroid.drv/init.c",
+    "wine_vulkan_header": wine / "include/wine/vulkan.h",
+    "activity": root / "app/src/main/java/org/winehq/wine/WineActivity.java",
+    "manifest": root / "app/src/main/AndroidManifest.xml",
+    "bridge": root / "app/src/main/cpp/runtime_bridge.cpp",
+    "encoder": root / "app/src/main/java/com/androidvrhost/windows/QuestVideoEncoder.kt",
+    "main": root / "app/src/main/java/com/androidvrhost/windows/MainActivity.kt",
+}
+for name, path in files.items():
+    if not path.is_file():
+        raise SystemExit(f"Wine Android WSI source is missing ({name}): {path}")
+src = {name: path.read_text() for name, path in files.items()}
+
+def require(name, fragments, label):
+    missing = [item for item in fragments if item not in src[name]]
+    if missing:
+        raise SystemExit(
+            f"Wine Android WSI contract is incomplete ({label}): " +
+            ", ".join(repr(item) for item in missing)
+        )
+
+require("wsi", [
+    "VK_KHR_android_surface", "vkCreateAndroidSurfaceKHR",
+    "get_client_window(hwnd)", "release_ioctl_window(surface->window)",
+    "ANDROID_VulkanInit", "p_vulkan_surface_create",
+], "Wine Android Vulkan WSI")
+require("driver_makefile", ["vulkan.c"], "driver source registration")
+require("driver_init", [".pVulkanInit = ANDROID_VulkanInit"], "Wine Vulkan driver registration")
+require("wine_vulkan_header", ["USE_VK_EXT(VK_KHR_android_surface)"], "Android surface extension")
+require("activity", [
+    "wine_surface_changed( hwnd, client_surface, true )",
+    "wine_surface_changed( hwnd, window_surface, false )",
+    "if (previous != null) previous.release();",
+], "WineActivity Surface lifecycle")
+require("manifest", ['android:process=":wine"'], "isolated Wine process")
+require("bridge", [
+    "Java_com_androidvrhost_windows_Win32CoreBridge_nativeOpenOpenXrFrameReader",
+    "Java_com_androidvrhost_windows_Win32CoreBridge_nativeReadOpenXrFrame",
+], "host-process shared-frame IPC")
+require("encoder", ["createInputSurface()", "eglCreateWindowSurface"], "host MediaCodec/EGL surface")
+require("main", ["apcvr_quest_frame_file", "startStereoFrameInput(framePath)"], "frame-file handoff")
+
+if "apcvr_acquire_encoder_window" in src["wsi"] or "nativeSetEncoderSurface" in src["bridge"]:
+    raise SystemExit("A raw host-process encoder Surface/native pointer must not cross into WineActivity.")
+if "ANativeWindow" in src["bridge"]:
+    raise SystemExit("Host JNI bridge must not export a process-local ANativeWindow to Wine.")
+
+print("WineActivity Vulkan WSI uses its own process-local window; Quest encoding uses shared-frame IPC.")
