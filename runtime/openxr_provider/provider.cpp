@@ -1082,12 +1082,18 @@ XrResult XRAPI_CALL xrCreateSwapchain(
 {
     if (!session || !info || !output || info->type != XR_TYPE_SWAPCHAIN_CREATE_INFO)
         return XR_ERROR_VALIDATION_FAILURE;
-    if (info->format != DXGI_FORMAT_R8G8B8A8_UNORM ||
-        info->width < 2 || info->width > kMaxEyeDimension ||
-        info->height < 2 || info->height > kMaxEyeDimension ||
-        info->arraySize == 0 || info->mipCount != 1 ||
-        info->faceCount != 1 || info->sampleCount != 1)
+    if (info->format != DXGI_FORMAT_R8G8B8A8_UNORM)
         return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
+    if (info->width < 2 || info->width > kMaxEyeDimension ||
+        info->height < 2 || info->height > kMaxEyeDimension)
+        return XR_ERROR_SWAPCHAIN_RECT_INVALID;
+    /* The compositor publishes exactly two eyes: either two separate
+       single-layer swapchains or one two-slice array swapchain. Reject
+       additional slices instead of silently dropping their contents. */
+    if (info->arraySize < 1 || info->arraySize > 2 ||
+        info->mipCount != 1 || info->faceCount != 1 ||
+        info->sampleCount != 1)
+        return XR_ERROR_SWAPCHAIN_CREATE_FAILED;
 
     auto swapchain = std::make_unique<XrSwapchain_T>();
     swapchain->session = session;
