@@ -141,7 +141,10 @@ void drop_client_frames(int client, const std::vector<uint64_t>& owned_buffers) 
 }
 
 int wait_until_buffer_reusable(uint64_t buffer_id) {
+    const auto deadline = std::chrono::steady_clock::now() +
+        std::chrono::milliseconds(250);
     for (;;) {
+        if (std::chrono::steady_clock::now() >= deadline) return -EAGAIN;
         int fence_to_wait = -1;
         uint64_t frame_id = 0;
         {
@@ -151,7 +154,7 @@ int wait_until_buffer_reusable(uint64_t buffer_id) {
             for (const auto& frame : g_pending_frames)
                 if (frame.buffer_id == buffer_id) { pending = true; break; }
             if (pending || g_pending_frames.size() >= kMaxPendingFrames) {
-                g_frames_changed.wait_for(lock, std::chrono::milliseconds(250));
+                g_frames_changed.wait_for(lock, std::chrono::milliseconds(25));
                 continue;
             }
             const auto it = g_in_flight_frames.find(buffer_id);
@@ -168,7 +171,7 @@ int wait_until_buffer_reusable(uint64_t buffer_id) {
         struct pollfd descriptor { fence_to_wait, POLLIN, 0 };
         int ready = 0;
         while (g_running.load(std::memory_order_acquire)) {
-            ready = poll(&descriptor, 1, 250);
+            ready = poll(&descriptor, 1, 25);
             if (ready > 0 || (ready < 0 && errno != EINTR)) break;
         }
         const int poll_error = ready < 0 ? errno : 0;
