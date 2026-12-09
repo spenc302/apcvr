@@ -145,6 +145,7 @@ internal class QuestStereoFrameRenderer(
             vertices.position(0)
 
             val pixels = ByteBuffer.allocateDirect(MAX_FRAME_BYTES + 8)
+                .order(ByteOrder.LITTLE_ENDIAN)
             var textureWidth = 0
             var textureHeight = 0
             succeeded.set(true)
