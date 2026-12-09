@@ -26,6 +26,10 @@ shutil.copyfile(
     module / "apcvr_gpu_broker.h",
 )
 shutil.copyfile(
+    repo_root / "runtime/include/apcvr_gpu_vulkan.h",
+    module / "apcvr_gpu_vulkan.h",
+)
+shutil.copyfile(
     Path(__file__).with_name("wine_gpu_broker.h"),
     module / "apcvr_wine_gpu_broker.h",
 )
