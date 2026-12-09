@@ -12,12 +12,16 @@ fex = Path(sys.argv[2])
 signal = wine / "dlls/ntdll/signal_arm64ec.c"
 spec = wine / "dlls/ntdll/ntdll.spec"
 loader = wine / "dlls/ntdll/unix/loader.c"
+wine_loader = wine / "dlls/ntdll/loader.c"
 wine_build = wine / "build-scripts/build-step-arm64ec.sh"
+arm64ec_loader_patch = wine / "android/patches/dlls_ntdll_loader_c.patch"
+wow64_loader_patch = wine / "android/patches/dlls_wow64_syscall_c.patch"
 fex_def = fex / "Source/Windows/ARM64EC/libarm64ecfex.def"
 fex_module = fex / "Source/Windows/ARM64EC/Module.cpp"
 fex_cmake = fex / "Source/Windows/ARM64EC/CMakeLists.txt"
 
-for path in (signal, spec, loader, wine_build, fex_def, fex_module, fex_cmake):
+for path in (signal, spec, loader, wine_loader, wine_build, arm64ec_loader_patch,
+              wow64_loader_patch, fex_def, fex_module, fex_cmake):
     if not path.is_file():
         raise SystemExit(f"Required Wine/FEX ABI source is missing: {path}")
 
@@ -25,7 +29,10 @@ signal_text = signal.read_text()
 def_text = fex_def.read_text()
 spec_text = spec.read_text()
 loader_text = loader.read_text()
+wine_loader_text = wine_loader.read_text()
 wine_build_text = wine_build.read_text()
+arm64ec_patch_text = arm64ec_loader_patch.read_text()
+wow64_patch_text = wow64_loader_patch.read_text()
 module_text = fex_module.read_text()
 cmake_text = fex_cmake.read_text()
 
@@ -65,6 +72,14 @@ if "add_library(arm64ecfex SHARED" not in cmake_text:
     raise SystemExit("Pinned FEX source does not build the ARM64EC BT module.")
 if "libarm64ecfex.def" not in cmake_text:
     raise SystemExit("Pinned FEX ARM64EC target is not using the verified export definition.")
+if "LIBRARY libarm64ecfex.dll" not in def_text:
+    raise SystemExit("FEX ARM64EC export definition has an unexpected module name.")
+if "libarm64ecfex.dll" not in arm64ec_patch_text or "load_arm64ec_module" not in wine_loader_text:
+    raise SystemExit("Wine's ARM64EC loader patch does not select the built FEX module.")
+if "dlls_ntdll_loader_c.patch" not in wine_build_text:
+    raise SystemExit("Wine build helper does not apply the ARM64EC FEX loader patch.")
+if "libwow64fex.dll" not in wow64_patch_text or "dlls_wow64_syscall_c.patch" not in wine_build_text:
+    raise SystemExit("Wine's optional WoW64 loader patch is missing from the pinned build.")
 
 machine_path = re.search(
     r"case IMAGE_FILE_MACHINE_AMD64:\s*#ifdef __aarch64__\s*return \"/aarch64-windows\";\s*#else\s*return \"/x86_64-windows\";\s*#endif",
