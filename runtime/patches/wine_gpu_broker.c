@@ -174,7 +174,10 @@ VkResult apcvr_wine_gpu_broker_create_device(
 
     if (!next || !create_info || !out_device)
         return VK_ERROR_INITIALIZATION_FAILED;
-    if (!apcvr_wine_gpu_broker_client() ||
+    pthread_mutex_lock(&broker_lock);
+    const int broker_ready = broker_client != NULL;
+    pthread_mutex_unlock(&broker_lock);
+    if (!broker_ready ||
         (create_info->enabledExtensionCount && !create_info->ppEnabledExtensionNames))
         return next(physical_device, create_info, allocator, out_device);
 
@@ -216,77 +219,113 @@ int apcvr_wine_gpu_broker_allocate_rgba8(
     uint32_t width, uint32_t height, uint64_t *buffer_id,
     AHardwareBuffer **out_buffer)
 {
-    ApcvrGpuBrokerClient *client = apcvr_wine_gpu_broker_client();
-    return client && broker_allocate
-        ? broker_allocate(client, width, height, buffer_id, out_buffer)
+    int result;
+    pthread_mutex_lock(&broker_lock);
+    result = broker_client && broker_allocate
+        ? broker_allocate(broker_client, width, height, buffer_id, out_buffer)
         : -ENOTCONN;
+    pthread_mutex_unlock(&broker_lock);
+    return result;
 }
 
 int apcvr_wine_gpu_broker_publish_frame(
     uint64_t buffer_id, uint64_t frame_id, int producer_fence_fd)
 {
-    ApcvrGpuBrokerClient *client = apcvr_wine_gpu_broker_client();
-    return client && broker_publish
-        ? broker_publish(client, buffer_id, frame_id, producer_fence_fd)
+    int result;
+    pthread_mutex_lock(&broker_lock);
+    result = broker_client && broker_publish
+        ? broker_publish(broker_client, buffer_id, frame_id, producer_fence_fd)
         : -ENOTCONN;
+    pthread_mutex_unlock(&broker_lock);
+    return result;
 }
 
 int apcvr_wine_gpu_broker_wait_buffer(uint64_t buffer_id)
 {
-    ApcvrGpuBrokerClient *client = apcvr_wine_gpu_broker_client();
-    return client && broker_wait ? broker_wait(client, buffer_id) : -ENOTCONN;
+    int result;
+    pthread_mutex_lock(&broker_lock);
+    result = broker_client && broker_wait
+        ? broker_wait(broker_client, buffer_id) : -ENOTCONN;
+    pthread_mutex_unlock(&broker_lock);
+    return result;
 }
 
 int apcvr_wine_gpu_broker_release_buffer(uint64_t buffer_id)
 {
-    ApcvrGpuBrokerClient *client = apcvr_wine_gpu_broker_client();
-    return client && broker_release
-        ? broker_release(client, buffer_id) : -ENOTCONN;
+    int result;
+    pthread_mutex_lock(&broker_lock);
+    result = broker_client && broker_release
+        ? broker_release(broker_client, buffer_id) : -ENOTCONN;
+    pthread_mutex_unlock(&broker_lock);
+    return result;
 }
 
 ApcvrVulkanHardwareBuffer* apcvr_wine_gpu_broker_import_vulkan(
     VkPhysicalDevice physical_device, VkDevice device,
     AHardwareBuffer *hardware_buffer, VkImageUsageFlags usage)
 {
-    return broker_import_vulkan
+    ApcvrVulkanHardwareBuffer *result;
+    pthread_mutex_lock(&broker_lock);
+    result = broker_import_vulkan
         ? broker_import_vulkan(physical_device, device, hardware_buffer, usage)
         : NULL;
+    pthread_mutex_unlock(&broker_lock);
+    return result;
 }
 
 VkImage apcvr_wine_gpu_broker_vulkan_image(ApcvrVulkanHardwareBuffer *imported)
 {
-    return broker_vulkan_image ? broker_vulkan_image(imported) : VK_NULL_HANDLE;
+    VkImage result;
+    pthread_mutex_lock(&broker_lock);
+    result = broker_vulkan_image
+        ? broker_vulkan_image(imported) : VK_NULL_HANDLE;
+    pthread_mutex_unlock(&broker_lock);
+    return result;
 }
 
 void apcvr_wine_gpu_broker_destroy_vulkan(
     VkDevice device, ApcvrVulkanHardwareBuffer *imported)
 {
+    pthread_mutex_lock(&broker_lock);
     if (broker_destroy_vulkan && imported)
         broker_destroy_vulkan(device, imported);
+    pthread_mutex_unlock(&broker_lock);
 }
 
 VkResult apcvr_wine_gpu_broker_create_sync_fd_semaphore(
     VkDevice device, VkSemaphore *semaphore)
 {
-    return broker_create_sync_semaphore
+    VkResult result;
+    pthread_mutex_lock(&broker_lock);
+    result = broker_create_sync_semaphore
         ? broker_create_sync_semaphore(device, semaphore)
         : VK_ERROR_EXTENSION_NOT_PRESENT;
+    pthread_mutex_unlock(&broker_lock);
+    return result;
 }
 
 VkResult apcvr_wine_gpu_broker_export_sync_fd(
     VkDevice device, VkSemaphore semaphore, int *out_fd)
 {
-    return broker_export_sync_fd
+    VkResult result;
+    pthread_mutex_lock(&broker_lock);
+    result = broker_export_sync_fd
         ? broker_export_sync_fd(device, semaphore, out_fd)
         : VK_ERROR_EXTENSION_NOT_PRESENT;
+    pthread_mutex_unlock(&broker_lock);
+    return result;
 }
 
 VkResult apcvr_wine_gpu_broker_import_sync_fd(
     VkDevice device, VkSemaphore semaphore, int fd)
 {
-    return broker_import_sync_fd
+    VkResult result;
+    pthread_mutex_lock(&broker_lock);
+    result = broker_import_sync_fd
         ? broker_import_sync_fd(device, semaphore, fd)
         : VK_ERROR_EXTENSION_NOT_PRESENT;
+    pthread_mutex_unlock(&broker_lock);
+    return result;
 }
 
 #undef CLEAR_BROKER_SYMBOLS
