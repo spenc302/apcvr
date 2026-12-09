@@ -6,6 +6,7 @@
 extern "C" int64_t apcvr_gpu_buffer_allocate(uint32_t width, uint32_t height);
 // Returns -EBUSY if EGL textures still require destruction on their render thread.
 extern "C" int apcvr_gpu_buffer_release(int64_t handle);
+extern "C" int apcvr_gpu_buffer_release_egl(int64_t handle);
 // Takes ownership of an acquired AHardwareBuffer reference and registers it locally.
 extern "C" int64_t apcvr_gpu_buffer_adopt(AHardwareBuffer* hardware_buffer);
 extern "C" int apcvr_gpu_buffer_describe(
