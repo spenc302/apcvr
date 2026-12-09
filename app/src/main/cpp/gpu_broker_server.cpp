@@ -1,0 +1,220 @@
+#include "gpu_broker_ipc.h"
+#include "android_gpu_buffer_broker.h"
+
+#include <android/hardware_buffer.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <sys/stat.h>
+#include <poll.h>
+#include <unistd.h>
+#include <cerrno>
+#include <atomic>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <thread>
+
+namespace {
+std::mutex g_server_mutex;
+std::atomic<bool> g_running{false};
+int g_listener = -1;
+std::string g_path;
+std::thread g_thread;
+
+bool read_exact(int fd, void* output, size_t bytes) {
+    auto* cursor = static_cast<unsigned char*>(output);
+    while (bytes) {
+        const ssize_t count = recv(fd, cursor, bytes, 0);
+        if (count == 0) return false;
+        if (count < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        cursor += count;
+        bytes -= static_cast<size_t>(count);
+    }
+    return true;
+}
+
+bool write_exact(int fd, const void* input, size_t bytes) {
+    const auto* cursor = static_cast<const unsigned char*>(input);
+    while (bytes) {
+        const ssize_t count = send(fd, cursor, bytes, MSG_NOSIGNAL);
+        if (count < 0) {
+            if (errno == EINTR) continue;
+            return false;
+        }
+        if (count == 0) return false;
+        cursor += count;
+        bytes -= static_cast<size_t>(count);
+    }
+    return true;
+}
+
+bool valid_peer(int fd) {
+#if defined(SO_PEERCRED)
+    struct ucred credentials {};
+    socklen_t size = sizeof(credentials);
+    return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &size) == 0 &&
+           credentials.uid == getuid();
+#else
+    (void)fd;
+    return false;
+#endif
+}
+
+ApcvrGpuIpcMessage make_reply(const ApcvrGpuIpcMessage& request,
+                              int32_t status) {
+    ApcvrGpuIpcMessage reply{};
+    reply.magic = APCVR_GPU_IPC_MAGIC;
+    reply.version = APCVR_GPU_IPC_VERSION;
+    reply.type = static_cast<uint16_t>(request.type | APCVR_GPU_IPC_REPLY_BIT);
+    reply.request_id = request.request_id;
+    reply.status = status;
+    return reply;
+}
+
+void serve_client(int client) {
+    if (!valid_peer(client)) return;
+    while (g_running.load(std::memory_order_acquire)) {
+        ApcvrGpuIpcMessage request{};
+        if (!read_exact(client, &request, sizeof(request))) return;
+        if (request.magic != APCVR_GPU_IPC_MAGIC ||
+            request.version != APCVR_GPU_IPC_VERSION ||
+            request.payload_bytes != 0) return;
+
+        if (request.type == APCVR_GPU_IPC_HELLO) {
+            ApcvrGpuIpcMessage reply = make_reply(request, 0);
+            reply.payload_bytes = sizeof(ApcvrGpuIpcHelloReply);
+            const ApcvrGpuIpcHelloReply capabilities{
+                APCVR_GPU_IPC_CAP_AHARDWAREBUFFER |
+                    APCVR_GPU_IPC_CAP_SYNC_FILE_FD,
+                8192, 8192
+            };
+            if (!write_exact(client, &reply, sizeof(reply)) ||
+                !write_exact(client, &capabilities, sizeof(capabilities))) return;
+            continue;
+        }
+
+        if (request.type == APCVR_GPU_IPC_ALLOCATE_RGBA8) {
+            if (!request.width || !request.height ||
+                request.width > 8192 || request.height > 8192) {
+                const auto reply = make_reply(request, -EINVAL);
+                if (!write_exact(client, &reply, sizeof(reply))) return;
+                continue;
+            }
+            const int64_t id = apcvr_gpu_buffer_allocate(request.width, request.height);
+            if (id <= 0) {
+                const auto reply = make_reply(request, -ENOMEM);
+                if (!write_exact(client, &reply, sizeof(reply))) return;
+                continue;
+            }
+            ApcvrGpuIpcMessage reply = make_reply(request, 0);
+            reply.width = request.width;
+            reply.height = request.height;
+            reply.buffer_id = static_cast<uint64_t>(id);
+            if (!write_exact(client, &reply, sizeof(reply)) ||
+                apcvr_gpu_buffer_send_to_socket(id, client) != 0) {
+                apcvr_gpu_buffer_release(id);
+                return;
+            }
+            continue;
+        }
+
+        if (request.type == APCVR_GPU_IPC_RELEASE_BUFFER) {
+            const int result = request.buffer_id > INT64_MAX
+                ? -EINVAL
+                : apcvr_gpu_buffer_release(
+                    static_cast<int64_t>(request.buffer_id));
+            const auto reply = make_reply(request, result);
+            if (!write_exact(client, &reply, sizeof(reply))) return;
+            continue;
+        }
+
+        const auto reply = make_reply(request, -ENOTSUP);
+        if (!write_exact(client, &reply, sizeof(reply))) return;
+    }
+}
+
+void server_loop(int listener) {
+    while (g_running.load(std::memory_order_acquire)) {
+        struct pollfd descriptor { listener, POLLIN, 0 };
+        const int ready = poll(&descriptor, 1, 250);
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        if (ready == 0 || !(descriptor.revents & POLLIN)) continue;
+        const int client = accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
+        if (client < 0) {
+            if (errno == EINTR || errno == EAGAIN) continue;
+            if (!g_running.load(std::memory_order_acquire)) break;
+            continue;
+        }
+        serve_client(client);
+        close(client);
+    }
+}
+} // namespace
+
+extern "C" int apcvr_gpu_broker_server_start(const char* socket_path) {
+    if (!socket_path || !socket_path[0]) return -EINVAL;
+    std::lock_guard<std::mutex> lock(g_server_mutex);
+    if (g_running.load(std::memory_order_acquire)) {
+        return g_path == socket_path ? 0 : -EBUSY;
+    }
+    if (std::strlen(socket_path) >= sizeof(sockaddr_un::sun_path)) return -ENAMETOOLONG;
+
+    struct stat existing {};
+    if (lstat(socket_path, &existing) == 0) {
+        if (!S_ISSOCK(existing.st_mode) || existing.st_uid != getuid())
+            return -EEXIST;
+        if (unlink(socket_path) != 0) return -errno;
+    } else if (errno != ENOENT) {
+        return -errno;
+    }
+
+    const int listener = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (listener < 0) return -errno;
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    std::strncpy(address.sun_path, socket_path, sizeof(address.sun_path) - 1);
+    if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
+        chmod(socket_path, 0600) != 0 || listen(listener, 4) != 0) {
+        const int error = errno;
+        close(listener);
+        unlink(socket_path);
+        return -error;
+    }
+
+    g_path = socket_path;
+    g_listener = listener;
+    g_running.store(true, std::memory_order_release);
+    try {
+        g_thread = std::thread(server_loop, listener);
+    } catch (...) {
+        g_running.store(false, std::memory_order_release);
+        close(listener);
+        g_listener = -1;
+        unlink(socket_path);
+        g_path.clear();
+        return -EAGAIN;
+    }
+    return 0;
+}
+
+extern "C" void apcvr_gpu_broker_server_stop() {
+    std::lock_guard<std::mutex> lock(g_server_mutex);
+    if (!g_running.exchange(false, std::memory_order_acq_rel)) return;
+    if (g_listener >= 0) shutdown(g_listener, SHUT_RDWR);
+    if (g_thread.joinable()) g_thread.join();
+    if (g_listener >= 0) close(g_listener);
+    g_listener = -1;
+    if (!g_path.empty()) unlink(g_path.c_str());
+    g_path.clear();
+}
+
+extern "C" const char* apcvr_gpu_broker_server_path() {
+    std::lock_guard<std::mutex> lock(g_server_mutex);
+    return g_path.empty() ? nullptr : g_path.c_str();
+}
