@@ -162,9 +162,14 @@ public class WineActivity extends Activity
         File windowsDllDir = new File( dlldir, "aarch64-windows" );
         env.put( "WINEDLLPATH", unixDllDir.toString() + ":" +
                  windowsDllDir.toString() + ":" + dlldir.toString() );
-        env.put( "LD_LIBRARY_PATH", libdir.toString() + ":" +
-                 unixDllDir.toString() + ":" + windowsDllDir.toString() + ":" +
-                 getApplicationInfo().nativeLibraryDir );
+        String nativeLibraryPath = getApplicationInfo().nativeLibraryDir;
+        String inheritedLibraryPath = System.getenv( "LD_LIBRARY_PATH" );
+        String wineLibraryPath = libdir.toString() + ":" +
+            unixDllDir.toString() + ":" + windowsDllDir.toString() + ":" +
+            nativeLibraryPath;
+        if (inheritedLibraryPath != null && inheritedLibraryPath.length() != 0)
+            wineLibraryPath += ":" + inheritedLibraryPath;
+        env.put( "LD_LIBRARY_PATH", wineLibraryPath );
         env.put( "LC_ALL", locale );
         env.put( "LANG", locale );
         env.put( "PATH", bindir.toString() + ":" + System.getenv( "PATH" ));
