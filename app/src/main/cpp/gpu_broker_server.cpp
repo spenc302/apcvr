@@ -13,6 +13,8 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
+#include <algorithm>
 
 namespace {
 std::mutex g_server_mutex;
@@ -82,12 +84,18 @@ ApcvrGpuIpcMessage make_reply(const ApcvrGpuIpcMessage& request,
 
 void serve_client(int client) {
     if (!valid_peer(client)) return;
+    std::vector<uint64_t> owned_buffers;
+    auto cleanup = [&] {
+        for (uint64_t id : owned_buffers)
+            apcvr_gpu_buffer_release(static_cast<int64_t>(id));
+        owned_buffers.clear();
+    };
     while (g_running.load(std::memory_order_acquire)) {
         ApcvrGpuIpcMessage request{};
-        if (!read_exact(client, &request, sizeof(request))) return;
+        if (!read_exact(client, &request, sizeof(request))) break;
         if (request.magic != APCVR_GPU_IPC_MAGIC ||
             request.version != APCVR_GPU_IPC_VERSION ||
-            request.payload_bytes != 0) return;
+            request.payload_bytes != 0) break;
 
         if (request.type == APCVR_GPU_IPC_HELLO) {
             ApcvrGpuIpcMessage reply = make_reply(request, 0);
@@ -124,16 +132,22 @@ void serve_client(int client) {
                 apcvr_gpu_buffer_release(id);
                 return;
             }
+            owned_buffers.push_back(static_cast<uint64_t>(id));
             continue;
         }
 
         if (request.type == APCVR_GPU_IPC_RELEASE_BUFFER) {
-            const int result = request.buffer_id > INT64_MAX
-                ? -EINVAL
-                : apcvr_gpu_buffer_release(
-                    static_cast<int64_t>(request.buffer_id));
+            const auto owned = std::find(
+                owned_buffers.begin(), owned_buffers.end(), request.buffer_id);
+            const int result = owned == owned_buffers.end()
+                ? -EPERM
+                : (request.buffer_id > INT64_MAX
+                    ? -EINVAL
+                    : apcvr_gpu_buffer_release(
+                        static_cast<int64_t>(request.buffer_id)));
+            if (result == 0) owned_buffers.erase(owned);
             const auto reply = make_reply(request, result);
-            if (!write_exact(client, &reply, sizeof(reply))) return;
+            if (!write_exact(client, &reply, sizeof(reply))) break;
             continue;
         }
 
