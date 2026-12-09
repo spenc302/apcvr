@@ -158,7 +158,7 @@ static VkResult android_vulkan_surface_create(
             nanosleep(&delay, NULL);
         if (!has_client_surface(hwnd))
         {
-            WARN("WineActivity client Surface did not become available for %p\\n", hwnd);
+            WARN("WineActivity client Surface did not become available for %p\n", hwnd);
             client_surface_release(&surface->client);
             return VK_ERROR_SURFACE_LOST_KHR;
         }
