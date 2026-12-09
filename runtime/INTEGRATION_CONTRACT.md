@@ -101,9 +101,12 @@ into the host process, adopt its acquired reference, and create an EGLImage / GL
 texture on the host render thread. The service accepts concurrent producer and
 consumer clients, tracks allocation ownership per producer, and reclaims
 unreleased allocations when a client disconnects. Requests are bounded and
-validated; one client cannot release another client's allocation. The native
-client API is compiled into `libapcvr_runtime.so` so a Wine/FEX Unix-side module
-can dynamically load or link against the C ABI.
+validated; one client cannot release another client's allocation. The client C ABI is exported by the standalone
+`libapcvr_gpu_broker.so`, separate from the JNI launcher library. The APK native
+library directory is already included in Wine's `LD_LIBRARY_PATH`, so a
+Wine/FEX Unix-side module can `dlopen` this library or link against it. Stable
+public headers are in `runtime/include/apcvr_gpu_broker.h` and
+`runtime/include/apcvr_gpu_vulkan.h`.
 
 The service now implements a three-entry pending-frame queue with
 producer-completion fence handoff, host frame acquisition, consumer-completion
