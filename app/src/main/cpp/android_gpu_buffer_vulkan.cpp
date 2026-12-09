@@ -7,7 +7,7 @@
 #include <memory>
 #include <new>
 
-struct ApcvrImportedHardwareBufferImage {
+struct ApcvrVulkanHardwareBuffer {
     VkImage image = VK_NULL_HANDLE;
     VkDeviceMemory memory = VK_NULL_HANDLE;
     AHardwareBuffer* hardware_buffer = nullptr;
@@ -32,23 +32,28 @@ uint32_t choose_memory_type(
 }
 } // namespace
 
-extern "C" ApcvrImportedHardwareBufferImage*
+extern "C" ApcvrVulkanHardwareBuffer*
 apcvr_import_hardware_buffer_to_vulkan(
     VkPhysicalDevice physical_device,
     VkDevice device,
-    AHardwareBuffer* hardware_buffer) {
+    AHardwareBuffer* hardware_buffer,
+    VkImageUsageFlags usage) {
 #if __ANDROID_API__ < 26
-    (void)physical_device; (void)device; (void)hardware_buffer;
+    (void)physical_device; (void)device; (void)hardware_buffer; (void)usage;
     return nullptr;
 #else
     if (physical_device == VK_NULL_HANDLE || device == VK_NULL_HANDLE ||
-        hardware_buffer == nullptr)
+        hardware_buffer == nullptr || usage == 0)
         return nullptr;
 
     auto get_properties =
         reinterpret_cast<PFN_vkGetAndroidHardwareBufferPropertiesANDROID>(
             vkGetDeviceProcAddr(device, "vkGetAndroidHardwareBufferPropertiesANDROID"));
+    auto get_image_format_properties =
+        reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties2>(
+            vkGetInstanceProcAddr(VK_NULL_HANDLE, "vkGetPhysicalDeviceImageFormatProperties2"));
     if (!get_properties) return nullptr;
+    (void)get_image_format_properties;
 
     AHardwareBuffer_Desc hardware_desc{};
     AHardwareBuffer_describe(hardware_buffer, &hardware_desc);
@@ -62,12 +67,6 @@ apcvr_import_hardware_buffer_to_vulkan(
     external_info.handleTypes =
         VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
 
-    const VkImageUsageFlags image_usage =
-        VK_IMAGE_USAGE_SAMPLED_BIT |
-        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-        VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-        VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-
     VkPhysicalDeviceExternalImageFormatInfo external_format_info{
         VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO};
     external_format_info.handleType =
@@ -78,7 +77,7 @@ apcvr_import_hardware_buffer_to_vulkan(
     format_query.format = VK_FORMAT_R8G8B8A8_UNORM;
     format_query.type = VK_IMAGE_TYPE_2D;
     format_query.tiling = VK_IMAGE_TILING_OPTIMAL;
-    format_query.usage = image_usage;
+    format_query.usage = usage;
     VkExternalImageFormatProperties external_properties{
         VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES};
     VkImageFormatProperties2 format_properties{
@@ -101,12 +100,12 @@ apcvr_import_hardware_buffer_to_vulkan(
     image_info.arrayLayers = 1;
     image_info.samples = VK_SAMPLE_COUNT_1_BIT;
     image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
-    image_info.usage = image_usage;
+    image_info.usage = usage;
     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
-    auto imported = std::unique_ptr<ApcvrImportedHardwareBufferImage>(
-        new (std::nothrow) ApcvrImportedHardwareBufferImage());
+    auto imported = std::unique_ptr<ApcvrVulkanHardwareBuffer>(
+        new (std::nothrow) ApcvrVulkanHardwareBuffer());
     if (!imported) return nullptr;
 
     if (vkCreateImage(device, &image_info, nullptr, &imported->image) != VK_SUCCESS)
@@ -158,14 +157,14 @@ apcvr_import_hardware_buffer_to_vulkan(
 #endif
 }
 
-extern "C" VkImage apcvr_hardware_buffer_vulkan_image(
-    const ApcvrImportedHardwareBufferImage* imported) {
+extern "C" VkImage apcvr_vulkan_hardware_buffer_image(
+    ApcvrVulkanHardwareBuffer* imported) {
     return imported ? imported->image : VK_NULL_HANDLE;
 }
 
-extern "C" void apcvr_destroy_hardware_buffer_vulkan_import(
+extern "C" void apcvr_destroy_vulkan_hardware_buffer(
     VkDevice device,
-    ApcvrImportedHardwareBufferImage* imported) {
+    ApcvrVulkanHardwareBuffer* imported) {
     if (!imported) return;
     if (device != VK_NULL_HANDLE) {
         if (imported->image != VK_NULL_HANDLE)
@@ -176,4 +175,46 @@ extern "C" void apcvr_destroy_hardware_buffer_vulkan_import(
     if (imported->hardware_buffer)
         AHardwareBuffer_release(imported->hardware_buffer);
     delete imported;
+}
+
+extern "C" VkResult apcvr_vulkan_create_sync_fd_semaphore(
+    VkDevice device, VkSemaphore* semaphore) {
+    if (device == VK_NULL_HANDLE || !semaphore)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    *semaphore = VK_NULL_HANDLE;
+    VkExportSemaphoreCreateInfo export_info{
+        VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO};
+    export_info.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+    VkSemaphoreCreateInfo create_info{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    create_info.pNext = &export_info;
+    return vkCreateSemaphore(device, &create_info, nullptr, semaphore);
+}
+
+extern "C" VkResult apcvr_vulkan_export_sync_fd(
+    VkDevice device, VkSemaphore semaphore, int* out_fd) {
+    if (device == VK_NULL_HANDLE || semaphore == VK_NULL_HANDLE || !out_fd)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    *out_fd = -1;
+    auto get_fd = reinterpret_cast<PFN_vkGetSemaphoreFdKHR>(
+        vkGetDeviceProcAddr(device, "vkGetSemaphoreFdKHR"));
+    if (!get_fd) return VK_ERROR_EXTENSION_NOT_PRESENT;
+    VkSemaphoreGetFdInfoKHR info{VK_STRUCTURE_TYPE_SEMAPHORE_GET_FD_INFO_KHR};
+    info.semaphore = semaphore;
+    info.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+    return get_fd(device, &info, out_fd);
+}
+
+extern "C" VkResult apcvr_vulkan_import_sync_fd(
+    VkDevice device, VkSemaphore semaphore, int fd) {
+    if (device == VK_NULL_HANDLE || semaphore == VK_NULL_HANDLE || fd < 0)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    auto import_fd = reinterpret_cast<PFN_vkImportSemaphoreFdKHR>(
+        vkGetDeviceProcAddr(device, "vkImportSemaphoreFdKHR"));
+    if (!import_fd) return VK_ERROR_EXTENSION_NOT_PRESENT;
+    VkImportSemaphoreFdInfoKHR info{VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_FD_INFO_KHR};
+    info.semaphore = semaphore;
+    info.flags = VK_SEMAPHORE_IMPORT_TEMPORARY_BIT;
+    info.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+    info.fd = fd;
+    return import_fd(device, &info);
 }

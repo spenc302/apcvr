@@ -17,6 +17,13 @@ VkImage apcvr_vulkan_hardware_buffer_image(
 void apcvr_destroy_vulkan_hardware_buffer(
     VkDevice device, ApcvrVulkanHardwareBuffer* imported);
 
+VkResult apcvr_vulkan_create_sync_fd_semaphore(
+    VkDevice device, VkSemaphore* semaphore);
+VkResult apcvr_vulkan_export_sync_fd(
+    VkDevice device, VkSemaphore semaphore, int* out_fd);
+VkResult apcvr_vulkan_import_sync_fd(
+    VkDevice device, VkSemaphore semaphore, int fd);
+
 #ifdef __cplusplus
 }
 #endif
