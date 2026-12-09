@@ -99,6 +99,7 @@ test "$(git -C "$SOURCE" rev-parse HEAD)" = "$WINE_COMMIT"
 python3 "$RUNTIME/patches/patch_wine_android_vulkan.py" "$SOURCE"
 python3 "$RUNTIME/patches/patch_wine_android_xinput.py" "$SOURCE"
 python3 "$RUNTIME/patches/patch_wine_android_lifecycle.py" "$SOURCE"
+python3 "$RUNTIME/patches/verify_wine_android_wsi.py" "$ROOT" "$SOURCE"
 
 # The native Wine helper-tool build does not need graphics/font stacks.
 # Disabling these optional host features avoids requiring a 32-bit GUI toolchain.
