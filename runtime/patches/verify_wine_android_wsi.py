@@ -17,6 +17,7 @@ files = {
     "manifest": root / "app/src/main/AndroidManifest.xml",
     "bridge": root / "app/src/main/cpp/runtime_bridge.cpp",
     "encoder": root / "app/src/main/java/com/androidvrhost/windows/QuestVideoEncoder.kt",
+    "renderer": root / "app/src/main/java/com/androidvrhost/windows/QuestStereoFrameRenderer.kt",
     "main": root / "app/src/main/java/com/androidvrhost/windows/MainActivity.kt",
 }
 for name, path in files.items():
@@ -50,7 +51,8 @@ require("bridge", [
     "Java_com_androidvrhost_windows_Win32CoreBridge_nativeOpenOpenXrFrameReader",
     "Java_com_androidvrhost_windows_Win32CoreBridge_nativeReadOpenXrFrame",
 ], "host-process shared-frame IPC")
-require("encoder", ["createInputSurface()", "eglCreateWindowSurface"], "host MediaCodec/EGL surface")
+require("encoder", ["createInputSurface()"], "host MediaCodec input Surface")
+require("renderer", ["eglCreateWindowSurface", "eglSwapBuffers"], "host EGL compositor")
 require("main", ["apcvr_quest_frame_file", "startStereoFrameInput(framePath)"], "frame-file handoff")
 
 if "apcvr_acquire_encoder_window" in src["wsi"] or "nativeSetEncoderSurface" in src["bridge"]:
