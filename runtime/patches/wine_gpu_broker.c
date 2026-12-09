@@ -145,6 +145,68 @@ ApcvrGpuBrokerClient *apcvr_wine_gpu_broker_client(void)
     return client;
 }
 
+VkResult apcvr_wine_gpu_broker_create_device(
+    PFN_vkCreateDevice next, VkPhysicalDevice physical_device,
+    const VkDeviceCreateInfo *create_info,
+    const VkAllocationCallbacks *allocator, VkDevice *out_device)
+{
+    static const char *const broker_extensions[] = {
+        "VK_ANDROID_external_memory_android_hardware_buffer",
+        "VK_KHR_external_semaphore_fd",
+        "VK_KHR_external_semaphore",
+        "VK_KHR_external_memory",
+        "VK_KHR_dedicated_allocation",
+        "VK_KHR_get_memory_requirements2",
+    };
+    const uint32_t extension_count =
+        sizeof(broker_extensions) / sizeof(broker_extensions[0]);
+    const char **names;
+    VkDeviceCreateInfo augmented;
+    uint32_t count, i, j;
+    VkResult result;
+
+    if (!next || !create_info || !out_device)
+        return VK_ERROR_INITIALIZATION_FAILED;
+    if (!apcvr_wine_gpu_broker_client() ||
+        (create_info->enabledExtensionCount && !create_info->ppEnabledExtensionNames))
+        return next(physical_device, create_info, allocator, out_device);
+
+    count = create_info->enabledExtensionCount;
+    names = malloc((count + extension_count) * sizeof(*names));
+    if (!names)
+        return next(physical_device, create_info, allocator, out_device);
+
+    for (i = 0; i < count; ++i)
+        names[i] = create_info->ppEnabledExtensionNames[i];
+
+    for (i = 0; i < extension_count; ++i)
+    {
+        for (j = 0; j < count; ++j)
+            if (!strcmp(names[j], broker_extensions[i])) break;
+        if (j == count)
+            names[count++] = broker_extensions[i];
+    }
+
+    augmented = *create_info;
+    augmented.enabledExtensionCount = count;
+    augmented.ppEnabledExtensionNames = names;
+    result = next(physical_device, &augmented, allocator, out_device);
+    free(names);
+
+    if (result == VK_SUCCESS)
+    {
+        TRACE("Enabled Android AHardwareBuffer and sync-file interop on the host device\n");
+        return result;
+    }
+
+    // Broker interop is optional. Retry the exact application request so a
+    // missing Android extension never prevents the normal Vulkan device path.
+    *out_device = VK_NULL_HANDLE;
+    WARN("Host Vulkan rejected broker interop extensions (%d); retrying without them\n",
+         result);
+    return next(physical_device, create_info, allocator, out_device);
+}
+
 int apcvr_wine_gpu_broker_allocate_rgba8(
     uint32_t width, uint32_t height, uint64_t *buffer_id,
     AHardwareBuffer **out_buffer)
