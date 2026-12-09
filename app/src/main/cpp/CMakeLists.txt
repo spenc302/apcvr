@@ -11,6 +11,7 @@ add_library(apcvr_gpu_broker SHARED
     android_gpu_buffer_vulkan.cpp
 )
 target_compile_features(apcvr_gpu_broker PRIVATE cxx_std_17)
+target_compile_definitions(apcvr_gpu_broker PRIVATE VK_USE_PLATFORM_ANDROID_KHR=1)
 target_compile_options(apcvr_gpu_broker PRIVATE -Wall -Wextra -Werror=return-type)
 target_link_libraries(apcvr_gpu_broker PRIVATE android log EGL GLESv2 vulkan)
 
