@@ -93,6 +93,38 @@ extern "C" int64_t apcvr_gpu_buffer_allocate(uint32_t width, uint32_t height) {
 #endif
 }
 
+extern "C" int64_t apcvr_gpu_buffer_adopt(AHardwareBuffer* hardware_buffer) {
+#if __ANDROID_API__ < 26
+    (void)hardware_buffer;
+    return 0;
+#else
+    if (!hardware_buffer) return 0;
+    AHardwareBuffer_Desc desc{};
+    AHardwareBuffer_describe(hardware_buffer, &desc);
+    if (!desc.width || !desc.height || desc.layers != 1 ||
+        desc.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) return 0;
+    auto buffer = std::make_unique<Buffer>();
+    buffer->hardware = hardware_buffer;
+    buffer->width = desc.width;
+    buffer->height = desc.height;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const int64_t handle = g_next_handle++;
+    g_buffers.emplace(handle, std::move(buffer));
+    return handle;
+#endif
+}
+
+extern "C" int apcvr_gpu_buffer_describe(
+    int64_t handle, uint32_t* width, uint32_t* height) {
+    if (!width || !height) return -EINVAL;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    Buffer* buffer = find_buffer(handle);
+    if (!buffer) return -ENOENT;
+    *width = buffer->width;
+    *height = buffer->height;
+    return 0;
+}
+
 extern "C" int apcvr_gpu_buffer_release(int64_t handle) {
 #if __ANDROID_API__ < 26
     (void)handle;
@@ -155,14 +187,11 @@ Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeAllocate(
         static_cast<uint32_t>(width), static_cast<uint32_t>(height)));
 }
 
-extern "C" JNIEXPORT jint JNICALL
-Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeImportAsTexture(
-    JNIEnv*, jclass, jlong raw_handle) {
+extern "C" int apcvr_gpu_buffer_import_as_texture(int64_t handle) {
 #if __ANDROID_API__ < 26
     (void)raw_handle;
     return 0;
 #else
-    const int64_t handle = static_cast<int64_t>(raw_handle);
     std::lock_guard<std::mutex> lock(g_mutex);
     Buffer* buffer = find_buffer(handle);
     if (!buffer || !buffer->hardware) return 0;
@@ -218,6 +247,13 @@ Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeImportAsTexture(
     buffer->textures.push_back({texture, image});
     return static_cast<jint>(texture);
 #endif
+
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeImportAsTexture(
+    JNIEnv*, jclass, jlong raw_handle) {
+    return apcvr_gpu_buffer_import_as_texture(static_cast<int64_t>(raw_handle));
 }
 
 extern "C" JNIEXPORT void JNICALL
