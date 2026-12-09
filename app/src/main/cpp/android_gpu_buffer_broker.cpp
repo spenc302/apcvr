@@ -154,6 +154,7 @@ extern "C" int apcvr_gpu_buffer_release_egl(int64_t handle) {
     if (!it->second->textures.empty() &&
         (display == EGL_NO_DISPLAY || eglGetCurrentContext() == EGL_NO_CONTEXT))
         return -EPERM;
+    if (!it->second->textures.empty() && !destroy_image) return -ENOTSUP;
     destroy_imports(*it->second, display, destroy_image);
     if (it->second->hardware) AHardwareBuffer_release(it->second->hardware);
     g_buffers.erase(it);
@@ -210,7 +211,7 @@ Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeAllocate(
 
 extern "C" int apcvr_gpu_buffer_import_as_texture(int64_t handle) {
 #if __ANDROID_API__ < 26
-    (void)raw_handle;
+    (void)handle;
     return 0;
 #else
     std::lock_guard<std::mutex> lock(g_mutex);
