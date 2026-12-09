@@ -55,6 +55,20 @@ for dll in d3d12.dll d3d12core.dll; do
   copy_dll "$VKD3D" "$dll"
 done
 
+copy_additional_dlls() {
+  local source_root="$1" file name
+  while IFS= read -r -d '' file; do
+    name="$(basename "$file")"
+    [[ -e "$BUNDLE/lib/apcvr-dlls/$name" ]] && continue
+    install -m 0644 "$file" "$BUNDLE/lib/apcvr-dlls/$name"
+  done < <(find "$source_root" -type f -iname '*.dll' -print0)
+}
+# Preserve any helper DLLs emitted by the pinned graphics projects, not only
+# the public Direct3D entry points. Wine prefix initialization installs them
+# beside the game-facing DLLs so PE import resolution remains self-contained.
+copy_additional_dlls "$DXVK"
+copy_additional_dlls "$VKD3D"
+
 copy_license() {
   local source="$1" name="$2"
   if [[ -f "$source" ]]; then install -m 0644 "$source" "$BUNDLE/licenses/$name"; fi
