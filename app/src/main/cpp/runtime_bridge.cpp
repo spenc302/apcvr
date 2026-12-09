@@ -42,6 +42,30 @@ struct QuestSharedState {
     float values[29];
 };
 
+constexpr uint32_t kOpenXrFrameMagic = 0x41504358; /* APCX */
+constexpr size_t kOpenXrFrameHeaderBytes = 40;
+constexpr size_t kOpenXrFrameMaxBytes = 32u * 1024u * 1024u;
+
+struct OpenXrFrameHeader {
+    uint32_t sequence;
+    uint32_t magic;
+    uint32_t width;
+    uint32_t height;
+    uint32_t byte_count;
+    uint32_t reserved0;
+    uint64_t frame_id;
+    uint64_t reserved1;
+};
+static_assert(sizeof(OpenXrFrameHeader) == kOpenXrFrameHeaderBytes,
+              "OpenXR frame IPC header layout changed");
+
+struct OpenXrFrameReader {
+    int fd = -1;
+    size_t mapped_size = 0;
+    const uint8_t* mapping = nullptr;
+    uint64_t last_frame_id = 0;
+};
+
 std::mutex g_quest_input_mutex;
 float g_quest_input_state[29] = {};
 QuestSharedState* g_quest_shared_state = nullptr;
@@ -578,6 +602,91 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeGetGameStatus(
     return make_status(env, running,
                        running ? static_cast<jint>(g_game_pid) : -1,
                        static_cast<jint>(g_last_exit_code), g_last_error);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_androidvrhost_windows_Win32CoreBridge_nativeOpenOpenXrFrameReader(
+    JNIEnv* env, jobject /* thiz */, jstring path) {
+    if (!path) return 0;
+    UtfChars chars(env, path);
+    if (!chars.get()) return 0;
+
+    const int fd = open(chars.get(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return 0;
+    struct stat info {};
+    if (fstat(fd, &info) != 0 ||
+        info.st_size < static_cast<off_t>(kOpenXrFrameHeaderBytes + kOpenXrFrameMaxBytes)) {
+        close(fd);
+        return 0;
+    }
+
+    void* mapping = mmap(nullptr, static_cast<size_t>(info.st_size),
+                         PROT_READ, MAP_SHARED, fd, 0);
+    if (mapping == MAP_FAILED) {
+        close(fd);
+        return 0;
+    }
+
+    auto* reader = new (std::nothrow) OpenXrFrameReader();
+    if (!reader) {
+        munmap(mapping, static_cast<size_t>(info.st_size));
+        close(fd);
+        return 0;
+    }
+    reader->fd = fd;
+    reader->mapped_size = static_cast<size_t>(info.st_size);
+    reader->mapping = static_cast<const uint8_t*>(mapping);
+    return reinterpret_cast<jlong>(reader);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_androidvrhost_windows_Win32CoreBridge_nativeReadOpenXrFrame(
+    JNIEnv* env, jobject /* thiz */, jlong handle, jobject destination) {
+    auto* reader = reinterpret_cast<OpenXrFrameReader*>(handle);
+    if (!reader || !reader->mapping || !destination) return -EINVAL;
+
+    auto* output = static_cast<uint8_t*>(env->GetDirectBufferAddress(destination));
+    const jlong capacity = env->GetDirectBufferCapacity(destination);
+    if (!output || capacity < static_cast<jlong>(8 + kOpenXrFrameMaxBytes))
+        return -ENOBUFS;
+
+    const auto* header = reinterpret_cast<const OpenXrFrameHeader*>(reader->mapping);
+    const uint32_t before = __atomic_load_n(&header->sequence, __ATOMIC_ACQUIRE);
+    if (before & 1u) return 0;
+
+    const uint32_t magic = header->magic;
+    const uint32_t width = header->width;
+    const uint32_t height = header->height;
+    const uint32_t byte_count = header->byte_count;
+    const uint64_t frame_id = header->frame_id;
+    if (magic != kOpenXrFrameMagic || !frame_id || frame_id == reader->last_frame_id)
+        return 0;
+    if (width < 2 || width > 4096 || height < 2 || height > 2048 ||
+        static_cast<uint64_t>(width) * height * 4u != byte_count ||
+        byte_count > kOpenXrFrameMaxBytes ||
+        kOpenXrFrameHeaderBytes + byte_count > reader->mapped_size)
+        return -EPROTO;
+
+    const uint8_t* pixels = reader->mapping + kOpenXrFrameHeaderBytes;
+    std::memcpy(output, &width, sizeof(width));
+    std::memcpy(output + sizeof(width), &height, sizeof(height));
+    std::memcpy(output + 8, pixels, byte_count);
+
+    const uint32_t after = __atomic_load_n(&header->sequence, __ATOMIC_ACQUIRE);
+    if (before != after || (after & 1u)) return 0;
+
+    reader->last_frame_id = frame_id;
+    return static_cast<jlong>(frame_id);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_androidvrhost_windows_Win32CoreBridge_nativeCloseOpenXrFrameReader(
+    JNIEnv* /* env */, jobject /* thiz */, jlong handle) {
+    auto* reader = reinterpret_cast<OpenXrFrameReader*>(handle);
+    if (!reader) return;
+    if (reader->mapping) munmap(const_cast<uint8_t*>(reader->mapping), reader->mapped_size);
+    if (reader->fd >= 0) close(reader->fd);
+    delete reader;
 }
 
 extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* /* vm */, void* /* reserved */) {
