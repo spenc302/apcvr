@@ -45,8 +45,11 @@ static export_sync_fd_fn broker_export_sync_fd;
 static import_sync_fd_fn broker_import_sync_fd;
 
 #define LOAD_BROKER_SYMBOL(target, name) \
-    do { *(void **)(&(target)) = dlsym(broker_library, name); \
-         if (!(target)) goto missing_symbol; } while (0)
+    do { \
+        void *symbol = dlsym(broker_library, name); \
+        if (!symbol || sizeof(symbol) != sizeof(target)) goto missing_symbol; \
+        memcpy(&(target), &symbol, sizeof(target)); \
+    } while (0)
 
 #define CLEAR_BROKER_SYMBOLS() do { \
     broker_connect = NULL; broker_disconnect = NULL; \
@@ -142,14 +145,6 @@ void apcvr_wine_gpu_broker_shutdown(void)
     pthread_mutex_unlock(&broker_lock);
 }
 
-ApcvrGpuBrokerClient *apcvr_wine_gpu_broker_client(void)
-{
-    ApcvrGpuBrokerClient *client;
-    pthread_mutex_lock(&broker_lock);
-    client = broker_client;
-    pthread_mutex_unlock(&broker_lock);
-    return client;
-}
 
 VkResult apcvr_wine_gpu_broker_create_device(
     PFN_vkCreateDevice next, VkPhysicalDevice physical_device,
