@@ -47,4 +47,18 @@ if missing:
     details = "\n".join(f"  {file}: {library}" for file, library in missing)
     raise SystemExit("Unresolved Android ELF dependencies in Wine runtime:\n" + details)
 
-print(f"Android ELF dependency closure is present for {len(elf_files)} staged ELF files.")
+for relative in (
+    "bin/wine",
+    "bin/wineserver",
+    "lib/wine/aarch64-unix/ntdll.so",
+    "lib/wine/aarch64-unix/wineandroid.so",
+):
+    target = stage / relative
+    result = subprocess.run(
+        [readelf, "-d", str(target)],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    if result.returncode or "$ORIGIN" not in result.stdout:
+        raise SystemExit(f"Wine ELF is missing the app-relative RUNPATH: {relative}")
+
+print(f"Android ELF dependency closure and app-relative RUNPATH are present for {len(elf_files)} staged ELF files.")
