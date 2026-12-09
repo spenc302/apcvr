@@ -1,0 +1,179 @@
+#include <jni.h>
+#include <android/hardware_buffer.h>
+#include <android/log.h>
+#include <EGL/egl.h>
+#include <EGL/eglext.h>
+#include <GLES2/gl2.h>
+
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
+
+namespace {
+constexpr char kTag[] = "APCVRGpuBroker";
+
+using GetNativeClientBuffer = EGLClientBuffer (EGLAPIENTRYP)(
+    const AHardwareBuffer*);
+using CreateImage = EGLImageKHR (EGLAPIENTRYP)(
+    EGLDisplay, EGLContext, EGLenum, EGLClientBuffer, const EGLint*);
+using DestroyImage = EGLBoolean (EGLAPIENTRYP)(EGLDisplay, EGLImageKHR);
+using ImageTargetTexture = void (GL_APIENTRYP)(GLenum, GLeglImageOES);
+
+struct ImportedTexture {
+    GLuint texture = 0;
+    EGLImageKHR image = EGL_NO_IMAGE_KHR;
+};
+
+struct Buffer {
+    AHardwareBuffer* hardware = nullptr;
+    uint32_t width = 0;
+    uint32_t height = 0;
+    std::vector<ImportedTexture> textures;
+};
+
+std::mutex g_mutex;
+std::unordered_map<jlong, std::unique_ptr<Buffer>> g_buffers;
+jlong g_next_handle = 1;
+
+void log_error(const char* message) {
+    __android_log_print(ANDROID_LOG_ERROR, kTag, "%s", message);
+}
+
+Buffer* find_buffer(jlong handle) {
+    const auto it = g_buffers.find(handle);
+    return it == g_buffers.end() ? nullptr : it->second.get();
+}
+
+void destroy_imports(Buffer& buffer, EGLDisplay display, DestroyImage destroy_image) {
+    for (const auto& imported : buffer.textures) {
+        if (imported.texture) glDeleteTextures(1, &imported.texture);
+        if (imported.image != EGL_NO_IMAGE_KHR && destroy_image)
+            destroy_image(display, imported.image);
+    }
+    buffer.textures.clear();
+}
+} // namespace
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeAllocate(
+    JNIEnv*, jclass, jint width, jint height) {
+#if __ANDROID_API__ < 26
+    (void)width; (void)height;
+    return 0;
+#else
+    if (width <= 0 || height <= 0 || width > 8192 || height > 8192)
+        return 0;
+
+    AHardwareBuffer_Desc desc{};
+    desc.width = static_cast<uint32_t>(width);
+    desc.height = static_cast<uint32_t>(height);
+    desc.layers = 1;
+    desc.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+    desc.usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+                 AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT;
+    desc.stride = 0;
+    desc.rfu0 = 0;
+    desc.rfu1 = 0;
+
+    auto buffer = std::make_unique<Buffer>();
+    buffer->width = desc.width;
+    buffer->height = desc.height;
+    if (AHardwareBuffer_allocate(&desc, &buffer->hardware) != 0 ||
+        buffer->hardware == nullptr) {
+        log_error("AHardwareBuffer allocation failed");
+        return 0;
+    }
+
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const jlong handle = g_next_handle++;
+    g_buffers.emplace(handle, std::move(buffer));
+    return handle;
+#endif
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeImportAsTexture(
+    JNIEnv*, jclass, jlong handle) {
+#if __ANDROID_API__ < 26
+    (void)handle;
+    return 0;
+#else
+    std::lock_guard<std::mutex> lock(g_mutex);
+    Buffer* buffer = find_buffer(handle);
+    if (!buffer || !buffer->hardware) return 0;
+
+    const EGLDisplay display = eglGetCurrentDisplay();
+    if (display == EGL_NO_DISPLAY || eglGetCurrentContext() == EGL_NO_CONTEXT) {
+        log_error("An EGL context must be current before importing an AHardwareBuffer");
+        return 0;
+    }
+
+    auto get_client_buffer = reinterpret_cast<GetNativeClientBuffer>(
+        eglGetProcAddress("eglGetNativeClientBufferANDROID"));
+    auto create_image = reinterpret_cast<CreateImage>(
+        eglGetProcAddress("eglCreateImageKHR"));
+    auto destroy_image = reinterpret_cast<DestroyImage>(
+        eglGetProcAddress("eglDestroyImageKHR"));
+    auto image_target = reinterpret_cast<ImageTargetTexture>(
+        eglGetProcAddress("glEGLImageTargetTexture2DOES"));
+    if (!get_client_buffer || !create_image || !destroy_image || !image_target) {
+        log_error("Required EGL Android native-buffer image extensions are unavailable");
+        return 0;
+    }
+
+    EGLClientBuffer client_buffer = get_client_buffer(buffer->hardware);
+    if (!client_buffer) {
+        log_error("eglGetNativeClientBufferANDROID returned null");
+        return 0;
+    }
+    const EGLint attributes[] = { EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE };
+    EGLImageKHR image = create_image(
+        display, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, client_buffer, attributes);
+    if (image == EGL_NO_IMAGE_KHR) {
+        log_error("Could not create EGLImage from AHardwareBuffer");
+        return 0;
+    }
+
+    GLuint texture = 0;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    image_target(GL_TEXTURE_2D, reinterpret_cast<GLeglImageOES>(image));
+    const GLenum gl_error = glGetError();
+    if (!texture || gl_error != GL_NO_ERROR) {
+        if (texture) glDeleteTextures(1, &texture);
+        destroy_image(display, image);
+        log_error("OpenGL texture import of AHardwareBuffer failed");
+        return 0;
+    }
+
+    buffer->textures.push_back({texture, image});
+    return static_cast<jint>(texture);
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeRelease(
+    JNIEnv*, jclass, jlong handle) {
+#if __ANDROID_API__ >= 26
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const auto it = g_buffers.find(handle);
+    if (it == g_buffers.end()) return;
+
+    Buffer& buffer = *it->second;
+    const EGLDisplay display = eglGetCurrentDisplay();
+    auto destroy_image = reinterpret_cast<DestroyImage>(
+        eglGetProcAddress("eglDestroyImageKHR"));
+    // Release must be called on the EGL render thread while its context is current.
+    destroy_imports(buffer, display, destroy_image);
+    if (buffer.hardware) AHardwareBuffer_release(buffer.hardware);
+    g_buffers.erase(it);
+#else
+    (void)handle;
+#endif
+}
