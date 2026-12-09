@@ -7,6 +7,7 @@
 #include <GLES2/gl2ext.h>
 
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #include <cerrno>
 #include <cstring>
@@ -311,25 +312,40 @@ extern "C" int apcvr_gpu_buffer_receive_fence_fd(int socket_fd) {
     if (socket_fd < 0) return -1;
     char marker = 0;
     struct iovec io { &marker, sizeof(marker) };
-    alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(int))]{};
+    alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(int) * 4)]{};
     struct msghdr message{};
     message.msg_iov = &io;
     message.msg_iovlen = 1;
     message.msg_control = control;
     message.msg_controllen = sizeof(control);
     const ssize_t received = recvmsg(socket_fd, &message, MSG_CMSG_CLOEXEC);
-    if (received != 1 || marker != 'F' || (message.msg_flags & (MSG_CTRUNC | MSG_TRUNC)))
-        return -1;
+    int received_fd = -1;
+    bool invalid = received != 1 || marker != 'F' ||
+        (message.msg_flags & (MSG_CTRUNC | MSG_TRUNC));
     for (struct cmsghdr* cmsg = CMSG_FIRSTHDR(&message);
          cmsg != nullptr; cmsg = CMSG_NXTHDR(&message, cmsg)) {
-        if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_RIGHTS &&
-            cmsg->cmsg_len >= CMSG_LEN(sizeof(int))) {
-            int fd = -1;
-            std::memcpy(&fd, CMSG_DATA(cmsg), sizeof(fd));
-            return fd;
+        if (cmsg->cmsg_level != SOL_SOCKET || cmsg->cmsg_type != SCM_RIGHTS ||
+            cmsg->cmsg_len < CMSG_LEN(sizeof(int))) {
+            invalid = true;
+            continue;
+        }
+        const size_t payload_bytes = cmsg->cmsg_len - CMSG_LEN(0);
+        const size_t descriptor_count = payload_bytes / sizeof(int);
+        const int* descriptors = reinterpret_cast<const int*>(CMSG_DATA(cmsg));
+        for (size_t i = 0; i < descriptor_count; ++i) {
+            if (!invalid && received_fd < 0 && i == 0) {
+                received_fd = descriptors[i];
+            } else {
+                close(descriptors[i]);
+                invalid = true;
+            }
         }
     }
-    return -1;
+    if (invalid || received_fd < 0) {
+        if (received_fd >= 0) close(received_fd);
+        return -1;
+    }
+    return received_fd;
 }
 
 
