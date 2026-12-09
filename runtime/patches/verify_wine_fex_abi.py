@@ -89,6 +89,41 @@ for name, return_type in callback_returns.items():
     if not re.search(fex_decl, interface_text):
         raise SystemExit(f"FEX BT interface declaration mismatch: {name}")
 
+callback_arity = {
+    "BTCpu64FlushInstructionCache": 2,
+    "BTCpu64IsProcessorFeaturePresent": 1,
+    "BTCpu64NotifyMemoryDirty": 2,
+    "BTCpu64NotifyReadFile": 5,
+    "FlushInstructionCacheHeavy": 2,
+    "NotifyMapViewOfSection": 6,
+    "NotifyMemoryAlloc": 6,
+    "NotifyMemoryFree": 5,
+    "NotifyMemoryProtect": 5,
+    "NotifyUnmapViewOfSection": 3,
+    "ProcessInit": 0,
+    "ProcessTerm": 3,
+    "ResetToConsistentState": 3,
+    "ThreadInit": 0,
+    "ThreadTerm": 2,
+    "UpdateProcessorInformation": 1,
+}
+def parameter_count(value):
+    value = value.strip()
+    return 0 if not value else len(value.split(","))
+
+for name, expected_count in callback_arity.items():
+    wine_match = re.search(rf"\(WINAPI\s+\*p{name}\)\s*\(([^)]*)\)", signal_text)
+    fex_match = re.search(rf"\b{name}\s*\(([^)]*)\)\s*;", interface_text)
+    if not wine_match or not fex_match:
+        raise SystemExit(f"Wine/FEX ARM64EC callback declaration missing: {name}")
+    wine_count = parameter_count(wine_match.group(1))
+    fex_count = parameter_count(fex_match.group(1))
+    if wine_count != expected_count or fex_count != expected_count:
+        raise SystemExit(
+            f"Wine/FEX ARM64EC callback parameter-count mismatch: {name} "
+            f"(Wine={wine_count}, FEX={fex_count}, expected={expected_count})"
+        )
+
 if "__wine_syscall_dispatcher" not in spec_text:
     raise SystemExit("Pinned Wine ntdll.spec does not export __wine_syscall_dispatcher.")
 if 'GetProcAddress(NtDll, "__wine_syscall_dispatcher")' not in module_text:
