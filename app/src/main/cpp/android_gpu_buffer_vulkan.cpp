@@ -62,6 +62,36 @@ apcvr_import_hardware_buffer_to_vulkan(
     external_info.handleTypes =
         VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
 
+    const VkImageUsageFlags image_usage =
+        VK_IMAGE_USAGE_SAMPLED_BIT |
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+
+    VkPhysicalDeviceExternalImageFormatInfo external_format_info{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO};
+    external_format_info.handleType =
+        VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID;
+    VkPhysicalDeviceImageFormatInfo2 format_query{
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2};
+    format_query.pNext = &external_format_info;
+    format_query.format = VK_FORMAT_R8G8B8A8_UNORM;
+    format_query.type = VK_IMAGE_TYPE_2D;
+    format_query.tiling = VK_IMAGE_TILING_OPTIMAL;
+    format_query.usage = image_usage;
+    VkExternalImageFormatProperties external_properties{
+        VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES};
+    VkImageFormatProperties2 format_properties{
+        VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2};
+    format_properties.pNext = &external_properties;
+    if (vkGetPhysicalDeviceImageFormatProperties2(
+            physical_device, &format_query, &format_properties) != VK_SUCCESS ||
+        !(external_properties.externalMemoryProperties.externalMemoryFeatures &
+          VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) ||
+        hardware_desc.width > format_properties.imageFormatProperties.maxExtent.width ||
+        hardware_desc.height > format_properties.imageFormatProperties.maxExtent.height)
+        return nullptr;
+
     VkImageCreateInfo image_info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     image_info.pNext = &external_info;
     image_info.imageType = VK_IMAGE_TYPE_2D;
@@ -71,10 +101,7 @@ apcvr_import_hardware_buffer_to_vulkan(
     image_info.arrayLayers = 1;
     image_info.samples = VK_SAMPLE_COUNT_1_BIT;
     image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
-    image_info.usage = VK_IMAGE_USAGE_SAMPLED_BIT |
-                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                       VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                       VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    image_info.usage = image_usage;
     image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
 
