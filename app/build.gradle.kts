@@ -31,8 +31,8 @@ android {
         }
     }
 
-    // Build only the narrow Android JNI host bridge. The legacy win32core
-    // implementation is intentionally excluded from the application.
+    // Build the Android JNI launcher plus the standalone GPU broker ELF used
+    // by Wine/FEX Unix modules. The legacy win32core implementation is excluded.
     sourceSets["main"].jniLibs.srcDir("src/main/jniLibs")
 
     externalNativeBuild {
