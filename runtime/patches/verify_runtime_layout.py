@@ -40,6 +40,16 @@ for name in ("bundle", "prefix_script", "bridge", "main"):
 # loader explicitly requests the FEX BT module.
 for label, fragment in (
     ("bundle", ' "$BUNDLE/lib/apcvr-dlls"'),
+    ("bundle", '"format": 2'),
+    ("bundle", '"runtime_layout": {'),
+    ("bundle", 'verify_runtime_bundle.py'),
+    ("main", 'JSONObject(manifestFile.readText())'),
+    ("main", 'manifest.optString("windows_abi") == "ARM64EC"'),
+    ("main", 'manifest.getJSONArray("required_files")'),
+    ("main", 'apcvr-runtime-backup'),
+    ("wine_activity", 'requiredPrefixModules'),
+    ("wine_activity", '"libarm64ecfex.dll"'),
+    ("bridge", 'std::getenv("LD_LIBRARY_PATH")'),
     ("bundle", 'copy_dll "$FEX/build-arm64ec" libarm64ecfex.dll'),
     ("bundle", 'copy_dll "$FEX/build-wow64" libwow64fex.dll'),
     ("bridge", '/ "lib" / "apcvr-dlls"'),
