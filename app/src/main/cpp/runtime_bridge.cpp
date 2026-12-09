@@ -3,6 +3,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <android/log.h>
+#include "gpu_broker_ipc.h"
 
 #include <cerrno>
 #include <cctype>
@@ -149,7 +150,8 @@ std::vector<std::string> make_environment(
     const std::string& prefix,
     const std::string& quest_state_path,
     const std::string& haptic_host,
-    int haptic_port) {
+    int haptic_port,
+    const std::string& gpu_broker_socket = "") {
     const std::string bin = join_path(runtime, "bin");
     const std::string lib = join_path(runtime, "lib");
     const std::string unix_lib = join_path(lib, "wine/aarch64-unix");
@@ -176,7 +178,7 @@ std::vector<std::string> make_environment(
         "PATH", "LD_LIBRARY_PATH", "WINEPREFIX", "WINEARCH", "WINEDEBUG",
         "WINELOADER", "WINESERVER", "WINEDLLPATH", "HOME", "TMPDIR",
         "APCVR_QUEST_STATE_FILE", "APCVR_QUEST_HAPTIC_HOST",
-        "APCVR_QUEST_HAPTIC_PORT"
+        "APCVR_QUEST_HAPTIC_PORT", "APCVR_GPU_BROKER_SOCKET"
     };
     auto is_replaced = [&](const char* entry) {
         const char* equal = std::strchr(entry, '=');
@@ -205,6 +207,8 @@ std::vector<std::string> make_environment(
     result.emplace_back("APCVR_QUEST_STATE_FILE=" + quest_state_path);
     result.emplace_back("APCVR_QUEST_HAPTIC_HOST=" + haptic_host);
     result.emplace_back("APCVR_QUEST_HAPTIC_PORT=" + std::to_string(haptic_port));
+    if (!gpu_broker_socket.empty())
+        result.emplace_back("APCVR_GPU_BROKER_SOCKET=" + gpu_broker_socket);
     return result;
 }
 
@@ -214,6 +218,8 @@ void reap_game(pid_t child) {
     do {
         result = waitpid(child, &status, 0);
     } while (result < 0 && errno == EINTR);
+
+    apcvr_gpu_broker_server_stop();
 
     int exit_code = -ECHILD;
     std::string error;
@@ -336,9 +342,16 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
         if (g_game_pid > 0) return -EBUSY;
     }
 
+    const std::string gpu_broker_socket = temp_dir + "/apcvr-gpu.sock";
+    const int broker_result = apcvr_gpu_broker_server_start(gpu_broker_socket.c_str());
+    if (broker_result != 0) return broker_result;
+
     const std::string quest_state_path =
         join_path(runtime_dir, "quest-input-state.bin");
-    if (!prepare_quest_shared_state(quest_state_path)) return -errno;
+    if (!prepare_quest_shared_state(quest_state_path)) {
+        apcvr_gpu_broker_server_stop();
+        return -errno;
+    }
 
     std::string haptic_host;
     int haptic_port = 0;
@@ -349,7 +362,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
     }
     const std::vector<std::string> environment =
         make_environment(runtime_dir, prefix_dir, quest_state_path,
-                         haptic_host, haptic_port);
+                         haptic_host, haptic_port, gpu_broker_socket);
     std::vector<char*> envp;
     envp.reserve(environment.size() + 1);
     for (const auto& item : environment) {
@@ -365,7 +378,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
 
     posix_spawnattr_t attributes;
     int result = posix_spawnattr_init(&attributes);
-    if (result != 0) return -result;
+    if (result != 0) { apcvr_gpu_broker_server_stop(); return -result; }
     result = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
     if (result == 0) result = posix_spawnattr_setpgroup(&attributes, 0);
 
@@ -376,6 +389,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
     }
     posix_spawnattr_destroy(&attributes);
     if (result != 0) {
+        apcvr_gpu_broker_server_stop();
         g_last_exit_code = -result;
         g_last_error = std::string("Could not start Wine: ") +
                        std::strerror(result);
@@ -737,6 +751,7 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserv
     }
     if (child > 0) kill(-child, SIGKILL);
     if (g_wait_thread.joinable()) g_wait_thread.join();
+    apcvr_gpu_broker_server_stop();
     {
         std::lock_guard<std::mutex> lock(g_quest_endpoint_mutex);
         if (g_quest_haptic_socket >= 0) close(g_quest_haptic_socket);
