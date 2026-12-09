@@ -164,7 +164,8 @@ std::vector<std::string> make_environment(
     const std::string& quest_state_path,
     const std::string& haptic_host,
     int haptic_port,
-    const std::string& gpu_broker_socket = "") {
+    const std::string& gpu_broker_socket = "",
+    const std::string& frame_path = "") {
     const std::string bin = join_path(runtime, "bin");
     const std::string lib = join_path(runtime, "lib");
     const std::string unix_lib = join_path(lib, "wine/aarch64-unix");
@@ -191,7 +192,7 @@ std::vector<std::string> make_environment(
         "PATH", "LD_LIBRARY_PATH", "WINEPREFIX", "WINEARCH", "WINEDEBUG",
         "WINELOADER", "WINESERVER", "WINEDLLPATH", "HOME", "TMPDIR",
         "APCVR_QUEST_STATE_FILE", "APCVR_QUEST_HAPTIC_HOST",
-        "APCVR_QUEST_HAPTIC_PORT", "APCVR_GPU_BROKER_SOCKET"
+        "APCVR_QUEST_HAPTIC_PORT", "APCVR_GPU_BROKER_SOCKET", "APCVR_QUEST_FRAME_FILE"
     };
     auto is_replaced = [&](const char* entry) {
         const char* equal = std::strchr(entry, '=');
@@ -222,6 +223,8 @@ std::vector<std::string> make_environment(
     result.emplace_back("APCVR_QUEST_HAPTIC_PORT=" + std::to_string(haptic_port));
     if (!gpu_broker_socket.empty())
         result.emplace_back("APCVR_GPU_BROKER_SOCKET=" + gpu_broker_socket);
+    if (!frame_path.empty())
+        result.emplace_back("APCVR_QUEST_FRAME_FILE=" + frame_path);
     return result;
 }
 
@@ -361,6 +364,8 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
 
     const std::string quest_state_path =
         join_path(runtime_dir, "quest-input-state.bin");
+    const std::string quest_frame_path =
+        join_path(runtime_dir, "openxr-frame.bin");
     if (!prepare_quest_shared_state(quest_state_path)) {
         apcvr_gpu_broker_server_stop();
         return -errno;
@@ -375,7 +380,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
     }
     const std::vector<std::string> environment =
         make_environment(runtime_dir, prefix_dir, quest_state_path,
-                         haptic_host, haptic_port, gpu_broker_socket);
+                         haptic_host, haptic_port, gpu_broker_socket, quest_frame_path);
     std::vector<char*> envp;
     envp.reserve(environment.size() + 1);
     for (const auto& item : environment) {
