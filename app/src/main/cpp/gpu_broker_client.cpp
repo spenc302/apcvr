@@ -105,7 +105,9 @@ extern "C" ApcvrGpuBrokerClient* apcvr_gpu_broker_connect(const char* socket_pat
     ApcvrGpuIpcHelloReply capabilities{};
     if (reply.payload_bytes != sizeof(capabilities) ||
         !receive_exact(fd, &capabilities, sizeof(capabilities)) ||
-        !(capabilities.capabilities & APCVR_GPU_IPC_CAP_AHARDWAREBUFFER)) {
+        (capabilities.capabilities &
+         (APCVR_GPU_IPC_CAP_AHARDWAREBUFFER | APCVR_GPU_IPC_CAP_SYNC_FILE_FD)) !=
+         (APCVR_GPU_IPC_CAP_AHARDWAREBUFFER | APCVR_GPU_IPC_CAP_SYNC_FILE_FD)) {
         apcvr_gpu_broker_disconnect(client);
         errno = EPROTO;
         return nullptr;
