@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include <cstdint>
+#include <cerrno>
 #include <string>
 
 namespace {
