@@ -114,6 +114,12 @@ for label, fragment in (
     ("gpu_cmake", "gpu_broker_client.cpp"),
     ("bridge", "apcvr_gpu_broker_server_start"),
     ("bridge", "APCVR_GPU_BROKER_SOCKET"),
+    ("wine_activity", "nativeStartGpuBroker"),
+    ("wine_activity", "nativeStopGpuBroker"),
+    ("wine_activity", '"APCVR_GPU_BROKER_SOCKET"'),
+    ("gpu_client", "apcvr_gpu_broker_connect_from_environment"),
+    ("gpu_server", "credentials.uid == getuid()"),
+    ("gpu_server", "owned_buffers"),
 ):
     if fragment not in src[label]:
         raise SystemExit(f"Runtime path contract missing in {label}: {fragment}")
