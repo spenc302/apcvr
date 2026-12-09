@@ -38,6 +38,7 @@ require("wsi", [
     "get_client_window(hwnd)", "release_ioctl_window(surface->window)",
     "ANDROID_VulkanInit", "p_vulkan_surface_create",
     "p_vkGetPhysicalDeviceQueueFamilyProperties", "VK_QUEUE_GRAPHICS_BIT",
+    "has_client_surface(hwnd)", "nanosleep(&delay, NULL)",
 ], "Wine Android Vulkan WSI")
 require("driver_makefile", ["vulkan.c"], "driver source registration")
 require("driver_init", [".pVulkanInit = ANDROID_VulkanInit"], "Wine Vulkan driver registration")
