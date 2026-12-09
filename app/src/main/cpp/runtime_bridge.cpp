@@ -9,6 +9,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <cstdlib>
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
@@ -156,7 +157,14 @@ std::vector<std::string> make_environment(
     const std::string temp = join_path(home, "tmp");
 
     const std::string path = bin + ":/system/bin:/system/xbin";
-    const std::string library_path = lib + ":" + unix_lib + ":" + windows_lib;
+    // Keep Android's inherited native-library search path. wineserver and
+    // Wine helper processes may depend on JNI/NDK libraries shipped in the APK.
+    const char* inherited_library_path = std::getenv("LD_LIBRARY_PATH");
+    std::string library_path = lib + ":" + unix_lib + ":" + windows_lib;
+    if (inherited_library_path && inherited_library_path[0] != '\\0') {
+        library_path += ":";
+        library_path += inherited_library_path;
+    }
     const std::string dll_path = unix_lib + ":" + windows_lib + ":" +
                                  join_path(lib, "wine");
 
