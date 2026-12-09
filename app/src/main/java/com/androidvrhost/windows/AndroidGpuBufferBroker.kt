@@ -16,7 +16,6 @@ internal class AndroidGpuBufferBroker(
     val height: Int
 ) : AutoCloseable {
     private var handle: Long = 0L
-    private val importedTextures = mutableListOf<Int>()
 
     init {
         require(width in 1..8192 && height in 1..8192)
@@ -33,7 +32,6 @@ internal class AndroidGpuBufferBroker(
         check(texture != 0) {
             "The current EGL context cannot import this Android Hardware Buffer"
         }
-        importedTextures += texture
         return texture
     }
 
@@ -42,11 +40,8 @@ internal class AndroidGpuBufferBroker(
         if (active == 0L) return
         // EGLImage and GL texture destruction must happen on the EGL owner thread.
         nativeRelease(active)
-        importedTextures.clear()
         handle = 0L
     }
-
-    private external fun unusedInstanceNativeMarker()
 
     companion object {
         init {
