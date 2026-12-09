@@ -636,25 +636,34 @@ public class WineActivity extends Activity
 
         public void set_surface( SurfaceTexture surftex, boolean is_client )
         {
+            Surface previous;
             if (is_client)
             {
-                if (surftex == null) client_surface = null;
-                else if (surftex != client_surftex)
-                {
-                    client_surftex = surftex;
-                    client_surface = new Surface( surftex );
-                }
+                if (surftex == client_surftex) return;
+                previous = client_surface;
+                client_surftex = surftex;
+                client_surface = surftex == null ? null : new Surface( surftex );
             }
             else
             {
-                if (surftex == null) window_surface = null;
-                else if (surftex != window_surftex)
-                {
-                    window_surftex = surftex;
-                    window_surface = new Surface( surftex );
-                }
+                if (surftex == window_surftex) return;
+                previous = window_surface;
+                window_surftex = surftex;
+                window_surface = surftex == null ? null : new Surface( surftex );
             }
-            update_surface( is_client );
+
+            /* The native driver acquires its own ANativeWindow reference from
+             * this Surface. Notify it of the replacement before releasing the
+             * Java Surface wrapper so the old native window remains valid until
+             * Wine has switched its registration. */
+            try
+            {
+                update_surface( is_client );
+            }
+            finally
+            {
+                if (previous != null) previous.release();
+            }
         }
 
         public void get_event_pos( MotionEvent event, int[] pos )
