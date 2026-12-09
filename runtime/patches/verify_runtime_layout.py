@@ -21,6 +21,7 @@ paths = {
     "gpu_broker": root / "app/src/main/cpp/android_gpu_buffer_broker.cpp",
     "gpu_broker_header": root / "app/src/main/cpp/android_gpu_buffer_broker.h",
     "gpu_broker_api": root / "app/src/main/java/com/androidvrhost/windows/AndroidGpuBufferBroker.kt",
+    "openxr_provider": root / "runtime/openxr_provider/provider.cpp",
 }
 for name, path in paths.items():
     if not path.is_file():
@@ -94,6 +95,10 @@ for label, fragment in (
     ("gpu_broker_header", "apcvr_gpu_buffer_send_fence_fd"),
     ("gpu_broker_api", "exportCompletionFence"),
     ("gpu_broker_api", "waitForProducerFence"),
+    ("openxr_provider", "XR_KHR_D3D11_ENABLE_EXTENSION_NAME"),
+    ("openxr_provider", "D3D11_USAGE_STAGING"),
+    ("openxr_provider", "D3D11_MAP_READ"),
+    ("openxr_provider", "layerName[0] != "),
 ):
     if fragment not in src[label]:
         raise SystemExit(f"Runtime path contract missing in {label}: {fragment}")
