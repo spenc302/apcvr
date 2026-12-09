@@ -114,10 +114,12 @@ swapchain image and array slice instead of being allocated for every eye on
 every frame. The phone-side native bridge maps the APCX file read-only and
 uses acquire-ordered sequence reads plus a second sequence check before
 copying a stable frame into a direct ByteBuffer. The EGL renderer uploads that
-buffer to a GLES texture and submits it to the existing MediaCodec input
-surface. This is an initial D3D11-only implementation. It still performs
-synchronous CPU readback and a CPU copy, so it may be a significant performance
-bottleneck; it is not a low-latency GPU interop path. D3D12 and Vulkan OpenXR
+buffer to a GLES texture, assigns a monotonic EGL presentation timestamp,
+and submits it to the existing MediaCodec input surface. The renderer owns
+that EGL context on its worker thread; Wine never receives the encoder Surface
+or its native pointer. This is an initial D3D11-only implementation. It still
+performs synchronous CPU readback and a CPU copy, so it may be a significant
+performance bottleneck; it is not a low-latency GPU interop path. D3D12 and Vulkan OpenXR
 graphics bindings, additional OpenXR extensions, and broader game
 compatibility remain unimplemented. All provider and frame transport changes
 are source-only and have not been built or device-verified.
@@ -148,10 +150,15 @@ public Android system libraries. It also requires app-relative `$ORIGIN`
 RUNPATHs on the Wine loader and Android Unix driver. APCVR patches the
 upstream build helper to enable `wineandroid.drv` and adds a Vulkan
 Android-surface implementation. The Android driver obtains the WineActivity
-window from the Wine window
-implementation inside the `:wine` process. The main-process MediaCodec surface
-is reached only through the shared OpenXR frame-file renderer described above.
-This is source integration only; it has not been compiled or validated.
+window from the Wine window implementation inside the `:wine` process. The
+Vulkan WSI creates a client surface from that process-local window and releases
+its native-window reference when the Vulkan surface is destroyed. WineActivity
+releases replaced Java `Surface` wrappers only after notifying the native
+driver, allowing the driver's acquired `ANativeWindow` reference to remain
+valid. The main-process MediaCodec surface is reached only through the shared
+OpenXR frame-file renderer described above. Source guards now check the Vulkan
+extension mapping, graphics queue-family query, and process ownership. This is
+source integration only; it has not been compiled or validated.
 
 This is a more direct fit than loading Bionic libraries into a separate glibc
 process. It is nevertheless experimental: the APCVR build has not run, and
