@@ -57,7 +57,7 @@ for relative in (
     if not target.is_file():
         continue
     with target.open("rb") as stream:
-        if stream.read(4) != b"\\x7fELF":
+        if stream.read(4) != b"\x7fELF":
             continue  # bin/wine may be a shell wrapper rather than an ELF.
     result = subprocess.run(
         [readelf, "-d", str(target)],
