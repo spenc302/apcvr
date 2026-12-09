@@ -12,6 +12,8 @@ typedef struct ApcvrGpuBrokerClient ApcvrGpuBrokerClient;
 // Connects to the private APCVR GPU broker and performs a version handshake.
 // The caller owns the returned client and must disconnect it.
 ApcvrGpuBrokerClient* apcvr_gpu_broker_connect(const char* socket_path);
+// Convenience entry point for Wine/FEX Unix-side modules using the launcher env.
+ApcvrGpuBrokerClient* apcvr_gpu_broker_connect_from_environment();
 void apcvr_gpu_broker_disconnect(ApcvrGpuBrokerClient* client);
 
 // Requests a GPU-sampleable RGBA8 AHardwareBuffer. On success, *out_buffer is
