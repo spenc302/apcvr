@@ -474,6 +474,19 @@ extern "C" int apcvr_gpu_broker_server_start(const char* socket_path) {
     if (lstat(socket_path, &existing) == 0) {
         if (!S_ISSOCK(existing.st_mode) || existing.st_uid != getuid())
             return -EEXIST;
+        const int probe = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (probe < 0) return -errno;
+        sockaddr_un probe_address{};
+        probe_address.sun_family = AF_UNIX;
+        std::strncpy(probe_address.sun_path, socket_path,
+                     sizeof(probe_address.sun_path) - 1);
+        const int connected = connect(
+            probe, reinterpret_cast<sockaddr*>(&probe_address), sizeof(probe_address));
+        const int connect_error = errno;
+        close(probe);
+        if (connected == 0) return -EADDRINUSE;
+        if (connect_error != ECONNREFUSED && connect_error != ENOENT)
+            return -connect_error;
         if (unlink(socket_path) != 0) return -errno;
     } else if (errno != ENOENT) {
         return -errno;
