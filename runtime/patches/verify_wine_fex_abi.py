@@ -59,7 +59,7 @@ if "ParseWineSyscallNumbers(NtDll)" not in module_text:
 if "GetNTSyscallNo(NtDll" not in module_text:
     raise SystemExit("Pinned FEX module lacks the non-Wine syscall fallback.")
 
-if "--enable-archs=arm64ec,aarch64,i386" not in wine_build_text:
+if 'export WIN_ARCH="arm64ec,aarch64,i386"' not in wine_build_text or "--enable-archs=$WIN_ARCH" not in wine_build_text:
     raise SystemExit("Pinned Wine build helper does not configure ARM64EC.")
 if "add_library(arm64ecfex SHARED" not in cmake_text:
     raise SystemExit("Pinned FEX source does not build the ARM64EC BT module.")
