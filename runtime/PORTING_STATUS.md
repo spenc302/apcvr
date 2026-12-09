@@ -26,7 +26,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add a Wine-prefix setup helper for the FEX ARM64EC module and graphics DLL overrides.
 - [x] Fix the native prefix initializer's environment-builder call so it matches the Quest IPC-aware environment contract.
 - [x] Install the APCVR OpenXR provider DLL/manifest and register its ActiveRuntime path in the native prefix initializer.
-- [x] Bundle all staged DXVK/VKD3D-Proton helper DLLs and install them beside the primary graphics DLLs in the Wine system32 prefix.
+- [x] Bundle both Wine-selected FEX modules (libarm64ecfex.dll and the experimental libwow64fex.dll) and all staged DXVK/VKD3D-Proton helper DLLs; install them into the Wine system32 prefix.
 - [x] Route prefix creation, FEX/DXVK/VKD3D installation, and OpenXR registry registration through the native helper rather than repeatedly entering Wine through the Android Activity.
 - [x] Isolate each interactive Wine session in a dedicated Android process and publish its PID/state through an app-private session marker so the host can monitor and retire it.
 - [x] Replace Activity-result-dependent Wine teardown with an app-private session marker and host-side monitoring of the isolated `:wine` process, accounting for Wine's native `exit()` path.
