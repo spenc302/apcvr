@@ -331,3 +331,16 @@ extern "C" int apcvr_gpu_buffer_receive_fence_fd(int socket_fd) {
     }
     return -1;
 }
+
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeExportEglFence(
+    JNIEnv*, jclass) {
+    return apcvr_gpu_buffer_export_egl_fence();
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeWaitEglFence(
+    JNIEnv*, jclass, jint fence_fd) {
+    return apcvr_gpu_buffer_wait_egl_fence(fence_fd);
+}
