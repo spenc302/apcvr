@@ -24,6 +24,12 @@ std::thread g_thread;
 bool read_exact(int fd, void* output, size_t bytes) {
     auto* cursor = static_cast<unsigned char*>(output);
     while (bytes) {
+        struct pollfd ready { fd, POLLIN, 0 };
+        const int polled = poll(&ready, 1, 2000);
+        if (polled <= 0) {
+            if (polled < 0 && errno == EINTR) continue;
+            return false;
+        }
         const ssize_t count = recv(fd, cursor, bytes, 0);
         if (count == 0) return false;
         if (count < 0) {
@@ -163,7 +169,7 @@ extern "C" int apcvr_gpu_broker_server_start(const char* socket_path) {
     if (g_running.load(std::memory_order_acquire)) {
         return g_path == socket_path ? 0 : -EBUSY;
     }
-    if (std::strlen(socket_path) >= sizeof(sockaddr_un::sun_path)) return -ENAMETOOLONG;
+    if (std::strlen(socket_path) >= sizeof(((sockaddr_un*)nullptr)->sun_path)) return -ENAMETOOLONG;
 
     struct stat existing {};
     if (lstat(socket_path, &existing) == 0) {
