@@ -151,8 +151,9 @@ RUNPATHs on the Wine loader and Android Unix driver. APCVR patches the
 upstream build helper to enable `wineandroid.drv` and adds a Vulkan
 Android-surface implementation. The Android driver obtains the WineActivity
 window from the Wine window implementation inside the `:wine` process. The
-Vulkan WSI creates a client surface from that process-local window and releases
-its native-window reference when the Vulkan surface is destroyed. WineActivity
+Vulkan WSI creates a client surface from that process-local window, waits
+briefly for asynchronous TextureView Surface registration, and releases its
+native-window reference when the Vulkan surface is destroyed. WineActivity
 releases replaced Java `Surface` wrappers only after notifying the native
 driver, allowing the driver's acquired `ANativeWindow` reference to remain
 valid. The main-process MediaCodec surface is reached only through the shared
