@@ -18,6 +18,9 @@ paths = {
     "fex_build": root / "runtime/build_fex_modules.sh",
     "dxvk_build": root / "runtime/build_dxvk_arm64ec.sh",
     "vkd3d_build": root / "runtime/build_vkd3d_arm64ec.sh",
+    "gpu_broker": root / "app/src/main/cpp/android_gpu_buffer_broker.cpp",
+    "gpu_broker_header": root / "app/src/main/cpp/android_gpu_buffer_broker.h",
+    "gpu_broker_api": root / "app/src/main/java/com/androidvrhost/windows/AndroidGpuBufferBroker.kt",
 }
 for name, path in paths.items():
     if not path.is_file():
@@ -81,6 +84,16 @@ for label, fragment in (
     ("fex_build", 'build-arm64ec/usr/lib/wine/aarch64-windows'),
     ("dxvk_build", '--libdir=lib/wine/aarch64-windows'),
     ("vkd3d_build", '--libdir=lib/wine/aarch64-windows'),
+    ("gpu_broker", "AHardwareBuffer_sendHandleToUnixSocket"),
+    ("gpu_broker", "AHardwareBuffer_recvHandleFromUnixSocket"),
+    ("gpu_broker", "eglCreateSyncKHR"),
+    ("gpu_broker", "eglDupNativeFenceFDANDROID"),
+    ("gpu_broker", "SCM_RIGHTS"),
+    ("gpu_broker", "eglWaitSyncKHR"),
+    ("gpu_broker_header", "apcvr_gpu_buffer_export_egl_fence"),
+    ("gpu_broker_header", "apcvr_gpu_buffer_send_fence_fd"),
+    ("gpu_broker_api", "exportCompletionFence"),
+    ("gpu_broker_api", "waitForProducerFence"),
 ):
     if fragment not in src[label]:
         raise SystemExit(f"Runtime path contract missing in {label}: {fragment}")
