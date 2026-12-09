@@ -26,6 +26,17 @@ int apcvr_gpu_broker_allocate_rgba8(
 int apcvr_gpu_broker_import_buffer(
     ApcvrGpuBrokerClient* client, uint64_t buffer_id,
     AHardwareBuffer** out_buffer);
+int apcvr_gpu_broker_publish_frame(
+    ApcvrGpuBrokerClient* client, uint64_t buffer_id,
+    uint64_t frame_id, int producer_fence_fd);
+int apcvr_gpu_broker_acquire_frame(
+    ApcvrGpuBrokerClient* client, uint64_t* buffer_id,
+    uint64_t* frame_id, AHardwareBuffer** out_buffer, int* producer_fence_fd);
+int apcvr_gpu_broker_release_frame(
+    ApcvrGpuBrokerClient* client, uint64_t buffer_id,
+    uint64_t frame_id, int consumer_fence_fd);
+int apcvr_gpu_broker_wait_buffer(
+    ApcvrGpuBrokerClient* client, uint64_t buffer_id);
 int apcvr_gpu_broker_release_buffer(
     ApcvrGpuBrokerClient* client, uint64_t buffer_id);
 
