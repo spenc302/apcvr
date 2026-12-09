@@ -4,6 +4,7 @@
 #include <sys/socket.h>
 #include <android/log.h>
 #include "gpu_broker_ipc.h"
+#include "gpu_broker_client.h"
 
 #include <cerrno>
 #include <cctype>
@@ -102,6 +103,18 @@ private:
 std::string join_path(const std::string& root, const char* child) {
     return root + "/" + child;
 }
+
+int ensure_gpu_broker_server(const std::string& socket_path) {
+    const int started = apcvr_gpu_broker_server_start(socket_path.c_str());
+    if (started != -EADDRINUSE) return started;
+    ApcvrGpuBrokerClient* existing =
+        apcvr_gpu_broker_connect(socket_path.c_str());
+    if (!existing) return -ECONNREFUSED;
+    apcvr_gpu_broker_disconnect(existing);
+    return 0;
+}
+
+
 
 std::string app_home_directory(const std::string& runtime) {
     const std::string parent = std::filesystem::path(runtime).parent_path().string();
@@ -343,7 +356,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
     }
 
     const std::string gpu_broker_socket = temp_dir + "/apcvr-gpu.sock";
-    const int broker_result = apcvr_gpu_broker_server_start(gpu_broker_socket.c_str());
+    const int broker_result = ensure_gpu_broker_server(gpu_broker_socket);
     if (broker_result != 0) return broker_result;
 
     const std::string quest_state_path =
@@ -415,7 +428,7 @@ Java_org_winehq_wine_WineActivity_nativeStartGpuBroker(
     UtfChars chars(env, temp_directory);
     if (!chars.get()) return nullptr;
     const std::string socket_path = join_path(chars.get(), "apcvr-gpu.sock");
-    const int result = apcvr_gpu_broker_server_start(socket_path.c_str());
+    const int result = ensure_gpu_broker_server(socket_path);
     if (result != 0) {
         __android_log_print(ANDROID_LOG_ERROR, kTag,
                             "Could not start GPU broker: %d", result);
