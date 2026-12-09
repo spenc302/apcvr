@@ -31,6 +31,13 @@ VkImage apcvr_wine_gpu_broker_vulkan_image(ApcvrVulkanHardwareBuffer* imported);
 void apcvr_wine_gpu_broker_destroy_vulkan(
     VkDevice device, ApcvrVulkanHardwareBuffer* imported);
 
+VkResult apcvr_wine_gpu_broker_create_sync_fd_semaphore(
+    VkDevice device, VkSemaphore* semaphore);
+VkResult apcvr_wine_gpu_broker_export_sync_fd(
+    VkDevice device, VkSemaphore semaphore, int* out_fd);
+VkResult apcvr_wine_gpu_broker_import_sync_fd(
+    VkDevice device, VkSemaphore semaphore, int fd);
+
 #ifdef __cplusplus
 }
 #endif

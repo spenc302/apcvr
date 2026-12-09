@@ -22,6 +22,9 @@ typedef ApcvrVulkanHardwareBuffer *(*import_vulkan_fn)(
     VkPhysicalDevice, VkDevice, AHardwareBuffer *, VkImageUsageFlags);
 typedef VkImage (*vulkan_image_fn)(ApcvrVulkanHardwareBuffer *);
 typedef void (*destroy_vulkan_fn)(VkDevice, ApcvrVulkanHardwareBuffer *);
+typedef VkResult (*create_sync_semaphore_fn)(VkDevice, VkSemaphore *);
+typedef VkResult (*export_sync_fd_fn)(VkDevice, VkSemaphore, int *);
+typedef VkResult (*import_sync_fd_fn)(VkDevice, VkSemaphore, int);
 
 static pthread_mutex_t broker_lock = PTHREAD_MUTEX_INITIALIZER;
 static void *broker_library;
@@ -37,10 +40,22 @@ static release_fn broker_release;
 static import_vulkan_fn broker_import_vulkan;
 static vulkan_image_fn broker_vulkan_image;
 static destroy_vulkan_fn broker_destroy_vulkan;
+static create_sync_semaphore_fn broker_create_sync_semaphore;
+static export_sync_fd_fn broker_export_sync_fd;
+static import_sync_fd_fn broker_import_sync_fd;
 
 #define LOAD_BROKER_SYMBOL(target, name) \
     do { *(void **)(&(target)) = dlsym(broker_library, name); \
          if (!(target)) goto missing_symbol; } while (0)
+
+#define CLEAR_BROKER_SYMBOLS() do { \
+    broker_connect = NULL; broker_disconnect = NULL; \
+    broker_allocate = NULL; broker_publish = NULL; \
+    broker_wait = NULL; broker_release = NULL; \
+    broker_import_vulkan = NULL; broker_vulkan_image = NULL; \
+    broker_destroy_vulkan = NULL; broker_create_sync_semaphore = NULL; \
+    broker_export_sync_fd = NULL; broker_import_sync_fd = NULL; \
+} while (0)
 
 int apcvr_wine_gpu_broker_init(void)
 {
@@ -82,6 +97,12 @@ int apcvr_wine_gpu_broker_init(void)
         "apcvr_vulkan_hardware_buffer_image");
     LOAD_BROKER_SYMBOL(broker_destroy_vulkan,
         "apcvr_destroy_vulkan_hardware_buffer");
+    LOAD_BROKER_SYMBOL(broker_create_sync_semaphore,
+        "apcvr_vulkan_create_sync_fd_semaphore");
+    LOAD_BROKER_SYMBOL(broker_export_sync_fd,
+        "apcvr_vulkan_export_sync_fd");
+    LOAD_BROKER_SYMBOL(broker_import_sync_fd,
+        "apcvr_vulkan_import_sync_fd");
 
     broker_client = broker_connect();
     if (!broker_client)
@@ -100,15 +121,8 @@ missing_symbol:
     if (broker_library) dlclose(broker_library);
     broker_library = NULL;
     broker_client = NULL;
-    broker_connect = NULL;
-    broker_disconnect = NULL;
-    broker_allocate = NULL;
-    broker_publish = NULL;
-    broker_wait = NULL;
-    broker_release = NULL;
-    broker_import_vulkan = NULL;
-    broker_vulkan_image = NULL;
-    broker_destroy_vulkan = NULL;
+    broker_users = 0;
+    CLEAR_BROKER_SYMBOLS();
     pthread_mutex_unlock(&broker_lock);
     return 0;
 }
@@ -123,15 +137,7 @@ void apcvr_wine_gpu_broker_shutdown(void)
         broker_client = NULL;
         if (broker_library) dlclose(broker_library);
         broker_library = NULL;
-        broker_connect = NULL;
-        broker_disconnect = NULL;
-        broker_allocate = NULL;
-        broker_publish = NULL;
-        broker_wait = NULL;
-        broker_release = NULL;
-        broker_import_vulkan = NULL;
-        broker_vulkan_image = NULL;
-        broker_destroy_vulkan = NULL;
+        CLEAR_BROKER_SYMBOLS();
     }
     pthread_mutex_unlock(&broker_lock);
 }
@@ -200,8 +206,6 @@ VkResult apcvr_wine_gpu_broker_create_device(
         return result;
     }
 
-    // Broker interop is optional. Retry the exact application request so a
-    // missing Android extension never prevents the normal Vulkan device path.
     *out_device = VK_NULL_HANDLE;
     WARN("Host Vulkan rejected broker interop extensions (%d); retrying without them\n",
          result);
@@ -260,4 +264,30 @@ void apcvr_wine_gpu_broker_destroy_vulkan(
     if (broker_destroy_vulkan && imported)
         broker_destroy_vulkan(device, imported);
 }
+
+VkResult apcvr_wine_gpu_broker_create_sync_fd_semaphore(
+    VkDevice device, VkSemaphore *semaphore)
+{
+    return broker_create_sync_semaphore
+        ? broker_create_sync_semaphore(device, semaphore)
+        : VK_ERROR_EXTENSION_NOT_PRESENT;
+}
+
+VkResult apcvr_wine_gpu_broker_export_sync_fd(
+    VkDevice device, VkSemaphore semaphore, int *out_fd)
+{
+    return broker_export_sync_fd
+        ? broker_export_sync_fd(device, semaphore, out_fd)
+        : VK_ERROR_EXTENSION_NOT_PRESENT;
+}
+
+VkResult apcvr_wine_gpu_broker_import_sync_fd(
+    VkDevice device, VkSemaphore semaphore, int fd)
+{
+    return broker_import_sync_fd
+        ? broker_import_sync_fd(device, semaphore, fd)
+        : VK_ERROR_EXTENSION_NOT_PRESENT;
+}
+
+#undef CLEAR_BROKER_SYMBOLS
 #undef LOAD_BROKER_SYMBOL

@@ -3,7 +3,6 @@
 
 #include <android/hardware_buffer.h>
 
-#include <algorithm>
 #include <memory>
 #include <new>
 
@@ -49,11 +48,7 @@ apcvr_import_hardware_buffer_to_vulkan(
     auto get_properties =
         reinterpret_cast<PFN_vkGetAndroidHardwareBufferPropertiesANDROID>(
             vkGetDeviceProcAddr(device, "vkGetAndroidHardwareBufferPropertiesANDROID"));
-    auto get_image_format_properties =
-        reinterpret_cast<PFN_vkGetPhysicalDeviceImageFormatProperties2>(
-            vkGetInstanceProcAddr(VK_NULL_HANDLE, "vkGetPhysicalDeviceImageFormatProperties2"));
     if (!get_properties) return nullptr;
-    (void)get_image_format_properties;
 
     AHardwareBuffer_Desc hardware_desc{};
     AHardwareBuffer_describe(hardware_buffer, &hardware_desc);

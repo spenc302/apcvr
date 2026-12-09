@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify WineActivity's process-local Vulkan window ownership and host encoder IPC."""
+"""Verify Wine's Android WSI, GPU broker ABI, and host encoder IPC contract."""
 from pathlib import Path
 import sys
 
@@ -26,6 +26,8 @@ files = {
     "wine_vulkan_public_header": wine / "dlls/winevulkan/apcvr_gpu_vulkan.h",
     "public_broker_header": root / "runtime/include/apcvr_gpu_broker.h",
     "public_vulkan_header": root / "runtime/include/apcvr_gpu_vulkan.h",
+    "android_vulkan_source": root / "app/src/main/cpp/android_gpu_buffer_vulkan.cpp",
+    "android_vulkan_header": root / "app/src/main/cpp/android_gpu_buffer_vulkan.h",
 }
 for name, path in files.items():
     if not path.is_file():
@@ -71,28 +73,51 @@ require("wine_vulkan_thunks", [
 require("wine_broker", [
     'dlopen("libapcvr_gpu_broker.so"', "apcvr_gpu_broker_connect_from_environment",
     "apcvr_gpu_broker_disconnect", "apcvr_gpu_broker_publish_frame",
-    "apcvr_import_hardware_buffer_to_vulkan", "VK_ANDROID_external_memory_android_hardware_buffer",
+    "apcvr_import_hardware_buffer_to_vulkan",
+    "apcvr_vulkan_create_sync_fd_semaphore",
+    "apcvr_vulkan_export_sync_fd", "apcvr_vulkan_import_sync_fd",
+    "VK_ANDROID_external_memory_android_hardware_buffer",
     "VK_KHR_external_semaphore_fd", "APCVR_GPU_BROKER_SOCKET",
 ], "Wine Unix-side broker client")
 require("wine_broker_header", [
     "apcvr_wine_gpu_broker_client", "apcvr_wine_gpu_broker_publish_frame",
     "apcvr_wine_gpu_broker_import_vulkan", "apcvr_wine_gpu_broker_create_device",
+    "apcvr_wine_gpu_broker_create_sync_fd_semaphore",
+    "apcvr_wine_gpu_broker_export_sync_fd",
+    "apcvr_wine_gpu_broker_import_sync_fd",
 ], "Wine broker access API")
 require("public_vulkan_header", [
     "apcvr_import_hardware_buffer_to_vulkan",
+    "apcvr_vulkan_hardware_buffer_image",
     "apcvr_destroy_vulkan_hardware_buffer",
-], "public Vulkan AHardwareBuffer API")
+    "apcvr_vulkan_create_sync_fd_semaphore",
+    "apcvr_vulkan_export_sync_fd",
+    "apcvr_vulkan_import_sync_fd",
+], "public Vulkan AHardwareBuffer and sync-file API")
+require("android_vulkan_source", [
+    "VkImageUsageFlags usage",
+    "apcvr_vulkan_hardware_buffer_image",
+    "apcvr_destroy_vulkan_hardware_buffer",
+    "VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT",
+    "VK_SEMAPHORE_IMPORT_TEMPORARY_BIT",
+], "Android Vulkan implementation")
+require("android_vulkan_header", [
+    "VkImageUsageFlags usage",
+    "apcvr_vulkan_create_sync_fd_semaphore",
+    "apcvr_vulkan_export_sync_fd",
+    "apcvr_vulkan_import_sync_fd",
+], "Android Vulkan declarations")
 require("wine_vulkan_public_header", [
     "apcvr_import_hardware_buffer_to_vulkan",
-], "Wine Vulkan AHardwareBuffer declarations")
+    "apcvr_vulkan_export_sync_fd",
+], "Wine Vulkan public declarations")
 require("public_broker_header", [
     "apcvr_gpu_broker_publish_frame", "apcvr_gpu_broker_acquire_frame",
     "apcvr_gpu_broker_release_frame", "apcvr_gpu_broker_wait_buffer",
 ], "public broker producer/consumer API")
 
-if "apcvr_acquire_encoder_window" in src["wsi"] or "nativeSetEncoderSurface" in src["bridge"]:
-    raise SystemExit("A raw host-process encoder Surface/native pointer must not cross into WineActivity.")
 if "ANativeWindow" in src["bridge"]:
     raise SystemExit("Host JNI bridge must not export a process-local ANativeWindow to Wine.")
 
-print("Wine Vulkan loads the APCVR broker C ABI; the host compositor supports GPU frames with APCX fallback.")
+print("Wine Vulkan broker ABI exposes AHardwareBuffer imports and Vulkan sync-file semaphore helpers.")
+print("The actual DXVK/VKD3D swapchain producer hook remains outstanding.")

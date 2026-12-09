@@ -74,86 +74,76 @@ The Android app now has an initial native allocation/import primitive:
   a process-local acquired `AHardwareBuffer*` reference, and can transfer the
   buffer handle over an already-connected Unix-domain socket.
 - `android_gpu_buffer_vulkan.cpp` imports the same allocation into an Android
-  Vulkan device using `VK_ANDROID_external_memory_android_hardware_buffer` and
-  dedicated image memory. The Vulkan device must have that extension enabled.
+  Vulkan device using `VK_ANDROID_external_memory_android_hardware_buffer`
+  and dedicated image memory. Its public C ABI now uses one consistent set of
+  function names and matching signatures across the app, runtime headers, and
+  Wine adapter. The caller supplies the intended `VkImageUsageFlags`, and
+  importability is queried for that exact usage before creating the image.
 - The native library links Android EGL, GLESv2, and Vulkan.
 
-The broker now also exposes EGL native-fence synchronization primitives:
-- Export a completion fence after queued GL work as a sync-file FD.
-- Import a received sync-file FD and enqueue an EGL server-side wait.
-- Transfer fence FDs over an already-connected Unix-domain socket with
-  `SCM_RIGHTS`, separately from AHardwareBuffer handle transfer.
-- Kotlin exposes explicit producer-wait and completion-fence methods.
+The Vulkan broker layer now also provides binary semaphore helpers for
+`VK_KHR_external_semaphore_fd`:
+- Create an exportable binary semaphore using
+  `VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT`.
+- Export a signaled Vulkan semaphore payload to a sync-file FD.
+- Import a sync-file FD as a temporary Vulkan semaphore payload. On successful
+  import Vulkan owns the FD; on failure the caller retains it.
+- The producer must submit work that signals the exportable semaphore before
+  exporting its sync-file FD. The host broker's frame publication still takes
+  ownership only by duplicating the caller's FD over `SCM_RIGHTS`; callers
+  close their original FD after publication.
 
-The Android launcher now owns a private Unix-domain socket at
+These helpers establish the Vulkan-to-broker synchronization primitive, not a
+complete graphics producer. Queue submission, image layout transitions,
+queue-family ownership, semaphore lifetime, and frame-slot reuse must still
+be wired into DXVK/VKD3D before a frame can be published safely.
+
+The broker protocol uses a private Unix-domain socket at
 `$TMPDIR/apcvr-gpu.sock`, mode 0600 and restricted to peers with the same
-Android UID. Both the native `Win32CoreBridge` launch path and the Java
-`WineActivity` launch path start and stop this service with the Wine session,
-and pass its location as `APCVR_GPU_BROKER_SOCKET`.
+Android UID. Both native launcher paths start and stop this service with the
+Wine session and pass its location as `APCVR_GPU_BROKER_SOCKET`.
 
 The version-1 control protocol supports a hello/capability handshake,
 RGBA8 AHardwareBuffer allocation, cross-client import by broker ID, and
-per-client buffer release. The native client API can connect using the
-launcher environment variable, request an allocation, receive its
-AHardwareBuffer handle through Android's NDK Unix-socket handle transfer, and
-release the allocation. A second client can import the same broker allocation
-into the host process, adopt its acquired reference, and create an EGLImage / GL
-texture on the host render thread. The service accepts concurrent producer and
-consumer clients, tracks allocation ownership per producer, and reclaims
-unreleased allocations when a client disconnects. Requests are bounded and
-validated; one client cannot release another client's allocation. The client C ABI is exported by the standalone
-`libapcvr_gpu_broker.so`, separate from the JNI launcher library. The APK native
-library directory is already included in Wine's `LD_LIBRARY_PATH`, so a
-Wine/FEX Unix-side module can `dlopen` this library or link against it. Stable
-public headers are in `runtime/include/apcvr_gpu_broker.h` and
-`runtime/include/apcvr_gpu_vulkan.h`.
+per-client buffer release. It also supports a three-entry pending-frame queue
+with producer-completion fence handoff, host frame acquisition,
+consumer-completion fence return, and bounded producer back-pressure before a
+buffer can be reused. The producer wait returns `-EAGAIN` rather than stalling
+a game indefinitely when the consumer is absent or behind.
 
-The pinned Wine build now patches `dlls/winevulkan` to load
-`libapcvr_gpu_broker.so` when a Vulkan instance is created, connect using
-`APCVR_GPU_BROKER_SOCKET`, and release the client when the instance is
-destroyed. When the broker is present, Wine also attempts to enable Android
-AHardwareBuffer external memory and sync-file semaphore extensions on the host
-Vulkan device; if the host rejects them, it retries the original device request
-unchanged. Wine's adapter exposes broker allocation, frame publication,
-buffer-reuse waits, and Vulkan AHardwareBuffer import helpers to the Unix-side
-Vulkan module. The swapchain producer hook is still outstanding, so it does not
-yet allocate or publish game swapchain frames.
-
-The service now implements a three-entry pending-frame queue with
-producer-completion fence handoff, host frame acquisition, consumer-completion
-fence return, and bounded producer back-pressure before a buffer can be reused.
-The producer wait returns `-EAGAIN` rather than stalling a game indefinitely
-when the consumer is absent or behind. The
-host-side `QuestStereoFrameRenderer` prefers acquired broker AHardwareBuffers,
-waits on the producer fence in EGL, imports each buffer as a GL texture,
-composites it into the MediaCodec input Surface, and returns a completion
-fence to the producer. It retains the APCX CPU frame-file renderer as fallback. This avoids CPU pixel readback in the consumer path; the GLES
+The host-side `QuestStereoFrameRenderer` prefers acquired broker
+AHardwareBuffers, waits on the producer fence in EGL, imports each buffer as a
+GL texture, composites it into the MediaCodec input Surface, and returns a
+completion fence to the producer. It retains the APCX CPU frame-file renderer
+as fallback. This avoids CPU pixel readback in the consumer path; the GLES
 composition into the encoder Surface remains a GPU pass, so it is not literal
 zero-copy.
 
-The remaining gap is now the producer: the Windows OpenXR/DXVK/VKD3D graphics
-path does not yet allocate or publish its rendered images through this client
-protocol. The current OpenXR provider still publishes CPU-readback APCX frames,
-so the new GPU consumer will remain idle until a graphics backend publishes
-broker frames. The Android Vulkan importer remains a separate helper and is
-not yet connected to DXVK/VKD3D. The EGL import requires the render thread's
-EGL context to be current, and imported GL views must be destroyed on that
-context-owning thread before their local reference is released.
+The pinned Wine build patches `dlls/winevulkan` to load
+`libapcvr_gpu_broker.so` when a Vulkan instance is created, connect using
+`APCVR_GPU_BROKER_SOCKET`, and release the client when the instance is
+destroyed. When the broker is present, Wine attempts to enable Android
+AHardwareBuffer external memory and sync-file semaphore extensions on the
+host Vulkan device; if the host rejects them, it retries the original device
+request unchanged. The Wine adapter now resolves a consistent AHardwareBuffer
+import ABI and exposes the Vulkan sync-file semaphore create/export/import
+helpers to the Unix-side graphics code.
 
 ## Remaining graphics work
 
 The following are still required before claiming GPU-direct streaming:
 
 1. Connect the Wine Vulkan broker client to the actual DXVK/VKD3D swapchain
-   producer. Wine now loads and holds the C ABI client, but no graphics backend
-   yet allocates broker images or publishes rendered frames.
-2. Import the same allocation into the Vulkan device used by DXVK/VKD3D using
+   producer. Wine now exposes allocation, image import, publication, bounded
+   buffer reuse, and Vulkan sync-file semaphore helpers, but no graphics
+   backend yet allocates or publishes game frames.
+2. Import broker allocations into the Vulkan device used by DXVK/VKD3D using
    `VK_ANDROID_external_memory_android_hardware_buffer`, with verified
    format/usage support on the Adreno driver.
-3. Connect the existing frame-slot protocol to the actual Windows graphics
-   producer, and add Vulkan external-semaphore import/export for Vulkan queues.
-   The broker currently uses sync-file FDs for EGL/GL queues; do not treat that
-   as Vulkan queue synchronization.
+3. Wire producer queue submissions to signal the exportable semaphore, export
+   its sync-file FD, publish the frame, import consumer completion, and wait
+   before reusing the buffer. Explicit Vulkan image layout and queue ownership
+   transitions are required; an FD alone does not perform those transitions.
 4. Implement and advertise `XR_KHR_D3D12_enable` only after a real D3D12
    device/queue/resource path can supply frames to the broker.
 5. Implement and advertise `XR_KHR_vulkan_enable2` only after the Vulkan
@@ -161,9 +151,8 @@ The following are still required before claiming GPU-direct streaming:
    paths are complete.
 6. Retain the current D3D11 CPU readback route as an explicit compatibility
    fallback until its GPU export/import path is implemented and validated.
-7. The host MediaCodec compositor is now wired to consume broker frames. The
-   remaining task is to make the Windows graphics producer publish frames and
-   verify the complete producer-to-Quest path.
+7. Verify the complete producer-to-Quest path on the target Adreno device.
+   No end-to-end zero-copy claim is made at this source stage.
 
 No D3D12 or Vulkan OpenXR graphics extension is advertised by the current
 provider. This is intentional: reporting an extension without implementing
@@ -172,11 +161,11 @@ path.
 
 ## Build-time enforcement
 
-`build_runtime_bundle.sh` now creates a format-2 manifest and runs
+`build_runtime_bundle.sh` creates a format-2 manifest and runs
 `verify_runtime_bundle.py` before archiving. The verifier checks required
 bundle files, canonical layout, OpenXR manifest-relative DLL discovery,
-executable bits, and PE machine types. The source contract verifier also checks
-that the Java and native launch paths retain the same runtime ABI settings.
+executable bits, and PE machine types. Source contract verifiers check that the
+Java and native launch paths retain the same runtime ABI settings.
 
 These checks are static/package checks only. They do not replace the required
 runtime smoke test that launches a minimal x86-64 Windows program and confirms
