@@ -22,10 +22,7 @@ static unsigned int broker_users;
 
 int apcvr_wine_gpu_broker_init(void)
 {
-    const char *socket_path = getenv("APCVR_GPU_BROKER_SOCKET");
-
-    if (!socket_path || !socket_path[0])
-        return 0;
+    const char *socket_path;
 
     pthread_mutex_lock(&broker_lock);
     if (broker_client)
@@ -33,6 +30,13 @@ int apcvr_wine_gpu_broker_init(void)
         ++broker_users;
         pthread_mutex_unlock(&broker_lock);
         return 1;
+    }
+
+    socket_path = getenv("APCVR_GPU_BROKER_SOCKET");
+    if (!socket_path || !socket_path[0])
+    {
+        pthread_mutex_unlock(&broker_lock);
+        return 0;
     }
 
     broker_library = dlopen("libapcvr_gpu_broker.so", RTLD_NOW | RTLD_LOCAL);
