@@ -69,6 +69,7 @@ LLVM_MINGW_BIN="$ROOT/runtime/work/fex-arm64ec/llvm-mingw-20250920-ucrt-ubuntu-2
 echo "Building DXVK and VKD3D-Proton ARM64EC DLLs..."
 git -C "$ROOT" submodule update --init third_party/dxvk
 bash "$ROOT/runtime/build_graphics_arm64ec.sh"
+export LLVM_MINGW_BIN="$ROOT/runtime/work/graphics-arm64ec/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64/bin"
 
 echo "Assembling the runtime bundle..."
 bash "$ROOT/runtime/build_runtime_bundle.sh"
