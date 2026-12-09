@@ -111,10 +111,13 @@ public headers are in `runtime/include/apcvr_gpu_broker.h` and
 The pinned Wine build now patches `dlls/winevulkan` to load
 `libapcvr_gpu_broker.so` when a Vulkan instance is created, connect using
 `APCVR_GPU_BROKER_SOCKET`, and release the client when the instance is
-destroyed. The client handle is exposed inside Wine's Unix-side Vulkan module
-for the forthcoming swapchain producer hook. This proves the native module
-loads the broker C ABI at source level; it does not yet allocate or publish
-game swapchain frames.
+destroyed. When the broker is present, Wine also attempts to enable Android
+AHardwareBuffer external memory and sync-file semaphore extensions on the host
+Vulkan device; if the host rejects them, it retries the original device request
+unchanged. Wine's adapter exposes broker allocation, frame publication,
+buffer-reuse waits, and Vulkan AHardwareBuffer import helpers to the Unix-side
+Vulkan module. The swapchain producer hook is still outstanding, so it does not
+yet allocate or publish game swapchain frames.
 
 The service now implements a three-entry pending-frame queue with
 producer-completion fence handoff, host frame acquisition, consumer-completion
