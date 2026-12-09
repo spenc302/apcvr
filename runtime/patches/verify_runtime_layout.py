@@ -13,6 +13,7 @@ paths = {
     "bridge": root / "app/src/main/cpp/runtime_bridge.cpp",
     "main": root / "app/src/main/java/com/androidvrhost/windows/MainActivity.kt",
     "wine_activity": root / "app/src/main/java/org/winehq/wine/WineActivity.java",
+    "bridge_api": root / "app/src/main/java/com/androidvrhost/windows/Win32CoreBridge.kt",
     "wine_build": root / "runtime/build_android_bionic_wine.sh",
     "fex_build": root / "runtime/build_fex_modules.sh",
     "dxvk_build": root / "runtime/build_dxvk_arm64ec.sh",
@@ -39,6 +40,12 @@ for name in ("bundle", "prefix_script", "bridge", "main"):
 # initialization copies that directory to system32, where Wine's ARM64EC
 # loader explicitly requests the FEX BT module.
 for label, fragment in (
+    ("bridge_api", "nativeSetNativeLibraryDirectory"),
+    ("bridge_api", "context.applicationInfo.nativeLibraryDir"),
+    ("bridge", "nativeSetNativeLibraryDirectory"),
+    ("bridge", "g_app_native_library_dir"),
+    ("wine_activity", "nativeLibraryPath"),
+    ("wine_activity", "inheritedLibraryPath"),
     ("bundle", ' "$BUNDLE/lib/apcvr-dlls"'),
     ("bundle", '"format": 2'),
     ("bundle", '"runtime_layout": {'),
