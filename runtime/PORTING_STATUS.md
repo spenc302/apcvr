@@ -14,6 +14,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add an Android/Bionic Wine build scaffold using the upstream ARM64EC build scripts.
 - [x] Make Wine source integration fail early when a required pinned patch cannot be applied, while recognizing APCVR's equivalent ARM64EC PE-path fix.
 - [x] Add a separate x86_64/ARM64 cross-build script and manual workflow for FEX PE modules.
+- [x] Add a pinned-source Wine/FEX ARM64EC ABI guard that compares Wine's ARM64EC BT callbacks, FEX exports, Wine syscall-dispatcher contract, build architecture flags, and ARM64 PE lookup patch (source check authored; not executed).
 - [x] Add a minimal Android JNI host library, shared-frame IPC boundary, basic launcher UI, and isolated WineActivity integration.
 - [x] Add JNI Wine process launch/stop/status lifecycle and prefix initialization (requires a complete runtime bundle; game launch remains unvalidated).
 - [x] Add an experimental Wine Android Vulkan WSI source patch mapping Win32 surfaces to Android native windows.
@@ -25,6 +26,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add a Wine-prefix setup helper for the FEX ARM64EC module and graphics DLL overrides.
 - [x] Fix the native prefix initializer's environment-builder call so it matches the Quest IPC-aware environment contract.
 - [x] Install the APCVR OpenXR provider DLL/manifest and register its ActiveRuntime path in the native prefix initializer.
+- [x] Bundle all staged DXVK/VKD3D-Proton helper DLLs and install them beside the primary graphics DLLs in the Wine system32 prefix.
 - [x] Route prefix creation, FEX/DXVK/VKD3D installation, and OpenXR registry registration through the native helper rather than repeatedly entering Wine through the Android Activity.
 - [x] Isolate each interactive Wine session in a dedicated Android process and publish its PID/state through an app-private session marker so the host can monitor and retire it.
 - [x] Replace Activity-result-dependent Wine teardown with an app-private session marker and host-side monitoring of the isolated `:wine` process, accounting for Wine's native `exit()` path.
@@ -59,6 +61,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add a source-level Wine Vulkan WSI route that uses the WineActivity-owned Android native window inside the isolated `:wine` process.
 - [x] Stop advertising Win32/FD external-memory, semaphore, and fence interoperability until handle conversion is implemented.
 - [x] Set explicit Wine Unix/Windows DLL search paths in the Android Wine activity.
+- [x] Set an explicit `WINESERVER` executable in the isolated WineActivity environment.
 - [x] Add a phone launcher path that starts the encoder/transport before starting a Wine game session.
 - [x] Make phone-side Quest test/game stream startup transactional: catch transport, input-bind, encoder, and frame-renderer startup failures and stop partially initialized services instead of leaving a half-started stream.
 - [x] Make Quest control-socket startup transactional and join the phone-side controller receiver thread during shutdown/restart.
@@ -80,6 +83,8 @@ Last repository reconciliation: 2026-12-08.
 - [x] Correct the provider's global extension enumeration signature and reject only non-empty API-layer names; keep extension discovery aligned with the OpenXR loader contract.
 - [x] Add D3D11 eye-image readback at `xrEndFrame` and publish left/right views as side-by-side RGBA into a fixed shared-frame file (source only; CPU readback performance unverified).
 - [x] Add an Android EGL consumer for the shared side-by-side frame file and route it into the existing MediaCodec encoder input surface (source only; not built or device-verified).
+- [x] Replace unsynchronized Kotlin mmap polling with a native acquire-ordered APCX frame reader that copies stable frames into a direct ByteBuffer before EGL upload.
+- [x] Reuse D3D11 staging readback textures per swapchain image/array slice and validate the OpenXR D3D11 device against the advertised DXGI adapter.
 - [x] Pin Khronos OpenXR SDK headers, add an ARM64EC provider cross-build script, include the DLL/manifest in runtime packaging, and register the runtime manifest in the Wine prefix (build pipeline authored; not run).
 
 ## Runtime and graphics validation still outstanding
@@ -89,6 +94,7 @@ Last repository reconciliation: 2026-12-08.
 - [ ] Validate the 32-bit WoW64 module separately; it is experimental and not part of the initial game target.
 - [ ] Execute the Android/Bionic Wine build on a cloud worker and validate its outputs.
 - [ ] Build FEX and both graphics components from their pinned sources and validate their PE/ARM64EC outputs.
+- [ ] Validate the complete PE import closure and Android ELF shared-library dependency closure after the first runtime build.
 - [ ] Build/test the Android Vulkan WSI patch and WineActivity/JVM execution together; the Android driver has not been compiled or exercised.
 - [ ] Validate Wine Vulkan presentation to the WineActivity window and the separate shared-frame EGL/MediaCodec path; do not assume direct Vulkan presentation to MediaCodec without explicit interop.
 - [x] Author runtime bundle packaging, Wine prefix DLL/manifest installation, license collection, and active-runtime registry configuration (source only; package not built or validated).
@@ -96,7 +102,7 @@ Last repository reconciliation: 2026-12-08.
 
 ## Explicitly not complete
 
-The repository now contains source for both the Quest Android OpenXR client and an initial phone-side Windows ARM64EC OpenXR provider. The Windows provider advertises D3D11, exposes stereo swapchains, maps Quest tracking/actions/haptics, and copies the two released eye images into a side-by-side shared frame file consumed by an Android EGL renderer feeding MediaCodec. This is a first graphics binding only: D3D12 and Vulkan OpenXR bindings are not implemented, D3D11 CPU readback may be a major performance bottleneck, and additional OpenXR core/extension commands may be needed by individual games. The provider, Wine XInput IPC, Quest frame bridge, Wine Android Vulkan patch, AAC audio path, and runtime packaging have not been built or device-verified. Android playback capture may exclude Wine game audio depending on Android audio usage and capture policy. No complete runtime bundle or device-tested Windows game session exists. The candidate FEX/Wine pair has not been proven compatible. The old PE loader does not make x86-64 Windows games executable on ARM64 and is not a fallback.
+The repository now contains source for both the Quest Android OpenXR client and an initial phone-side Windows ARM64EC OpenXR provider. The Windows provider advertises D3D11, exposes stereo swapchains, maps Quest tracking/actions/haptics, and copies the two released eye images into a side-by-side shared frame file consumed by an Android EGL renderer feeding MediaCodec. This is a first graphics binding only: D3D12 and Vulkan OpenXR bindings are not implemented, D3D11 CPU readback may be a major performance bottleneck, and additional OpenXR core/extension commands may be needed by individual games. The provider, Wine XInput IPC, native APCX frame reader, Quest frame bridge, Wine Android Vulkan patch, AAC audio path, and runtime packaging have not been built or device-verified. Android playback capture may exclude Wine game audio depending on Android audio usage and capture policy. No complete runtime bundle or device-tested Windows game session exists. A source-level FEX/Wine ABI guard now checks the expected BT callback exports and Wine syscall-dispatcher contract, but the candidate pair has not been proven binary-compatible until built and smoke-tested. The old PE loader does not make x86-64 Windows games executable on ARM64 and is not a fallback.
 
 ## Next implementation order
 
