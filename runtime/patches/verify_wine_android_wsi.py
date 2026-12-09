@@ -71,7 +71,8 @@ require("wine_vulkan_thunks", [
 require("wine_broker", [
     'dlopen("libapcvr_gpu_broker.so"', "apcvr_gpu_broker_connect_from_environment",
     "apcvr_gpu_broker_disconnect", "apcvr_gpu_broker_publish_frame",
-    "apcvr_import_hardware_buffer_to_vulkan", "APCVR_GPU_BROKER_SOCKET",
+    "apcvr_import_hardware_buffer_to_vulkan", "VK_ANDROID_external_memory_android_hardware_buffer",
+    "VK_KHR_external_semaphore_fd", "APCVR_GPU_BROKER_SOCKET",
 ], "Wine Unix-side broker client")
 require("wine_broker_header", [
     "apcvr_wine_gpu_broker_client", "apcvr_wine_gpu_broker_publish_frame",
