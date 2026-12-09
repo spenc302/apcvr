@@ -139,6 +139,28 @@ void serve_client(int client) {
             continue;
         }
 
+        if (request.type == APCVR_GPU_IPC_IMPORT_BUFFER) {
+            if (!request.buffer_id || request.buffer_id > INT64_MAX) {
+                const auto reply = make_reply(request, -EINVAL);
+                if (!write_exact(client, &reply, sizeof(reply))) break;
+                continue;
+            }
+            AHardwareBuffer* hardware = apcvr_gpu_buffer_acquire(
+                static_cast<int64_t>(request.buffer_id));
+            if (!hardware) {
+                const auto reply = make_reply(request, -ENOENT);
+                if (!write_exact(client, &reply, sizeof(reply))) break;
+                continue;
+            }
+            const auto reply = make_reply(request, 0);
+            const bool sent_reply = write_exact(client, &reply, sizeof(reply));
+            const int sent_handle = sent_reply
+                ? AHardwareBuffer_sendHandleToUnixSocket(hardware, client) : -1;
+            AHardwareBuffer_release(hardware);
+            if (!sent_reply || sent_handle != 0) break;
+            continue;
+        }
+
         if (request.type == APCVR_GPU_IPC_RELEASE_BUFFER) {
             const auto owned = std::find(
                 owned_buffers.begin(), owned_buffers.end(), request.buffer_id);
@@ -182,11 +204,11 @@ void server_loop(int listener) {
                 g_client_threads.emplace_back([client] {
                     serve_client(client);
                     shutdown(client, SHUT_RDWR);
-                    close(client);
                     std::lock_guard<std::mutex> lock(g_clients_mutex);
                     g_client_fds.erase(
                         std::remove(g_client_fds.begin(), g_client_fds.end(), client),
                         g_client_fds.end());
+                    close(client);
                 });
             } catch (...) {
                 g_client_fds.erase(
