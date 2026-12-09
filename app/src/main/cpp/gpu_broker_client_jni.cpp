@@ -78,7 +78,13 @@ Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeAcquireFrame(
     int producer_fence_fd = -1;
     const int result = apcvr_gpu_broker_acquire_frame(
         client, &buffer_id, &frame_id, &hardware, &producer_fence_fd);
-    if (result != 0 || !hardware || producer_fence_fd < 0) return nullptr;
+    if (result != 0) {
+        const jlong status[] = { static_cast<jlong>(result) };
+        jlongArray output = env->NewLongArray(1);
+        if (output) env->SetLongArrayRegion(output, 0, 1, status);
+        return output;
+    }
+    if (!hardware || producer_fence_fd < 0) return nullptr;
 
     const int64_t local_handle = apcvr_gpu_buffer_adopt(hardware);
     if (!local_handle) {
