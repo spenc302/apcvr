@@ -32,10 +32,11 @@ struct ApcvrGpuIpcMessage {
     uint32_t width;
     uint32_t height;
     int32_t status;
+    uint32_t reserved;
     uint64_t buffer_id;
     uint64_t frame_id;
 };
-static_assert(sizeof(ApcvrGpuIpcMessage) == 44, "GPU IPC message ABI changed");
+static_assert(sizeof(ApcvrGpuIpcMessage) == 48, "GPU IPC message ABI changed");
 
 struct ApcvrGpuIpcHelloReply {
     uint32_t capabilities;
