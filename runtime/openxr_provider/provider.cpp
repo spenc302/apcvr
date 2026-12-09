@@ -716,6 +716,50 @@ XrResult XRAPI_CALL xrEnumerateEnvironmentBlendModes(
         std::vector<XrEnvironmentBlendMode>{XR_ENVIRONMENT_BLEND_MODE_OPAQUE});
 }
 
+bool get_primary_adapter_luid(LUID& output)
+{
+    IDXGIFactory1* factory = nullptr;
+    if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1),
+                                  reinterpret_cast<void**>(&factory))))
+        return false;
+    IDXGIAdapter1* adapter = nullptr;
+    const HRESULT enumResult = factory->EnumAdapters1(0, &adapter);
+    factory->Release();
+    if (FAILED(enumResult) || !adapter) return false;
+
+    DXGI_ADAPTER_DESC1 desc{};
+    const HRESULT descResult = adapter->GetDesc1(&desc);
+    adapter->Release();
+    if (FAILED(descResult)) return false;
+    output = desc.AdapterLuid;
+    return true;
+}
+
+bool device_uses_adapter_luid(ID3D11Device* device, const LUID& expected)
+{
+    IDXGIDevice* dxgiDevice = nullptr;
+    if (FAILED(device->QueryInterface(__uuidof(IDXGIDevice),
+                                      reinterpret_cast<void**>(&dxgiDevice))))
+        return false;
+    IDXGIAdapter* adapter = nullptr;
+    const HRESULT adapterResult = dxgiDevice->GetAdapter(&adapter);
+    dxgiDevice->Release();
+    if (FAILED(adapterResult) || !adapter) return false;
+
+    IDXGIAdapter1* adapter1 = nullptr;
+    const HRESULT queryResult = adapter->QueryInterface(
+        __uuidof(IDXGIAdapter1), reinterpret_cast<void**>(&adapter1));
+    adapter->Release();
+    if (FAILED(queryResult) || !adapter1) return false;
+
+    DXGI_ADAPTER_DESC1 desc{};
+    const HRESULT descResult = adapter1->GetDesc1(&desc);
+    adapter1->Release();
+    return SUCCEEDED(descResult) &&
+           desc.AdapterLuid.LowPart == expected.LowPart &&
+           desc.AdapterLuid.HighPart == expected.HighPart;
+}
+
 XrResult XRAPI_CALL xrGetD3D11GraphicsRequirementsKHR(
     XrInstance instance, XrSystemId systemId,
     XrGraphicsRequirementsD3D11KHR* requirements)
@@ -725,21 +769,8 @@ XrResult XRAPI_CALL xrGetD3D11GraphicsRequirementsKHR(
         requirements->type != XR_TYPE_GRAPHICS_REQUIREMENTS_D3D11_KHR)
         return XR_ERROR_VALIDATION_FAILURE;
     requirements->minFeatureLevel = D3D_FEATURE_LEVEL_11_0;
-    requirements->adapterLuid = {};
-    IDXGIFactory1* factory = nullptr;
-    if (SUCCEEDED(CreateDXGIFactory1(__uuidof(IDXGIFactory1),
-                                    reinterpret_cast<void**>(&factory))))
-    {
-        IDXGIAdapter1* adapter = nullptr;
-        if (SUCCEEDED(factory->EnumAdapters1(0, &adapter)) && adapter)
-        {
-            DXGI_ADAPTER_DESC1 desc{};
-            if (SUCCEEDED(adapter->GetDesc1(&desc)))
-                requirements->adapterLuid = desc.AdapterLuid;
-            adapter->Release();
-        }
-        factory->Release();
-    }
+    if (!get_primary_adapter_luid(requirements->adapterLuid))
+        return XR_ERROR_RUNTIME_FAILURE;
     return XR_SUCCESS;
 }
 
@@ -753,6 +784,10 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
     const auto* binding = static_cast<const XrGraphicsBindingD3D11KHR*>(info->next);
     if (!binding || binding->type != XR_TYPE_GRAPHICS_BINDING_D3D11_KHR ||
         !binding->device) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    LUID requiredAdapter{};
+    if (!get_primary_adapter_luid(requiredAdapter) ||
+        !device_uses_adapter_luid(binding->device, requiredAdapter))
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
     if (!map_frame_output()) return XR_ERROR_RUNTIME_FAILURE;
 
     auto session = std::make_unique<XrSession_T>();
