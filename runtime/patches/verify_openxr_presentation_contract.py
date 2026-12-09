@@ -35,6 +35,9 @@ require("provider", [
     "D3D11_USAGE_STAGING", "D3D11_CPU_ACCESS_READ", "CopySubresourceRegion",
     "D3D11_MAP_READ", "publish_projection", "InterlockedIncrement(&header->sequence)",
     "eyeWidth * 2", "info->arraySize > 2",
+    "left.subImage.swapchain->session != session",
+    "right.subImage.swapchain->session != session",
+    "publish_projection(session",
 ], "OpenXR D3D11 frame producer")
 
 # Native reader: same header size, bounded copy and sequence recheck.
