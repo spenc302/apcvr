@@ -83,7 +83,7 @@ ApcvrGpuIpcMessage make_reply(const ApcvrGpuIpcMessage& request,
 }
 
 void serve_client(int client) {
-    if (!valid_peer(client)) break;
+    if (!valid_peer(client)) return;
     std::vector<uint64_t> owned_buffers;
     auto cleanup = [&] {
         for (uint64_t id : owned_buffers)
@@ -106,7 +106,7 @@ void serve_client(int client) {
                 8192, 8192
             };
             if (!write_exact(client, &reply, sizeof(reply)) ||
-                !write_exact(client, &capabilities, sizeof(capabilities))) return;
+                !write_exact(client, &capabilities, sizeof(capabilities))) break;
             continue;
         }
 
@@ -114,13 +114,13 @@ void serve_client(int client) {
             if (!request.width || !request.height ||
                 request.width > 8192 || request.height > 8192) {
                 const auto reply = make_reply(request, -EINVAL);
-                if (!write_exact(client, &reply, sizeof(reply))) return;
+                if (!write_exact(client, &reply, sizeof(reply))) break;
                 continue;
             }
             const int64_t id = apcvr_gpu_buffer_allocate(request.width, request.height);
             if (id <= 0) {
                 const auto reply = make_reply(request, -ENOMEM);
-                if (!write_exact(client, &reply, sizeof(reply))) return;
+                if (!write_exact(client, &reply, sizeof(reply))) break;
                 continue;
             }
             ApcvrGpuIpcMessage reply = make_reply(request, 0);
@@ -130,7 +130,7 @@ void serve_client(int client) {
             if (!write_exact(client, &reply, sizeof(reply)) ||
                 apcvr_gpu_buffer_send_to_socket(id, client) != 0) {
                 apcvr_gpu_buffer_release(id);
-                return;
+                break;
             }
             owned_buffers.push_back(static_cast<uint64_t>(id));
             continue;
@@ -152,7 +152,7 @@ void serve_client(int client) {
         }
 
         const auto reply = make_reply(request, -ENOTSUP);
-        if (!write_exact(client, &reply, sizeof(reply))) return;
+        if (!write_exact(client, &reply, sizeof(reply))) break;
     }
     cleanup();
 }
