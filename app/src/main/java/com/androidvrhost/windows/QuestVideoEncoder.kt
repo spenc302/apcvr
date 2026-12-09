@@ -12,9 +12,8 @@ import java.nio.ByteBuffer
  * The isolated Wine process does not receive this process-local ANativeWindow.
  * The current OpenXR path copies released eye images into a shared frame file;
  * QuestStereoFrameRenderer consumes that file and renders into this Surface.
- * Direct native-window attachment is reserved for the optional in-process
- * launcher path. Encoded access units are
- * delivered through [onEncodedFrame]; codec configuration is delivered through
+ * Encoded access units are delivered through [onEncodedFrame]; codec
+ * configuration is delivered through
  * [onOutputFormatChanged]. The Quest transport layer sends them.
  */
 object QuestVideoEncoder {
