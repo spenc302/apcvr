@@ -17,13 +17,8 @@ paths = {
     "fex_build": root / "runtime/build_fex_modules.sh",
     "dxvk_build": root / "runtime/build_dxvk_arm64ec.sh",
     "vkd3d_build": root / "runtime/build_vkd3d_arm64ec.sh",
-    "fex_loader_patch": root / "runtime/work/android-bionic/wine/android/patches/dlls_ntdll_loader_c.patch",
 }
 for name, path in paths.items():
-    if name == "fex_loader_patch":
-        # The source tree is populated by the build; verify the pinned patch
-        # shipped with Wine through the ABI verifier, not this optional work path.
-        continue
     if not path.is_file():
         raise SystemExit(f"Runtime layout source is missing ({name}): {path}")
 src = {name: path.read_text() for name, path in paths.items() if name != "fex_loader_patch"}
@@ -52,11 +47,15 @@ for label, fragment in (
     ("bridge", '"HKEY_LOCAL_MACHINE\\\\Software\\\\Microsoft\\\\Wow64\\\\amd64"'),
     ("bridge", '"libarm64ecfex.dll"'),
     ("bridge", '"WINEDLLPATH"'),
+    ("bridge", 'std::tolower(static_cast<unsigned char>(value))'),
     ("main", '"lib/apcvr-dlls/libarm64ecfex.dll"'),
     ("main", '"lib/apcvr-dlls/libwow64fex.dll"'),
     ("main", 'File(prefixSystem32, it).isFile'),
     ("prefix_script", 'SYSTEM32="$PREFIX/drive_c/windows/system32"'),
     ("prefix_script", 'libarm64ecfex.dll'),
+    ("prefix_script", 'libwow64fex.dll'),
+    ("prefix_script", 'install_all_dlls "$DXVK_ROOT"'),
+    ("prefix_script", 'install_all_dlls "$VKD3D_ROOT"'),
     ("prefix_script", 'HKEY_LOCAL_MACHINE\\\\Software\\\\Microsoft\\\\Wow64\\\\amd64'),
     ("wine_activity", 'new File( getFilesDir(), "apcvr-runtime" )'),
     ("wine_activity", 'new File( dlldir, "aarch64-windows" )'),
