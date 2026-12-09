@@ -1,0 +1,29 @@
+#pragma once
+
+#include <android/hardware_buffer.h>
+#include <cstdint>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ApcvrGpuBrokerClient ApcvrGpuBrokerClient;
+
+// Connects to the private APCVR GPU broker and performs a version handshake.
+// The caller owns the returned client and must disconnect it.
+ApcvrGpuBrokerClient* apcvr_gpu_broker_connect(const char* socket_path);
+void apcvr_gpu_broker_disconnect(ApcvrGpuBrokerClient* client);
+
+// Requests a GPU-sampleable RGBA8 AHardwareBuffer. On success, *out_buffer is
+// an acquired reference owned by the caller and *buffer_id is the broker ID.
+// The caller must AHardwareBuffer_release(*out_buffer) and release the broker
+// ID after all imported GPU views and work have completed.
+int apcvr_gpu_broker_allocate_rgba8(
+    ApcvrGpuBrokerClient* client, uint32_t width, uint32_t height,
+    uint64_t* buffer_id, AHardwareBuffer** out_buffer);
+int apcvr_gpu_broker_release_buffer(
+    ApcvrGpuBrokerClient* client, uint64_t buffer_id);
+
+#ifdef __cplusplus
+}
+#endif
