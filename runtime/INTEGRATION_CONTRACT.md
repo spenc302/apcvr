@@ -129,6 +129,13 @@ request unchanged. The Wine adapter now resolves a consistent AHardwareBuffer
 import ABI and exposes the Vulkan sync-file semaphore create/export/import
 helpers to the Unix-side graphics code.
 
+Broker calls and dynamic-library teardown are serialized by the adapter mutex.
+The adapter no longer exports a borrowed raw client pointer: each operation
+holds the lifetime lock while invoking the resolved function, so instance
+shutdown cannot disconnect the client or unload the ELF library underneath an
+in-flight graphics call. This protects the adapter boundary; it does not yet
+provide a complete DXVK producer hook.
+
 ## Remaining graphics work
 
 The following are still required before claiming GPU-direct streaming:
