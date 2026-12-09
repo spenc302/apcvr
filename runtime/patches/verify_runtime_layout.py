@@ -56,7 +56,7 @@ for label, fragment in (
     ("prefix_script", 'libwow64fex.dll'),
     ("prefix_script", 'install_all_dlls "$DXVK_ROOT"'),
     ("prefix_script", 'install_all_dlls "$VKD3D_ROOT"'),
-    ("prefix_script", r'HKEY_LOCAL_MACHINE\\Software\\Microsoft\\Wow64\\amd64'),
+    ("prefix_script", r'HKEY_LOCAL_MACHINE\Software\Microsoft\Wow64\amd64'),
     ("wine_activity", 'new File( getFilesDir(), "apcvr-runtime" )'),
     ("wine_activity", 'new File( dlldir, "aarch64-windows")'),
     ("wine_activity", 'env.put( "WINEDLLPATH"'),
