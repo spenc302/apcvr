@@ -52,9 +52,10 @@ A source-level ABI guard now compares the pinned Wine ARM64EC signal-handler
 callback set with the pinned FEX module's PE exports, checks Wine's syscall
 dispatcher contract, confirms the ARM64EC build target, and checks that the
 Android build applies the AMD64-to-AArch64 Windows DLL search-path adjustment.
-This catches source/API drift before the FEX build is attempted. It does not
-prove binary compatibility: the resulting DLLs still need to be built, loaded
-by Wine, and exercised with an x86-64 Windows smoke program.
+This catches source/API drift before the FEX build is attempted, including
+callback names and return types. It does not prove binary compatibility: the
+resulting DLLs still need to be built, loaded by Wine, and exercised with an
+x86-64 Windows smoke program.
 
 ## Quest tracking and input IPC
 
