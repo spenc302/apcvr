@@ -222,6 +222,10 @@ if [[ -f "$SYSVSHM" ]]; then
   mkdir -p "$STAGE/lib"
   cp -a "$SYSVSHM" "$STAGE/lib/"
 fi
+
+python3 "$RUNTIME/patches/verify_android_elf_dependencies.py" \
+  "$STAGE" "$NDK_LIB"
+
 printf '%s\n' "$WINE_COMMIT" > "$STAGE/wine-source-commit.txt"
 
 cat <<EOF
