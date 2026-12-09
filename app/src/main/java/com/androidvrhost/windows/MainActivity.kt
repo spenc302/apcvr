@@ -209,6 +209,7 @@ class MainActivity : Activity() {
     }
 
     private fun launchGameToQuest() {
+        if (wineMonitorActive) { showMessage("A Wine session is already active."); return }
         if (!bridgeReady) { showMessage("Native Android bridge unavailable."); return }
         val executable = gamePath.text.toString().trim()
         if (executable.isBlank()) { showMessage("Choose a Windows executable first."); return }
