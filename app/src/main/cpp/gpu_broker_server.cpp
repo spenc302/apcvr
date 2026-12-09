@@ -327,7 +327,7 @@ void serve_client(int client) {
             FrameSlot frame{};
             {
                 std::unique_lock<std::mutex> lock(g_frames_mutex);
-                g_frames_changed.wait_for(lock, std::chrono::milliseconds(100), [] {
+                g_frames_changed.wait_for(lock, std::chrono::milliseconds(3), [] {
                     return !g_pending_frames.empty() ||
                            !g_running.load(std::memory_order_acquire);
                 });
