@@ -70,10 +70,13 @@ The Android app now has an initial native allocation/import primitive:
 - `AndroidGpuBufferBroker.kt` owns a broker allocation and exposes an EGL
   texture import operation on the caller's current EGL context.
 - `android_gpu_buffer_broker.cpp` allocates RGBA Android Hardware Buffers
-  with GPU sampling and color-output usage, imports them as EGLImages, and
-  exposes a process-local acquired `AHardwareBuffer*` reference for native
-  graphics code.
-- The native library links Android EGL and GLESv2.
+  with GPU sampling and color-output usage, imports them as EGLImages, exposes
+  a process-local acquired `AHardwareBuffer*` reference, and can transfer the
+  buffer handle over an already-connected Unix-domain socket.
+- `android_gpu_buffer_vulkan.cpp` imports the same allocation into an Android
+  Vulkan device using `VK_ANDROID_external_memory_android_hardware_buffer` and
+  dedicated image memory. The Vulkan device must have that extension enabled.
+- The native library links Android EGL, GLESv2, and Vulkan.
 
 This is a real Android-side GPU resource primitive. The native broker can now
 transfer an AHardwareBuffer handle over an already-connected Unix-domain
