@@ -9,8 +9,9 @@ loader = root / "dlls/ntdll/unix/loader.c"
 server = root / "dlls/ntdll/unix/server.c"
 signal = root / "dlls/ntdll/unix/signal_arm64.c"
 thread = root / "dlls/ntdll/unix/thread.c"
+arm64ec = root / "dlls/ntdll/signal_arm64ec.c"
 
-for path in (loader, server, signal, thread):
+for path in (loader, server, signal, thread, arm64ec):
     if not path.is_file():
         raise SystemExit(f"Required pinned Wine lifecycle source is missing: {path}")
 
@@ -30,6 +31,25 @@ jni_body = loader_text[jni_start:jni_end]
 if "char error[1024] = {0};" not in jni_body:
     raise SystemExit("wine_init_jni error buffer is not initialized.")
 loader.write_text(loader_text)
+
+# Match Wine's ARM64EC callback pointer types to FEX's BTInterface.h. The
+# return values are currently ignored by Wine, but the function-pointer ABI
+# declarations must still describe the exported functions accurately.
+arm64ec_text = arm64ec.read_text()
+for old, new in (
+    ("static void     (WINAPI *pResetToConsistentState)",
+     "static NTSTATUS (WINAPI *pResetToConsistentState)"),
+    ("static void     (WINAPI *pThreadTerm)",
+     "static NTSTATUS (WINAPI *pThreadTerm)"),
+):
+    if old in arm64ec_text:
+        arm64ec_text = arm64ec_text.replace(old, new, 1)
+    elif new not in arm64ec_text:
+        raise SystemExit(f"Could not align Wine/FEX ARM64EC callback declaration: {new}")
+if "static NTSTATUS (WINAPI *pResetToConsistentState)" not in arm64ec_text or \
+   "static NTSTATUS (WINAPI *pThreadTerm)" not in arm64ec_text:
+    raise SystemExit("Wine ARM64EC callback return types do not match FEX.")
+arm64ec.write_text(arm64ec_text)
 
 def require_order(label, source, tokens):
     positions = [source.find(token) for token in tokens]
@@ -116,4 +136,4 @@ if "pthread_attr_setstack( &pthread_attr, thread_data->kernel_stack, kernel_stac
 if "pthread_create( &pthread_id" not in thread_text:
     raise SystemExit("Wine pthread-backed Windows thread creation is missing.")
 
-print("Wine ARM64/Bionic startup lifecycle source checks passed.")
+print("Wine ARM64/Bionic lifecycle and FEX callback declaration checks passed.")
