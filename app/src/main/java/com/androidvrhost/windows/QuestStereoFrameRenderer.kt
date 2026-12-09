@@ -11,7 +11,6 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
-import java.nio.channels.FileChannel
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -65,7 +64,7 @@ internal class QuestStereoFrameRenderer(
     }
 
     private fun renderLoop(ready: CountDownLatch, succeeded: AtomicBoolean) {
-        var file: RandomAccessFile? = null
+        var frameReader = 0L
         var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
         var context: EGLContext = EGL14.EGL_NO_CONTEXT
         var window: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -73,10 +72,9 @@ internal class QuestStereoFrameRenderer(
         var texture = 0
         var startupReported = false
         try {
-            file = RandomAccessFile(framePath, "rw")
-            file.setLength(FILE_BYTES.toLong())
-            val mapped = file.channel.map(FileChannel.MapMode.READ_ONLY, 0, FILE_BYTES.toLong())
-                .order(ByteOrder.LITTLE_ENDIAN)
+            RandomAccessFile(framePath, "rw").use { it.setLength(FILE_BYTES.toLong()) }
+            frameReader = Win32CoreBridge.openOpenXrFrameReader(framePath)
+            check(frameReader != 0L) { "Could not map the OpenXR shared-frame file in the native reader" }
 
             display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
             check(display != EGL14.EGL_NO_DISPLAY) { "No EGL display available" }
@@ -146,8 +144,7 @@ internal class QuestStereoFrameRenderer(
                 ))
             vertices.position(0)
 
-            val pixels = ByteBuffer.allocateDirect(MAX_FRAME_BYTES)
-            var lastFrameId = 0L
+            val pixels = ByteBuffer.allocateDirect(MAX_FRAME_BYTES + 8)
             var textureWidth = 0
             var textureHeight = 0
             succeeded.set(true)
@@ -156,44 +153,36 @@ internal class QuestStereoFrameRenderer(
 
             while (running.get()) {
                 var frameUpdated = false
-                val firstSequence = mapped.getInt(0)
-                if ((firstSequence and 1) == 0) {
-                    val magic = mapped.getInt(4)
-                    val width = mapped.getInt(8)
-                    val height = mapped.getInt(12)
-                    val byteCount = mapped.getInt(16)
-                    val frameId = mapped.getLong(24)
-                    if (magic == FRAME_MAGIC && width in 2..MAX_WIDTH &&
-                        height in 2..MAX_HEIGHT && byteCount == width * height * 4 &&
-                        byteCount <= MAX_FRAME_BYTES && frameId != lastFrameId) {
-                        pixels.clear()
-                        val source = mapped.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-                        source.position(HEADER_BYTES)
-                        source.limit(HEADER_BYTES + byteCount)
-                        pixels.put(source)
-                        pixels.flip()
-                        val secondSequence = mapped.getInt(0)
-                        if (firstSequence == secondSequence && (secondSequence and 1) == 0) {
-                            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
-                            if (width != textureWidth || height != textureHeight) {
-                                GLES20.glTexImage2D(
-                                    GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA,
-                                    width, height, 0, GLES20.GL_RGBA,
-                                    GLES20.GL_UNSIGNED_BYTE, pixels
-                                )
-                                textureWidth = width
-                                textureHeight = height
-                            } else {
-                                GLES20.glTexSubImage2D(
-                                    GLES20.GL_TEXTURE_2D, 0, 0, 0,
-                                    width, height, GLES20.GL_RGBA,
-                                    GLES20.GL_UNSIGNED_BYTE, pixels
-                                )
-                            }
-                            lastFrameId = frameId
-                            frameUpdated = true
-                        }
+                pixels.clear()
+                val frameId = Win32CoreBridge.readOpenXrFrame(frameReader, pixels)
+                if (frameId < 0L) error("Native OpenXR frame reader failed: $frameId")
+                if (frameId > 0L) {
+                    val width = pixels.getInt(0)
+                    val height = pixels.getInt(4)
+                    val byteCount = width.toLong() * height.toLong() * 4L
+                    check(width in 2..MAX_WIDTH && height in 2..MAX_HEIGHT &&
+                        byteCount in 1..MAX_FRAME_BYTES.toLong()) {
+                        "OpenXR provider published invalid frame dimensions"
                     }
+                    pixels.position(8)
+                    pixels.limit(8 + byteCount.toInt())
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
+                    if (width != textureWidth || height != textureHeight) {
+                        GLES20.glTexImage2D(
+                            GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA,
+                            width, height, 0, GLES20.GL_RGBA,
+                            GLES20.GL_UNSIGNED_BYTE, pixels
+                        )
+                        textureWidth = width
+                        textureHeight = height
+                    } else {
+                        GLES20.glTexSubImage2D(
+                            GLES20.GL_TEXTURE_2D, 0, 0, 0,
+                            width, height, GLES20.GL_RGBA,
+                            GLES20.GL_UNSIGNED_BYTE, pixels
+                        )
+                    }
+                    frameUpdated = true
                 }
 
                 if (frameUpdated && textureWidth > 0 && textureHeight > 0) {
@@ -229,7 +218,7 @@ internal class QuestStereoFrameRenderer(
                 if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
                 EGL14.eglTerminate(display)
             }
-            try { file?.close() } catch (_: Exception) {}
+            Win32CoreBridge.closeOpenXrFrameReader(frameReader)
             running.set(false)
         }
     }
@@ -268,12 +257,10 @@ internal class QuestStereoFrameRenderer(
     }
 
     companion object {
-        private const val HEADER_BYTES = 40
         private const val MAX_FRAME_BYTES = 32 * 1024 * 1024
         private const val FILE_BYTES = HEADER_BYTES + MAX_FRAME_BYTES
         private const val MAX_WIDTH = 4096
         private const val MAX_HEIGHT = 2048
-        private const val FRAME_MAGIC = 0x41504358
         private const val EGL_RECORDABLE_ANDROID = 0x3142
 
         private const val VERTEX_SHADER = """
