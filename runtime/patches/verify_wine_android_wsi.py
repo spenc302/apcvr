@@ -23,6 +23,7 @@ files = {
     "wine_vulkan_thunks": wine / "dlls/winevulkan/vulkan_thunks.c",
     "wine_broker": wine / "dlls/winevulkan/apcvr_gpu_broker.c",
     "wine_broker_header": wine / "dlls/winevulkan/apcvr_wine_gpu_broker.h",
+    "wine_vulkan_public_header": wine / "dlls/winevulkan/apcvr_gpu_vulkan.h",
     "public_broker_header": root / "runtime/include/apcvr_gpu_broker.h",
     "public_vulkan_header": root / "runtime/include/apcvr_gpu_vulkan.h",
 }
@@ -80,6 +81,9 @@ require("public_vulkan_header", [
     "apcvr_import_hardware_buffer_to_vulkan",
     "apcvr_destroy_vulkan_hardware_buffer",
 ], "public Vulkan AHardwareBuffer API")
+require("wine_vulkan_public_header", [
+    "apcvr_import_hardware_buffer_to_vulkan",
+], "Wine Vulkan AHardwareBuffer declarations")
 require("public_broker_header", [
     "apcvr_gpu_broker_publish_frame", "apcvr_gpu_broker_acquire_frame",
     "apcvr_gpu_broker_release_frame", "apcvr_gpu_broker_wait_buffer",
