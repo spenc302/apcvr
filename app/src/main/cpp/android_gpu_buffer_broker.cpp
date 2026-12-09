@@ -65,6 +65,49 @@ void destroy_imports(Buffer& buffer, EGLDisplay display, DestroyImage destroy_im
 }
 } // namespace
 
+extern "C" int64_t apcvr_gpu_buffer_allocate(uint32_t width, uint32_t height) {
+#if __ANDROID_API__ < 26
+    (void)width; (void)height;
+    return 0;
+#else
+    if (!width || !height || width > 8192 || height > 8192) return 0;
+    AHardwareBuffer_Desc desc{};
+    desc.width = width;
+    desc.height = height;
+    desc.layers = 1;
+    desc.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
+    desc.usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
+                 AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT;
+    auto buffer = std::make_unique<Buffer>();
+    buffer->width = width;
+    buffer->height = height;
+    if (AHardwareBuffer_allocate(&desc, &buffer->hardware) != 0 ||
+        !buffer->hardware) {
+        log_error("AHardwareBuffer allocation failed");
+        return 0;
+    }
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const int64_t handle = g_next_handle++;
+    g_buffers.emplace(handle, std::move(buffer));
+    return handle;
+#endif
+}
+
+extern "C" int apcvr_gpu_buffer_release(int64_t handle) {
+#if __ANDROID_API__ < 26
+    (void)handle;
+    return -ENOTSUP;
+#else
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const auto it = g_buffers.find(handle);
+    if (it == g_buffers.end()) return -ENOENT;
+    if (!it->second->textures.empty()) return -EBUSY;
+    if (it->second->hardware) AHardwareBuffer_release(it->second->hardware);
+    g_buffers.erase(it);
+    return 0;
+#endif
+}
+
 extern "C" AHardwareBuffer* apcvr_gpu_buffer_acquire(int64_t handle) {
 #if __ANDROID_API__ >= 26
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -107,38 +150,9 @@ extern "C" int apcvr_gpu_buffer_receive_from_socket(
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeAllocate(
     JNIEnv*, jclass, jint width, jint height) {
-#if __ANDROID_API__ < 26
-    (void)width; (void)height;
-    return 0;
-#else
-    if (width <= 0 || height <= 0 || width > 8192 || height > 8192)
-        return 0;
-
-    AHardwareBuffer_Desc desc{};
-    desc.width = static_cast<uint32_t>(width);
-    desc.height = static_cast<uint32_t>(height);
-    desc.layers = 1;
-    desc.format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM;
-    desc.usage = AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE |
-                 AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT;
-    desc.stride = 0;
-    desc.rfu0 = 0;
-    desc.rfu1 = 0;
-
-    auto buffer = std::make_unique<Buffer>();
-    buffer->width = desc.width;
-    buffer->height = desc.height;
-    if (AHardwareBuffer_allocate(&desc, &buffer->hardware) != 0 ||
-        buffer->hardware == nullptr) {
-        log_error("AHardwareBuffer allocation failed");
-        return 0;
-    }
-
-    std::lock_guard<std::mutex> lock(g_mutex);
-    const int64_t handle = g_next_handle++;
-    g_buffers.emplace(handle, std::move(buffer));
-    return static_cast<jlong>(handle);
-#endif
+    if (width <= 0 || height <= 0) return 0;
+    return static_cast<jlong>(apcvr_gpu_buffer_allocate(
+        static_cast<uint32_t>(width), static_cast<uint32_t>(height)));
 }
 
 extern "C" JNIEXPORT jint JNICALL
