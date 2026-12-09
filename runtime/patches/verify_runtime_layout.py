@@ -26,6 +26,9 @@ paths = {
     "gpu_server": root / "app/src/main/cpp/gpu_broker_server.cpp",
     "gpu_client": root / "app/src/main/cpp/gpu_broker_client.cpp",
     "gpu_cmake": root / "app/src/main/cpp/CMakeLists.txt",
+    "gpu_client_jni": root / "app/src/main/cpp/gpu_broker_client_jni.cpp",
+    "gpu_client_api": root / "app/src/main/cpp/gpu_broker_client.h",
+    "gpu_client_kotlin": root / "app/src/main/java/com/androidvrhost/windows/AndroidGpuBufferClient.kt",
 }
 for name, path in paths.items():
     if not path.is_file():
@@ -112,6 +115,13 @@ for label, fragment in (
     ("gpu_client", "apcvr_gpu_broker_allocate_rgba8"),
     ("gpu_cmake", "gpu_broker_server.cpp"),
     ("gpu_cmake", "gpu_broker_client.cpp"),
+    ("gpu_cmake", "gpu_broker_client_jni.cpp"),
+    ("gpu_client_jni", "apcvr_gpu_broker_import_buffer"),
+    ("gpu_client_jni", "apcvr_gpu_buffer_adopt"),
+    ("gpu_client_kotlin", "nativeImportBuffer"),
+    ("gpu_client_kotlin", "nativeImportAsTexture"),
+    ("gpu_client_kotlin", "EGL context-owning render thread"),
+    ("gpu_client_api", "apcvr_gpu_broker_import_buffer"),
     ("bridge", "apcvr_gpu_broker_server_start"),
     ("bridge", "APCVR_GPU_BROKER_SOCKET"),
     ("wine_activity", "nativeStartGpuBroker"),
