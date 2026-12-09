@@ -226,9 +226,18 @@ class MainActivity : Activity() {
             showMessage("Import a complete Android/Bionic runtime bundle first."); return
         }
         val prefixSystem32 = File(defaultPrefix, "drive_c/windows/system32")
-        if (!File(prefixSystem32, "openxr_apcvr.dll").isFile ||
-            !File(prefixSystem32, "openxr_apcvr.json").isFile) {
-            showMessage("Initialize/configure the Wine prefix first so the APCVR OpenXR runtime is installed.")
+        val requiredPrefixComponents = listOf(
+            "libarm64ecfex.dll", "libwow64fex.dll",
+            "dxgi.dll", "d3d8.dll", "d3d9.dll", "d3d10.dll",
+            "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll",
+            "openxr_apcvr.dll", "openxr_apcvr.json"
+        )
+        val missingPrefixComponents = requiredPrefixComponents.filterNot {
+            File(prefixSystem32, it).isFile
+        }
+        if (missingPrefixComponents.isNotEmpty()) {
+            showMessage("Initialize/configure the Wine prefix first. Missing: " +
+                missingPrefixComponents.joinToString())
             return
         }
         val source = File(executable)
