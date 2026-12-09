@@ -4,6 +4,7 @@ import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
 import android.opengl.EGLDisplay
+import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES20
 import android.view.Surface
@@ -33,6 +34,7 @@ internal class QuestStereoFrameRenderer(
 
     fun start(): Boolean {
         if (!target.isValid || !running.compareAndSet(false, true)) return false
+        failureReason = null
         val ready = CountDownLatch(1)
         val succeeded = AtomicBoolean(false)
         worker = Thread({ renderLoop(ready, succeeded) }, "APCVR-OpenXR-FrameInput")
@@ -85,6 +87,9 @@ internal class QuestStereoFrameRenderer(
             val versions = IntArray(2)
             check(EGL14.eglInitialize(display, versions, 0, versions, 1)) {
                 "Could not initialize EGL for OpenXR frame input"
+            }
+            check(EGL14.eglBindAPI(EGL14.EGL_OPENGL_ES_API)) {
+                "Could not bind the OpenGL ES API for the MediaCodec compositor"
             }
             val attributes = intArrayOf(
                 EGL14.EGL_RED_SIZE, 8,
@@ -205,6 +210,11 @@ internal class QuestStereoFrameRenderer(
                     GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
                     GLES20.glDisableVertexAttribArray(position)
                     GLES20.glDisableVertexAttribArray(texCoord)
+                    check(EGLExt.eglPresentationTimeANDROID(
+                        display, window, System.nanoTime()
+                    )) {
+                        "Could not set the MediaCodec frame presentation timestamp"
+                    }
                     check(EGL14.eglSwapBuffers(display, window)) {
                         "Could not submit stereo frame to MediaCodec"
                     }
