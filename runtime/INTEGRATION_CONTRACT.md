@@ -92,22 +92,27 @@ Android UID. Both the native `Win32CoreBridge` launch path and the Java
 and pass its location as `APCVR_GPU_BROKER_SOCKET`.
 
 The version-1 control protocol supports a hello/capability handshake,
-RGBA8 AHardwareBuffer allocation, and per-client buffer release. The native
-client API can connect using the environment variable, request an allocation,
-receive its AHardwareBuffer handle through Android's NDK Unix-socket handle
-transfer, and release the allocation. The server tracks buffer IDs per client
-and reclaims allocations when a client disconnects. Requests are bounded and
-validated; the server does not allow one client to release another client's
-buffer. The native client API is compiled into `libapcvr_runtime.so` so a
-Wine/FEX Unix-side module can dynamically load or link against the C ABI.
+RGBA8 AHardwareBuffer allocation, cross-client import by broker ID, and
+per-client buffer release. The native client API can connect using the
+launcher environment variable, request an allocation, receive its
+AHardwareBuffer handle through Android's NDK Unix-socket handle transfer, and
+release the allocation. A second client can import the same broker allocation
+into the host process, adopt its acquired reference, and create an EGLImage / GL
+texture on the host render thread. The service accepts concurrent producer and
+consumer clients, tracks allocation ownership per producer, and reclaims
+unreleased allocations when a client disconnects. Requests are bounded and
+validated; one client cannot release another client's allocation. The native
+client API is compiled into `libapcvr_runtime.so` so a Wine/FEX Unix-side module
+can dynamically load or link against the C ABI.
 
-This is now a live resource-allocation and handle-transport service, but it is
-not yet the frame producer/consumer path. The Windows graphics backend has not
-been wired to the client API; no frame-slot queue or back-pressure exists; and
-MediaCodec does not yet consume these broker buffers. EGL native-fence FD
-primitives are present, but no end-to-end fence messages are handled by the
-service, and Vulkan external semaphore import/export is still absent. The
-Android Vulkan importer remains a separate helper. The EGL import requires the
+This is now a live resource-allocation, cross-process handle-transport, and
+host EGL-import service, but it is not yet the frame producer/consumer path.
+The Windows graphics backend has not been wired to the client API; no frame-slot
+queue or back-pressure exists; and MediaCodec does not yet consume these broker
+buffers. EGL native-fence FD primitives are present, but no end-to-end fence
+messages are handled by the service, and Vulkan external semaphore
+import/export is still absent. The Android Vulkan importer remains a separate
+helper. The EGL import requires the
 render thread's EGL context to be current, and imported GL views must be
 destroyed on that context-owning thread before their broker allocation can be
 released.
