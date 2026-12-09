@@ -66,7 +66,8 @@ export PATH="$TOOLCHAIN/bin:$PATH"
 for tool in arm64ec-w64-mingw32-clang arm64ec-w64-mingw32-clang++ \
             arm64ec-w64-mingw32-ar arm64ec-w64-mingw32-dlltool arm64ec-w64-mingw32-windres \
             aarch64-w64-mingw32-clang aarch64-w64-mingw32-clang++ \
-            aarch64-w64-mingw32-ar aarch64-w64-mingw32-dlltool aarch64-w64-mingw32-windres \\\n            llvm-objdump llvm-readobj; do
+            aarch64-w64-mingw32-ar aarch64-w64-mingw32-dlltool aarch64-w64-mingw32-windres \\
+            llvm-objdump llvm-readobj; do
   command -v "$tool" >/dev/null || { echo "Missing llvm-mingw tool: $tool" >&2; exit 2; }
 done
 
