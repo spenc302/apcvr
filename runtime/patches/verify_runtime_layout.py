@@ -104,6 +104,7 @@ for label, fragment in (
     ("wine_build", "patch_wine_gpu_broker.py"),
     ("wine_broker_patch", "dlls/winevulkan/vulkan_thunks.c"),
     ("wine_broker_patch", "apcvr_wine_gpu_broker_init()"),
+    ("wine_broker_patch", "apcvr_wine_gpu_broker_create_device"),
     ("wine_broker_source", 'dlopen("libapcvr_gpu_broker.so"'),
     ("wine_broker_source", "apcvr_gpu_broker_connect_from_environment"),
     ("wine_broker_source", "apcvr_gpu_broker_publish_frame"),
