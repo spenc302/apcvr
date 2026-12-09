@@ -66,7 +66,7 @@ require("main", ["apcvr_quest_frame_file", "gpuBrokerSocket", "startStereoFrameI
 require("wine_vulkan_makefile", ["apcvr_gpu_broker.c", "-ldl"], "Wine Vulkan broker source registration")
 require("wine_vulkan_thunks", [
     "apcvr_wine_gpu_broker.h", "apcvr_wine_gpu_broker_init()",
-    "apcvr_wine_gpu_broker_shutdown()",
+    "apcvr_wine_gpu_broker_shutdown()", "apcvr_wine_gpu_broker_create_device()",
 ], "Wine Vulkan broker lifetime")
 require("wine_broker", [
     'dlopen("libapcvr_gpu_broker.so"', "apcvr_gpu_broker_connect_from_environment",
@@ -75,7 +75,7 @@ require("wine_broker", [
 ], "Wine Unix-side broker client")
 require("wine_broker_header", [
     "apcvr_wine_gpu_broker_client", "apcvr_wine_gpu_broker_publish_frame",
-    "apcvr_wine_gpu_broker_import_vulkan",
+    "apcvr_wine_gpu_broker_import_vulkan", "apcvr_wine_gpu_broker_create_device",
 ], "Wine broker access API")
 require("public_vulkan_header", [
     "apcvr_import_hardware_buffer_to_vulkan",
