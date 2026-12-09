@@ -286,6 +286,8 @@ internal class QuestStereoFrameRenderer(
             failureReason = error.message ?: error.javaClass.simpleName
         } finally {
             if (!startupReported) ready.countDown()
+            gpuClient?.close()
+            gpuClient = null
             if (display != EGL14.EGL_NO_DISPLAY) {
                 if (texture != 0) GLES20.glDeleteTextures(1, intArrayOf(texture), 0)
                 if (program != 0) GLES20.glDeleteProgram(program)
@@ -294,7 +296,6 @@ internal class QuestStereoFrameRenderer(
                 if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
                 EGL14.eglTerminate(display)
             }
-            gpuClient?.close()
             Win32CoreBridge.closeOpenXrFrameReader(frameReader)
             running.set(false)
         }
