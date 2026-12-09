@@ -95,8 +95,9 @@ git -C "$SOURCE" reset --hard "$WINE_COMMIT"
 git -C "$SOURCE" clean -fdx
 test "$(git -C "$SOURCE" rev-parse HEAD)" = "$WINE_COMMIT"
 
-# Enable Wine's Android user driver and add Vulkan KHR_android_surface WSI.
+# Enable Wine's Android user driver, Android Vulkan WSI, and APCVR broker client.
 python3 "$RUNTIME/patches/patch_wine_android_vulkan.py" "$SOURCE"
+python3 "$RUNTIME/patches/patch_wine_gpu_broker.py" "$SOURCE"
 python3 "$RUNTIME/patches/patch_wine_android_xinput.py" "$SOURCE"
 python3 "$RUNTIME/patches/patch_wine_android_lifecycle.py" "$SOURCE"
 python3 "$RUNTIME/patches/verify_wine_android_wsi.py" "$ROOT" "$SOURCE"
