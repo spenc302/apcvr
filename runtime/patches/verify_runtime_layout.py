@@ -22,6 +22,10 @@ paths = {
     "gpu_broker_header": root / "app/src/main/cpp/android_gpu_buffer_broker.h",
     "gpu_broker_api": root / "app/src/main/java/com/androidvrhost/windows/AndroidGpuBufferBroker.kt",
     "openxr_provider": root / "runtime/openxr_provider/provider.cpp",
+    "gpu_ipc": root / "app/src/main/cpp/gpu_broker_ipc.h",
+    "gpu_server": root / "app/src/main/cpp/gpu_broker_server.cpp",
+    "gpu_client": root / "app/src/main/cpp/gpu_broker_client.cpp",
+    "gpu_cmake": root / "app/src/main/cpp/CMakeLists.txt",
 }
 for name, path in paths.items():
     if not path.is_file():
@@ -99,6 +103,17 @@ for label, fragment in (
     ("openxr_provider", "D3D11_USAGE_STAGING"),
     ("openxr_provider", "D3D11_MAP_READ"),
     ("openxr_provider", "layerName[0] != "),
+    ("gpu_ipc", "APCVR_GPU_IPC_VERSION = 1"),
+    ("gpu_ipc", "APCVR_GPU_IPC_ALLOCATE_RGBA8"),
+    ("gpu_server", "SO_PEERCRED"),
+    ("gpu_server", "AHardwareBuffer_sendHandleToUnixSocket"),
+    ("gpu_server", "APCVR_GPU_IPC_RELEASE_BUFFER"),
+    ("gpu_client", "AHardwareBuffer_recvHandleFromUnixSocket"),
+    ("gpu_client", "apcvr_gpu_broker_allocate_rgba8"),
+    ("gpu_cmake", "gpu_broker_server.cpp"),
+    ("gpu_cmake", "gpu_broker_client.cpp"),
+    ("bridge", "apcvr_gpu_broker_server_start"),
+    ("bridge", "APCVR_GPU_BROKER_SOCKET"),
 ):
     if fragment not in src[label]:
         raise SystemExit(f"Runtime path contract missing in {label}: {fragment}")
