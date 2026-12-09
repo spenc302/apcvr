@@ -47,6 +47,7 @@ test "$(git -C "$SOURCE" rev-parse HEAD)" = "$OPENXR_COMMIT"
 test -f "$SOURCE/include/openxr/openxr.h"
 test -f "$SOURCE/include/openxr/openxr_platform.h"
 test -f "$SOURCE/include/openxr/openxr_loader_negotiation.h"
+python3 "$RUNTIME/patches/verify_openxr_presentation_contract.py" "$ROOT"
 
 rm -rf "$BUILD"
 cmake -S "$RUNTIME/openxr_provider" -B "$BUILD" -G Ninja \
