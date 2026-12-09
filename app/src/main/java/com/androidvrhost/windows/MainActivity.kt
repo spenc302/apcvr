@@ -431,6 +431,7 @@ class MainActivity : Activity() {
                 "lib/wine/aarch64-unix/wineandroid.so",
                 "lib/wine/aarch64-windows/wineandroid.drv",
                 "lib/apcvr-dlls/libarm64ecfex.dll",
+                "lib/apcvr-dlls/libwow64fex.dll",
                 "lib/apcvr-dlls/openxr_apcvr.dll",
                 "lib/apcvr-dlls/openxr_apcvr.json",
                 "lib/apcvr-dlls/dxgi.dll",
