@@ -29,6 +29,7 @@ find_dll() {
 }
 
 FEX_ROOT="$STAGE/fex-arm64ec/build-arm64ec"
+FEX_WOW64_ROOT="$STAGE/fex-arm64ec/build-wow64"
 DXVK_ROOT="$STAGE/dxvk-arm64ec"
 VKD3D_ROOT="$STAGE/vkd3d-arm64ec"
 OPENXR_ROOT="$STAGE/openxr-apcvr/lib/apcvr-dlls"
@@ -39,6 +40,7 @@ install_dll() {
 }
 
 install_dll "$FEX_ROOT" "libarm64ecfex.dll"
+install_dll "$FEX_WOW64_ROOT" "libwow64fex.dll"
 install -m 0644 "$OPENXR_ROOT/openxr_apcvr.dll" "$SYSTEM32/openxr_apcvr.dll"
 install -m 0644 "$OPENXR_ROOT/openxr_apcvr.json" "$SYSTEM32/openxr_apcvr.json"
 for dll in dxgi.dll d3d8.dll d3d9.dll d3d10.dll d3d10core.dll d3d11.dll; do
