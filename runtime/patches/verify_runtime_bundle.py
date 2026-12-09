@@ -23,6 +23,12 @@ if (manifest.get("architecture"), manifest.get("host_abi"), manifest.get("window
 ):
     raise SystemExit("Runtime manifest ABI does not describe the APCVR Android ARM64EC target")
 
+required_android_libraries = manifest.get("required_android_native_libraries")
+if required_android_libraries != [
+    "libapcvr_runtime.so", "libapcvr_gpu_broker.so"
+]:
+    raise SystemExit("Runtime manifest omits the required APCVR APK native libraries")
+
 layout = manifest.get("runtime_layout", {})
 expected_layout = {
     "wine_unix_dlls": "lib/wine/aarch64-unix",
