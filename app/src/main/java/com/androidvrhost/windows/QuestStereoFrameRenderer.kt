@@ -186,35 +186,41 @@ internal class QuestStereoFrameRenderer(
                     null
                 }
                 if (gpuFrame != null) {
-                    gpuFrame.use { frame ->
-                        frame.waitForProducer()
-                        val gpuTexture = frame.importAsTexture()
-                        GLES20.glUseProgram(program)
-                        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-                        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, gpuTexture)
-                        GLES20.glUniform1i(sampler, 0)
-                        GLES20.glEnableVertexAttribArray(position)
-                        vertices.position(0)
-                        GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 16, vertices)
-                        GLES20.glEnableVertexAttribArray(texCoord)
-                        vertices.position(2)
-                        GLES20.glVertexAttribPointer(texCoord, 2, GLES20.GL_FLOAT, false, 16, vertices)
-                        vertices.position(0)
-                        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-                        GLES20.glDisableVertexAttribArray(position)
-                        GLES20.glDisableVertexAttribArray(texCoord)
-                        check(EGLExt.eglPresentationTimeANDROID(
-                            display, window, System.nanoTime()
-                        )) { "Could not set broker frame presentation timestamp" }
-                        check(EGL14.eglSwapBuffers(display, window)) {
-                            "Could not submit broker-backed frame to MediaCodec"
+                    try {
+                        gpuFrame.use { frame ->
+                            frame.waitForProducer()
+                            val gpuTexture = frame.importAsTexture()
+                            GLES20.glUseProgram(program)
+                            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, gpuTexture)
+                            GLES20.glUniform1i(sampler, 0)
+                            GLES20.glEnableVertexAttribArray(position)
+                            vertices.position(0)
+                            GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 16, vertices)
+                            GLES20.glEnableVertexAttribArray(texCoord)
+                            vertices.position(2)
+                            GLES20.glVertexAttribPointer(texCoord, 2, GLES20.GL_FLOAT, false, 16, vertices)
+                            vertices.position(0)
+                            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+                            GLES20.glDisableVertexAttribArray(position)
+                            GLES20.glDisableVertexAttribArray(texCoord)
+                            check(EGLExt.eglPresentationTimeANDROID(
+                                display, window, System.nanoTime()
+                            )) { "Could not set broker frame presentation timestamp" }
+                            check(EGL14.eglSwapBuffers(display, window)) {
+                                "Could not submit broker-backed frame to MediaCodec"
+                            }
+                            val released = frame.releaseToProducer()
+                            check(released == 0) {
+                                "GPU broker rejected frame completion handoff: $released"
+                            }
                         }
-                        val released = frame.releaseToProducer()
-                        check(released == 0) {
-                            "GPU broker rejected frame completion handoff: $released"
-                        }
+                        continue
+                    } catch (_: Exception) {
+                        gpuClient?.close()
+                        gpuClient = null
+                        nextGpuConnectAttemptNs = System.nanoTime() + 500_000_000L
                     }
-                    continue
                 }
 
                 var frameUpdated = false
