@@ -437,6 +437,12 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeInitializePrefix(
                 source, system32 / name,
                 std::filesystem::copy_options::overwrite_existing);
         }
+        for (const auto& entry : std::filesystem::directory_iterator(dll_source)) {
+            if (!entry.is_regular_file() || entry.path().extension() != ".dll") continue;
+            std::filesystem::copy_file(
+                entry.path(), system32 / entry.path().filename(),
+                std::filesystem::copy_options::overwrite_existing);
+        }
     } catch (const std::filesystem::filesystem_error& error) {
         __android_log_print(ANDROID_LOG_ERROR, kTag,
                             "Could not install prefix DLLs: %s", error.what());
