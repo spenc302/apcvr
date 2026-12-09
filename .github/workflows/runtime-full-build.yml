@@ -101,8 +101,8 @@ jobs:
     needs: [wine-bionic, fex-arm64ec, graphics-arm64ec]
     steps:
       - uses: actions/checkout@v4
-      - name: Install ZIP utility
-        run: sudo apt-get update -qq && sudo apt-get install -y zip
+      - name: Install ZIP and LLVM utilities
+        run: sudo apt-get update -qq && sudo apt-get install -y zip llvm
       - uses: actions/download-artifact@v4
         with:
           name: apcvr-wine-bionic
