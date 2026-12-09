@@ -10,6 +10,7 @@
 #include <deque>
 #include <unordered_map>
 #include <climits>
+#include <chrono>
 #include <unistd.h>
 #include <cerrno>
 #include <atomic>
@@ -266,14 +267,143 @@ void serve_client(int client) {
         if (request.type == APCVR_GPU_IPC_RELEASE_BUFFER) {
             const auto owned = std::find(
                 owned_buffers.begin(), owned_buffers.end(), request.buffer_id);
-            const int result = owned == owned_buffers.end()
-                ? -EPERM
-                : (request.buffer_id > INT64_MAX
-                    ? -EINVAL
-                    : apcvr_gpu_buffer_release(
-                        static_cast<int64_t>(request.buffer_id)));
+            int result = owned == owned_buffers.end() ? -EPERM : 0;
+            if (result == 0 && request.buffer_id > INT64_MAX) result = -EINVAL;
+            if (result == 0) {
+                std::lock_guard<std::mutex> frames_lock(g_frames_mutex);
+                if (frame_buffer_busy_locked(request.buffer_id)) result = -EBUSY;
+            }
+            if (result == 0)
+                result = apcvr_gpu_buffer_release(static_cast<int64_t>(request.buffer_id));
             if (result == 0) owned_buffers.erase(owned);
             const auto reply = make_reply(request, result);
+            if (!write_exact(client, &reply, sizeof(reply))) break;
+            continue;
+        }
+
+        if (request.type == APCVR_GPU_IPC_PUBLISH_FRAME) {
+            const int fence_fd = apcvr_gpu_buffer_receive_fence_fd(client);
+            const bool owns = std::find(
+                owned_buffers.begin(), owned_buffers.end(), request.buffer_id) !=
+                owned_buffers.end();
+            int status = 0;
+            if (fence_fd < 0 || !owns || !request.frame_id) {
+                if (fence_fd >= 0) close(fence_fd);
+                status = owns ? -EINVAL : -EPERM;
+            } else {
+                std::lock_guard<std::mutex> lock(g_frames_mutex);
+                if (g_pending_frames.size() >= kMaxPendingFrames ||
+                    frame_buffer_busy_locked(request.buffer_id)) {
+                    close(fence_fd);
+                    status = -EAGAIN;
+                } else {
+                    FrameSlot frame{};
+                    frame.buffer_id = request.buffer_id;
+                    frame.frame_id = request.frame_id;
+                    frame.producer_fence_fd = fence_fd;
+                    frame.producer_client_fd = client;
+                    g_pending_frames.push_back(frame);
+                    g_frames_changed.notify_all();
+                }
+            }
+            const auto reply = make_reply(request, status);
+            if (!write_exact(client, &reply, sizeof(reply))) break;
+            continue;
+        }
+
+        if (request.type == APCVR_GPU_IPC_ACQUIRE_FRAME) {
+            FrameSlot frame{};
+            {
+                std::unique_lock<std::mutex> lock(g_frames_mutex);
+                g_frames_changed.wait_for(lock, std::chrono::milliseconds(100), [] {
+                    return !g_pending_frames.empty() ||
+                           !g_running.load(std::memory_order_acquire);
+                });
+                if (g_pending_frames.empty()) {
+                    const auto reply = make_reply(request, -EAGAIN);
+                    lock.unlock();
+                    if (!write_exact(client, &reply, sizeof(reply))) break;
+                    continue;
+                }
+                frame = g_pending_frames.front();
+                g_pending_frames.pop_front();
+                frame.acquired = true;
+                frame.consumer_client_fd = client;
+                g_in_flight_frames[frame.buffer_id] = frame;
+            }
+
+            AHardwareBuffer* hardware =
+                apcvr_gpu_buffer_acquire(static_cast<int64_t>(frame.buffer_id));
+            if (!hardware) {
+                {
+                    std::lock_guard<std::mutex> lock(g_frames_mutex);
+                    g_in_flight_frames.erase(frame.buffer_id);
+                    g_frames_changed.notify_all();
+                }
+                if (frame.producer_fence_fd >= 0) close(frame.producer_fence_fd);
+                const auto reply = make_reply(request, -ENOENT);
+                if (!write_exact(client, &reply, sizeof(reply))) break;
+                continue;
+            }
+
+            ApcvrGpuIpcMessage reply = make_reply(request, 0);
+            reply.buffer_id = frame.buffer_id;
+            reply.frame_id = frame.frame_id;
+            const bool sent_reply = write_exact(client, &reply, sizeof(reply));
+            const int sent_hardware = sent_reply
+                ? AHardwareBuffer_sendHandleToUnixSocket(hardware, client) : -1;
+            const int sent_fence = sent_hardware == 0 && frame.producer_fence_fd >= 0
+                ? apcvr_gpu_buffer_send_fence_fd(client, frame.producer_fence_fd) : -1;
+            AHardwareBuffer_release(hardware);
+            if (frame.producer_fence_fd >= 0) close(frame.producer_fence_fd);
+            {
+                std::lock_guard<std::mutex> lock(g_frames_mutex);
+                const auto it = g_in_flight_frames.find(frame.buffer_id);
+                if (it != g_in_flight_frames.end() &&
+                    it->second.frame_id == frame.frame_id)
+                    it->second.producer_fence_fd = -1;
+            }
+            if (!sent_reply || sent_hardware != 0 || sent_fence != 0) {
+                std::lock_guard<std::mutex> lock(g_frames_mutex);
+                g_in_flight_frames.erase(frame.buffer_id);
+                g_frames_changed.notify_all();
+                break;
+            }
+            continue;
+        }
+
+        if (request.type == APCVR_GPU_IPC_RELEASE_FRAME) {
+            const int fence_fd = apcvr_gpu_buffer_receive_fence_fd(client);
+            int status = -ENOENT;
+            if (fence_fd >= 0) {
+                std::lock_guard<std::mutex> lock(g_frames_mutex);
+                const auto it = g_in_flight_frames.find(request.buffer_id);
+                if (it != g_in_flight_frames.end() &&
+                    it->second.frame_id == request.frame_id &&
+                    it->second.consumer_client_fd == client &&
+                    !it->second.released) {
+                    it->second.consumer_fence_fd = fence_fd;
+                    it->second.released = true;
+                    status = 0;
+                    g_frames_changed.notify_all();
+                } else {
+                    close(fence_fd);
+                }
+            } else {
+                status = -EPROTO;
+            }
+            const auto reply = make_reply(request, status);
+            if (!write_exact(client, &reply, sizeof(reply))) break;
+            continue;
+        }
+
+        if (request.type == APCVR_GPU_IPC_WAIT_BUFFER) {
+            const bool owns = std::find(
+                owned_buffers.begin(), owned_buffers.end(), request.buffer_id) !=
+                owned_buffers.end();
+            const int status = owns
+                ? wait_until_buffer_reusable(request.buffer_id) : -EPERM;
+            const auto reply = make_reply(request, status);
             if (!write_exact(client, &reply, sizeof(reply))) break;
             continue;
         }
