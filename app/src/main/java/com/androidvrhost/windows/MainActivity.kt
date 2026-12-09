@@ -21,6 +21,7 @@ import java.io.File
 import java.util.Properties
 import java.util.zip.ZipInputStream
 import org.winehq.wine.WineActivity
+import org.json.JSONObject
 
 class MainActivity : Activity() {
     private lateinit var gamePath: EditText
@@ -433,7 +434,31 @@ class MainActivity : Activity() {
                 }
             } ?: error("Could not open runtime archive.")
 
+            val manifestFile = File(staging, "manifest.json")
+            require(manifestFile.isFile) { "Runtime manifest is missing." }
+            val manifest = JSONObject(manifestFile.readText())
+            require(manifest.optInt("format", -1) == 2) {
+                "Unsupported runtime manifest format; expected format 2."
+            }
+            require(manifest.optString("architecture") == "arm64-v8a" &&
+                    manifest.optString("host_abi") == "Android Bionic AArch64" &&
+                    manifest.optString("windows_abi") == "ARM64EC") {
+                "Runtime bundle ABI does not match the Android ARM64EC host."
+            }
+            val layout = manifest.getJSONObject("runtime_layout")
+            require(layout.optString("wine_unix_dlls") == "lib/wine/aarch64-unix" &&
+                    layout.optString("wine_windows_dlls") == "lib/wine/aarch64-windows" &&
+                    layout.optString("apcvr_pe_modules") == "lib/apcvr-dlls" &&
+                    layout.optString("prefix_pe_modules") == "drive_c/windows/system32" &&
+                    layout.optString("fex_arm64ec_module") ==
+                        "drive_c/windows/system32/libarm64ecfex.dll" &&
+                    layout.optString("openxr_provider") ==
+                        "drive_c/windows/system32/openxr_apcvr.dll") {
+                "Runtime manifest contains an unsupported DLL layout."
+            }
+
             val requiredRuntimeFiles = listOf(
+                "manifest.json",
                 "bin/wine",
                 "bin/wineboot",
                 "bin/wineserver",
@@ -453,7 +478,14 @@ class MainActivity : Activity() {
                 "lib/apcvr-dlls/d3d12.dll",
                 "lib/apcvr-dlls/d3d12core.dll"
             )
-            val missingRuntimeFiles = requiredRuntimeFiles.filterNot {
+            val manifestFiles = manifest.getJSONArray("required_files")
+            val manifestRequired = (0 until manifestFiles.length()).map {
+                manifestFiles.getString(it)
+            }
+            require(requiredRuntimeFiles.all { manifestRequired.contains(it) }) {
+                "Runtime manifest omits one or more required APCVR runtime files."
+            }
+            val missingRuntimeFiles = (requiredRuntimeFiles + manifestRequired).distinct().filterNot {
                 File(staging, it).isFile
             }
             require(missingRuntimeFiles.isEmpty()) {
@@ -463,10 +495,18 @@ class MainActivity : Activity() {
                 .filter { it.isFile }
                 .forEach { it.setExecutable(true, false) }
 
-            defaultRuntime.deleteRecursively()
-            check(staging.renameTo(defaultRuntime)) {
-                "Could not install runtime into app storage."
+            val backup = File(filesDir, "apcvr-runtime-backup")
+            backup.deleteRecursively()
+            if (defaultRuntime.exists()) {
+                check(defaultRuntime.renameTo(backup)) {
+                    "Could not preserve the previously installed runtime."
+                }
             }
+            if (!staging.renameTo(defaultRuntime)) {
+                if (backup.exists()) backup.renameTo(defaultRuntime)
+                error("Could not install runtime into app storage; previous runtime restored.")
+            }
+            backup.deleteRecursively()
             runOnUiThread { runtimePath.setText(defaultRuntime.absolutePath) }
             "Runtime bundle installed. Initialize the Wine prefix next."
         }
