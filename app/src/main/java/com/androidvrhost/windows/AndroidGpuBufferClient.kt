@@ -31,6 +31,28 @@ internal class AndroidGpuBufferClient(socketPath: String) : AutoCloseable {
         return ImportedBuffer(values[1].toInt(), values[2].toInt(), texture, handle)
     }
 
+    /**
+     * Returns the next published producer frame, or null when no frame is ready.
+     * Must be called on the EGL render thread because the returned image is
+     * imported into that thread's current EGL context.
+     */
+    fun acquireFrame(): AcquiredFrame? {
+        check(client != 0L) { "GPU broker client is disconnected" }
+        val values = nativeAcquireFrame(client) ?: return null
+        check(values.size == 6 && values[2] != 0L && values[3] >= 0L) {
+            "GPU broker returned invalid frame metadata"
+        }
+        return AcquiredFrame(
+            client, values[0], values[1], values[2], values[3].toInt(),
+            values[4].toInt(), values[5].toInt()
+        )
+    }
+
+    fun waitUntilBufferReusable(bufferId: Long): Int {
+        check(client != 0L) { "GPU broker client is disconnected" }
+        return nativeWaitBuffer(client, bufferId)
+    }
+
     override fun close() {
         val active = client
         if (active == 0L) return
@@ -57,6 +79,60 @@ internal class AndroidGpuBufferClient(socketPath: String) : AutoCloseable {
 
     }
 
+    internal class AcquiredFrame internal constructor(
+        private val client: Long,
+        val bufferId: Long,
+        val frameId: Long,
+        private val localHandle: Long,
+        private var producerFenceFd: Int,
+        val width: Int,
+        val height: Int
+    ) : AutoCloseable {
+        private var texture = 0
+        private var released = false
+
+        fun waitForProducer() {
+            check(producerFenceFd >= 0) { "Producer fence was already consumed" }
+            val fd = producerFenceFd
+            producerFenceFd = -1
+            check(nativeWaitProducerFence(fd) == 0) {
+                "Could not enqueue the producer GPU completion wait"
+            }
+        }
+
+        fun importAsTexture(): Int {
+            check(producerFenceFd < 0) { "Wait for the producer fence before sampling the frame" }
+            check(texture == 0) { "Frame texture has already been imported" }
+            texture = nativeImportAsTexture(localHandle)
+            check(texture != 0) { "Could not import the frame AHardwareBuffer into EGL" }
+            return texture
+        }
+
+        fun releaseToProducer(): Int {
+            check(!released) { "Frame was already returned to the producer" }
+            val fence = nativeExportCompletionFence()
+            check(fence >= 0) { "Could not export the consumer GPU completion fence" }
+            val result = nativeReleaseFrame(client, bufferId, frameId, fence)
+            released = result == 0
+            return result
+        }
+
+        override fun close() {
+            if (released && localHandle != 0L) {
+                check(nativeReleaseBuffer(localHandle) == 0) {
+                    "Frame image must be released on its EGL context-owning thread"
+                }
+            } else {
+                // Closing the broker connection reclaims an outstanding slot.
+                if (producerFenceFd >= 0) {
+                    nativeWaitProducerFence(producerFenceFd)
+                    producerFenceFd = -1
+                }
+                nativeReleaseBuffer(localHandle)
+            }
+        }
+    }
+
     companion object {
         init {
             System.loadLibrary("apcvr_runtime")
@@ -69,6 +145,13 @@ internal class AndroidGpuBufferClient(socketPath: String) : AutoCloseable {
         ): LongArray?
         @JvmStatic private external fun nativeImportAsTexture(handle: Long): Int
         @JvmStatic private external fun nativeReleaseBuffer(handle: Long): Int
+        @JvmStatic private external fun nativeAcquireFrame(client: Long): LongArray?
+        @JvmStatic private external fun nativeWaitProducerFence(fenceFd: Int): Int
+        @JvmStatic private external fun nativeExportCompletionFence(): Int
+        @JvmStatic private external fun nativeReleaseFrame(
+            client: Long, bufferId: Long, frameId: Long, consumerFenceFd: Int
+        ): Int
+        @JvmStatic private external fun nativeWaitBuffer(client: Long, bufferId: Long): Int
         @JvmStatic private external fun nativeDisconnect(client: Long)
     }
 }
