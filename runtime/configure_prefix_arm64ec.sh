@@ -43,6 +43,16 @@ install_dll "$FEX_ROOT" "libarm64ecfex.dll"
 install_dll "$FEX_WOW64_ROOT" "libwow64fex.dll"
 install -m 0644 "$OPENXR_ROOT/openxr_apcvr.dll" "$SYSTEM32/openxr_apcvr.dll"
 install -m 0644 "$OPENXR_ROOT/openxr_apcvr.json" "$SYSTEM32/openxr_apcvr.json"
+
+install_all_dlls() {
+  local root="$1" file
+  while IFS= read -r -d '' file; do
+    install -m 0644 "$file" "$SYSTEM32/$(basename "$file")"
+  done < <(find "$root" -type f -iname '*.dll' -print0)
+}
+install_all_dlls "$DXVK_ROOT"
+install_all_dlls "$VKD3D_ROOT"
+
 for dll in dxgi.dll d3d8.dll d3d9.dll d3d10.dll d3d10core.dll d3d11.dll; do
   install_dll "$DXVK_ROOT" "$dll"
 done
