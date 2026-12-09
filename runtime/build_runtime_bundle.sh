@@ -34,6 +34,8 @@ for license in "$WINE/licenses/wine-LICENSE" \
   }
 done
 
+python3 "$RUNTIME/patches/verify_runtime_layout.py" "$ROOT"
+
 rm -rf "$BUNDLE" "$ARCHIVE"
 mkdir -p "$BUNDLE" "$BUNDLE/lib/apcvr-dlls" "$BUNDLE/licenses"
 cp -a "$WINE/bin" "$BUNDLE/"
