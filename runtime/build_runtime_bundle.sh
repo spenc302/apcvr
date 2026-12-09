@@ -74,7 +74,7 @@ copy_additional_dlls "$VKD3D"
 OBJDUMP="${LLVM_MINGW_BIN:-}/llvm-objdump"
 if [[ ! -x "$OBJDUMP" ]]; then OBJDUMP="$(command -v llvm-objdump || true)"; fi
 [[ -x "$OBJDUMP" ]] || { echo "llvm-objdump is required for PE import-closure validation." >&2; exit 2; }
-python3 "$RUNTIME/patches/verify_pe_import_closure.py" \\
+python3 "$RUNTIME/patches/verify_pe_import_closure.py" \
   "$BUNDLE/lib/wine/aarch64-windows" "$BUNDLE/lib/apcvr-dlls" "$OBJDUMP"
 
 copy_license() {
