@@ -22,6 +22,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Verify DXVK and VKD3D-Proton build outputs are ARM64EC PE files before staging; reset pinned VKD3D source and rebuild from a clean Meson directory.
 - [x] Clean component staging directories before copying build outputs and collect DXVK/VKD3D-Proton license files for the runtime bundle.
 - [x] Require Wine, FEX, OpenXR SDK, DXVK, and VKD3D-Proton license files before assembling the runtime archive.
+- [x] Add a build-time Android ELF dependency-closure and app-relative RUNPATH check; stage nested Termux shared libraries beside the Wine runtime to satisfy Bionic loading (not executed here).
 - [x] Reject incomplete runtime archives before installation by checking Wine tools, Android driver components, FEX, DXVK, VKD3D-Proton, and OpenXR files.
 - [x] Add a Wine-prefix setup helper for the FEX ARM64EC module and graphics DLL overrides.
 - [x] Fix the native prefix initializer's environment-builder call so it matches the Quest IPC-aware environment contract.
