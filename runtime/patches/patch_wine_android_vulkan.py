@@ -51,6 +51,7 @@ vulkan_source = r'''/*
 
 #include <dlfcn.h>
 #include <stdlib.h>
+#include <time.h>
 #include <android/native_window.h>
 
 #include "ntstatus.h"
@@ -145,6 +146,22 @@ static VkResult android_vulkan_surface_create(
     {
         client_surface_release(&surface->client);
         return VK_ERROR_SURFACE_LOST_KHR;
+    }
+
+    /* The Java TextureView creates its SurfaceTexture asynchronously after
+     * the native window request. Wait briefly for WineActivity to register the
+     * process-local Surface before handing the ANativeWindow to Vulkan. */
+    {
+        const struct timespec delay = { 0, 10000000 };
+        unsigned int attempt;
+        for (attempt = 0; attempt < 200 && !has_client_surface(hwnd); ++attempt)
+            nanosleep(&delay, NULL);
+        if (!has_client_surface(hwnd))
+        {
+            WARN("WineActivity client Surface did not become available for %p\\n", hwnd);
+            client_surface_release(&surface->client);
+            return VK_ERROR_SURFACE_LOST_KHR;
+        }
     }
 
     create_surface = get_create_android_surface(instance);
