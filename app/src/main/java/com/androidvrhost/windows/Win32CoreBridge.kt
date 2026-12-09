@@ -93,6 +93,17 @@ object Win32CoreBridge {
 
         val result = launchGame(gamePath, prefixPath)
         if (result == 0) {
+            val runtime = runtimeDirectory
+            val filesDirectory = runtime?.let { File(it).parentFile }
+            val brokerSocket = filesDirectory?.let {
+                File(File(it, "tmp"), "apcvr-gpu.sock")
+            }
+            if (brokerSocket == null ||
+                !QuestVideoEncoder.startGpuFrameInput(brokerSocket.absolutePath)) {
+                nativeStopGame()
+                QuestVideoEncoder.stop()
+                return -5
+            }
             questOutputActive = true
         } else {
             QuestVideoEncoder.stop()
