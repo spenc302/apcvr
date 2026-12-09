@@ -38,6 +38,7 @@ std::condition_variable g_state_changed;
 pid_t g_game_pid = -1;
 int g_last_exit_code = -1;
 std::string g_last_error = "No game has been launched";
+std::string g_app_native_library_dir;
 std::thread g_wait_thread;
 
 struct QuestSharedState {
@@ -161,6 +162,9 @@ std::vector<std::string> make_environment(
     // Wine helper processes may depend on JNI/NDK libraries shipped in the APK.
     const char* inherited_library_path = std::getenv("LD_LIBRARY_PATH");
     std::string library_path = lib + ":" + unix_lib + ":" + windows_lib;
+    if (!g_app_native_library_dir.empty()) {
+        library_path += ":" + g_app_native_library_dir;
+    }
     if (inherited_library_path && inherited_library_path[0] != '\0') {
         library_path += ":";
         library_path += inherited_library_path;
@@ -388,6 +392,16 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
                         "Started Wine process %d for %s",
                         static_cast<int>(child), game_file.c_str());
     return 0;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetNativeLibraryDirectory(
+    JNIEnv* env, jobject /* thiz */, jstring path) {
+    if (!path) return;
+    UtfChars chars(env, path);
+    if (!chars.get()) return;
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    g_app_native_library_dir = chars.get();
 }
 
 extern "C" JNIEXPORT jint JNICALL
