@@ -4,6 +4,9 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
+
+#include "android_gpu_buffer_broker.h"
 
 #include <cstdint>
 #include <memory>
@@ -34,14 +37,14 @@ struct Buffer {
 };
 
 std::mutex g_mutex;
-std::unordered_map<jlong, std::unique_ptr<Buffer>> g_buffers;
-jlong g_next_handle = 1;
+std::unordered_map<int64_t, std::unique_ptr<Buffer>> g_buffers;
+int64_t g_next_handle = 1;
 
 void log_error(const char* message) {
     __android_log_print(ANDROID_LOG_ERROR, kTag, "%s", message);
 }
 
-Buffer* find_buffer(jlong handle) {
+Buffer* find_buffer(int64_t handle) {
     const auto it = g_buffers.find(handle);
     return it == g_buffers.end() ? nullptr : it->second.get();
 }
@@ -55,6 +58,19 @@ void destroy_imports(Buffer& buffer, EGLDisplay display, DestroyImage destroy_im
     buffer.textures.clear();
 }
 } // namespace
+
+extern "C" AHardwareBuffer* apcvr_gpu_buffer_acquire(int64_t handle) {
+#if __ANDROID_API__ >= 26
+    std::lock_guard<std::mutex> lock(g_mutex);
+    Buffer* buffer = find_buffer(handle);
+    if (!buffer || !buffer->hardware) return nullptr;
+    AHardwareBuffer_acquire(buffer->hardware);
+    return buffer->hardware;
+#else
+    (void)handle;
+    return nullptr;
+#endif
+}
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeAllocate(
@@ -87,19 +103,20 @@ Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeAllocate(
     }
 
     std::lock_guard<std::mutex> lock(g_mutex);
-    const jlong handle = g_next_handle++;
+    const int64_t handle = g_next_handle++;
     g_buffers.emplace(handle, std::move(buffer));
-    return handle;
+    return static_cast<jlong>(handle);
 #endif
 }
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeImportAsTexture(
-    JNIEnv*, jclass, jlong handle) {
+    JNIEnv*, jclass, jlong raw_handle) {
 #if __ANDROID_API__ < 26
-    (void)handle;
+    (void)raw_handle;
     return 0;
 #else
+    const int64_t handle = static_cast<int64_t>(raw_handle);
     std::lock_guard<std::mutex> lock(g_mutex);
     Buffer* buffer = find_buffer(handle);
     if (!buffer || !buffer->hardware) return 0;
@@ -159,8 +176,9 @@ Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeImportAsTexture(
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeRelease(
-    JNIEnv*, jclass, jlong handle) {
+    JNIEnv*, jclass, jlong raw_handle) {
 #if __ANDROID_API__ >= 26
+    const int64_t handle = static_cast<int64_t>(raw_handle);
     std::lock_guard<std::mutex> lock(g_mutex);
     const auto it = g_buffers.find(handle);
     if (it == g_buffers.end()) return;
@@ -169,11 +187,11 @@ Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeRelease(
     const EGLDisplay display = eglGetCurrentDisplay();
     auto destroy_image = reinterpret_cast<DestroyImage>(
         eglGetProcAddress("eglDestroyImageKHR"));
-    // Release must be called on the EGL render thread while its context is current.
+    // Release must run on the EGL render thread while its context is current.
     destroy_imports(buffer, display, destroy_image);
     if (buffer.hardware) AHardwareBuffer_release(buffer.hardware);
     g_buffers.erase(it);
 #else
-    (void)handle;
+    (void)raw_handle;
 #endif
 }
