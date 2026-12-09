@@ -108,6 +108,14 @@ Wine/FEX Unix-side module can `dlopen` this library or link against it. Stable
 public headers are in `runtime/include/apcvr_gpu_broker.h` and
 `runtime/include/apcvr_gpu_vulkan.h`.
 
+The pinned Wine build now patches `dlls/winevulkan` to load
+`libapcvr_gpu_broker.so` when a Vulkan instance is created, connect using
+`APCVR_GPU_BROKER_SOCKET`, and release the client when the instance is
+destroyed. The client handle is exposed inside Wine's Unix-side Vulkan module
+for the forthcoming swapchain producer hook. This proves the native module
+loads the broker C ABI at source level; it does not yet allocate or publish
+game swapchain frames.
+
 The service now implements a three-entry pending-frame queue with
 producer-completion fence handoff, host frame acquisition, consumer-completion
 fence return, and bounded producer back-pressure before a buffer can be reused.
