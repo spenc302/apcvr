@@ -131,7 +131,7 @@ public class WineActivity extends Activity
         // loader resolves its FEX BT module from system32; the OpenXR provider
         // and graphics overrides must be installed in that same Windows view.
         String[] requiredPrefixModules = new String[] {
-            "libarm64ecfex.dll", "openxr_apcvr.dll", "openxr_apcvr.json",
+            "libarm64ecfex.dll", "libwow64fex.dll", "openxr_apcvr.dll", "openxr_apcvr.json",
             "dxgi.dll", "d3d8.dll", "d3d9.dll", "d3d10.dll",
             "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll"
         };
