@@ -97,6 +97,10 @@ manifest={
   "architecture": "arm64-v8a",
   "host_abi": "Android Bionic AArch64",
   "windows_abi": "ARM64EC",
+  "required_android_native_libraries": [
+    "libapcvr_runtime.so",
+    "libapcvr_gpu_broker.so"
+  ],
   "runtime_layout": {
     "wine_unix_dlls": "lib/wine/aarch64-unix",
     "wine_windows_dlls": "lib/wine/aarch64-windows",
