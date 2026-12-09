@@ -66,7 +66,7 @@ export PATH="$TOOLCHAIN/bin:$PATH"
 for tool in arm64ec-w64-mingw32-clang arm64ec-w64-mingw32-clang++ \
             arm64ec-w64-mingw32-ar arm64ec-w64-mingw32-dlltool arm64ec-w64-mingw32-windres \
             aarch64-w64-mingw32-clang aarch64-w64-mingw32-clang++ \
-            aarch64-w64-mingw32-ar aarch64-w64-mingw32-dlltool aarch64-w64-mingw32-windres \\
+            aarch64-w64-mingw32-ar aarch64-w64-mingw32-dlltool aarch64-w64-mingw32-windres \
             llvm-objdump llvm-readobj; do
   command -v "$tool" >/dev/null || { echo "Missing llvm-mingw tool: $tool" >&2; exit 2; }
 done
@@ -125,7 +125,7 @@ build_module() {
   }
   install -D -m 0644 "$output" "$STAGE/$build/usr/lib/wine/aarch64-windows/$dll"
   if [[ "$triple" == "arm64ec-w64-mingw32" ]]; then
-    python3 "$RUNTIME/patches/verify_fex_pe_abi.py" \\
+    python3 "$RUNTIME/patches/verify_fex_pe_abi.py" \
       "$SOURCE" "$output" "$TOOLCHAIN/bin/llvm-readobj"
   fi
 }
