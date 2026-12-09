@@ -145,13 +145,7 @@ Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeReleaseFrame(
     return result;
 }
 
-extern "C" JNIEXPORT jint JNICALL
-Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeWaitBuffer(
-    JNIEnv*, jclass, jlong raw_client, jlong buffer_id) {
-    auto* client = reinterpret_cast<ApcvrGpuBrokerClient*>(raw_client);
-    if (!client) return -EINVAL;
-    return apcvr_gpu_broker_wait_buffer(client, static_cast<uint64_t>(buffer_id));
-}
+
 
 extern "C" JNIEXPORT jint JNICALL
 Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeImportAsTexture(
