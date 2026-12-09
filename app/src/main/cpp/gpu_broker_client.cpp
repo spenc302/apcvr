@@ -180,6 +180,103 @@ extern "C" int apcvr_gpu_broker_import_buffer(
     return 0;
 }
 
+extern "C" int apcvr_gpu_broker_publish_frame(
+    ApcvrGpuBrokerClient* client, uint64_t buffer_id,
+    uint64_t frame_id, int producer_fence_fd) {
+    if (!client || !buffer_id || !frame_id || producer_fence_fd < 0)
+        return -EINVAL;
+    std::lock_guard<std::mutex> lock(client->mutex);
+    ApcvrGpuIpcMessage request{};
+    request.type = APCVR_GPU_IPC_PUBLISH_FRAME;
+    request.buffer_id = buffer_id;
+    request.frame_id = frame_id;
+    request.magic = APCVR_GPU_IPC_MAGIC;
+    request.version = APCVR_GPU_IPC_VERSION;
+    request.request_id = client->next_request_id++;
+    if (!client->next_request_id) client->next_request_id = 1;
+    if (!send_exact(client->fd, &request, sizeof(request))) return -ECONNRESET;
+    const int sent_fence = apcvr_gpu_buffer_send_fence_fd(
+        client->fd, producer_fence_fd);
+    if (sent_fence != 0) return -errno;
+    ApcvrGpuIpcMessage reply{};
+    if (!receive_exact(client->fd, &reply, sizeof(reply))) return -ECONNRESET;
+    if (reply.magic != APCVR_GPU_IPC_MAGIC ||
+        reply.version != APCVR_GPU_IPC_VERSION ||
+        reply.type != static_cast<uint16_t>(request.type | APCVR_GPU_IPC_REPLY_BIT) ||
+        reply.request_id != request.request_id || reply.payload_bytes != 0)
+        return -EPROTO;
+    return reply.status;
+}
+
+extern "C" int apcvr_gpu_broker_acquire_frame(
+    ApcvrGpuBrokerClient* client, uint64_t* buffer_id,
+    uint64_t* frame_id, AHardwareBuffer** out_buffer, int* producer_fence_fd) {
+    if (!client || !buffer_id || !frame_id || !out_buffer || !producer_fence_fd)
+        return -EINVAL;
+    *buffer_id = 0;
+    *frame_id = 0;
+    *out_buffer = nullptr;
+    *producer_fence_fd = -1;
+    std::lock_guard<std::mutex> lock(client->mutex);
+    ApcvrGpuIpcMessage request{};
+    request.type = APCVR_GPU_IPC_ACQUIRE_FRAME;
+    ApcvrGpuIpcMessage reply{};
+    const int status = transact(client, request, reply);
+    if (status != 0) return status;
+    if (!reply.buffer_id || !reply.frame_id) return -EPROTO;
+    int result = apcvr_gpu_buffer_receive_from_socket(client->fd, out_buffer);
+    if (result != 0 || !*out_buffer) return result ? result : -EIO;
+    const int fence = apcvr_gpu_buffer_receive_fence_fd(client->fd);
+    if (fence < 0) {
+        AHardwareBuffer_release(*out_buffer);
+        *out_buffer = nullptr;
+        return -EPROTO;
+    }
+    *buffer_id = reply.buffer_id;
+    *frame_id = reply.frame_id;
+    *producer_fence_fd = fence;
+    return 0;
+}
+
+extern "C" int apcvr_gpu_broker_release_frame(
+    ApcvrGpuBrokerClient* client, uint64_t buffer_id,
+    uint64_t frame_id, int consumer_fence_fd) {
+    if (!client || !buffer_id || !frame_id || consumer_fence_fd < 0)
+        return -EINVAL;
+    std::lock_guard<std::mutex> lock(client->mutex);
+    ApcvrGpuIpcMessage request{};
+    request.type = APCVR_GPU_IPC_RELEASE_FRAME;
+    request.buffer_id = buffer_id;
+    request.frame_id = frame_id;
+    request.magic = APCVR_GPU_IPC_MAGIC;
+    request.version = APCVR_GPU_IPC_VERSION;
+    request.request_id = client->next_request_id++;
+    if (!client->next_request_id) client->next_request_id = 1;
+    if (!send_exact(client->fd, &request, sizeof(request))) return -ECONNRESET;
+    const int sent_fence = apcvr_gpu_buffer_send_fence_fd(
+        client->fd, consumer_fence_fd);
+    if (sent_fence != 0) return -errno;
+    ApcvrGpuIpcMessage reply{};
+    if (!receive_exact(client->fd, &reply, sizeof(reply))) return -ECONNRESET;
+    if (reply.magic != APCVR_GPU_IPC_MAGIC ||
+        reply.version != APCVR_GPU_IPC_VERSION ||
+        reply.type != static_cast<uint16_t>(request.type | APCVR_GPU_IPC_REPLY_BIT) ||
+        reply.request_id != request.request_id || reply.payload_bytes != 0)
+        return -EPROTO;
+    return reply.status;
+}
+
+extern "C" int apcvr_gpu_broker_wait_buffer(
+    ApcvrGpuBrokerClient* client, uint64_t buffer_id) {
+    if (!client || !buffer_id) return -EINVAL;
+    std::lock_guard<std::mutex> lock(client->mutex);
+    ApcvrGpuIpcMessage request{};
+    request.type = APCVR_GPU_IPC_WAIT_BUFFER;
+    request.buffer_id = buffer_id;
+    ApcvrGpuIpcMessage reply{};
+    return transact(client, request, reply);
+}
+
 extern "C" int apcvr_gpu_broker_release_buffer(
     ApcvrGpuBrokerClient* client, uint64_t buffer_id) {
     if (!client || !buffer_id) return -EINVAL;
