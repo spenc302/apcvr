@@ -3,6 +3,10 @@
 #include <android/hardware_buffer.h>
 #include <cstdint>
 
+extern "C" int64_t apcvr_gpu_buffer_allocate(uint32_t width, uint32_t height);
+// Returns -EBUSY if EGL textures still require destruction on their render thread.
+extern "C" int apcvr_gpu_buffer_release(int64_t handle);
+
 // Returns an acquired reference to a process-local broker allocation.
 // The caller must pair this with AHardwareBuffer_release().
 extern "C" AHardwareBuffer* apcvr_gpu_buffer_acquire(int64_t handle);
