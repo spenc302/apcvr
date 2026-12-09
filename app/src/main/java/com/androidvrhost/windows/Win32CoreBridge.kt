@@ -20,6 +20,7 @@ object Win32CoreBridge {
         runtimePath: String
     ): Int
     external fun nativeStopGame(): Int
+    private external fun nativeSetNativeLibraryDirectory(path: String)
     external fun nativeInitializePrefix(runtimePath: String, prefixPath: String): Int
     external fun nativeTerminateWineSession(runtimePath: String, prefixPath: String): Int
     private external fun nativeSetQuestControllerState(values: FloatArray)
@@ -47,6 +48,7 @@ object Win32CoreBridge {
         if (loaded) return true
         return try {
             System.loadLibrary("apcvr_runtime")
+            nativeSetNativeLibraryDirectory(context.applicationInfo.nativeLibraryDir)
             runtimeDirectory = File(
                 context.applicationContext.filesDir,
                 "apcvr-runtime"
