@@ -639,14 +639,22 @@ public class WineActivity extends Activity
             Surface previous;
             if (is_client)
             {
-                if (surftex == client_surftex) return;
+                if (surftex == client_surftex)
+                {
+                    update_surface( is_client );
+                    return;
+                }
                 previous = client_surface;
                 client_surftex = surftex;
                 client_surface = surftex == null ? null : new Surface( surftex );
             }
             else
             {
-                if (surftex == window_surftex) return;
+                if (surftex == window_surftex)
+                {
+                    update_surface( is_client );
+                    return;
+                }
                 previous = window_surface;
                 window_surftex = surftex;
                 window_surface = surftex == null ? null : new Surface( surftex );
