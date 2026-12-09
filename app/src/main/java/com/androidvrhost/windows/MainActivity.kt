@@ -451,6 +451,28 @@ class MainActivity : Activity() {
                     manifest.optString("windows_abi") == "ARM64EC") {
                 "Runtime bundle ABI does not match the Android ARM64EC host."
             }
+
+            val requiredAndroidLibraries = listOf(
+                "libapcvr_runtime.so",
+                "libapcvr_gpu_broker.so"
+            )
+            val manifestAndroidLibraries = manifest.getJSONArray(
+                "required_android_native_libraries"
+            )
+            val declaredAndroidLibraries = (0 until manifestAndroidLibraries.length()).map {
+                manifestAndroidLibraries.getString(it)
+            }
+            require(requiredAndroidLibraries.all { declaredAndroidLibraries.contains(it) }) {
+                "Runtime manifest omits required APCVR Android native libraries."
+            }
+            val nativeLibraryDirectory = File(applicationInfo.nativeLibraryDir)
+            val missingAndroidLibraries = requiredAndroidLibraries.filterNot {
+                File(nativeLibraryDirectory, it).isFile
+            }
+            require(missingAndroidLibraries.isEmpty()) {
+                "APK is missing required native libraries: " +
+                    missingAndroidLibraries.joinToString()
+            }
             val layout = manifest.getJSONObject("runtime_layout")
             require(layout.optString("wine_unix_dlls") == "lib/wine/aarch64-unix" &&
                     layout.optString("wine_windows_dlls") == "lib/wine/aarch64-windows" &&
