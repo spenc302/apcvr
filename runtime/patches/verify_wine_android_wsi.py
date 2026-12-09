@@ -24,6 +24,7 @@ files = {
     "wine_broker": wine / "dlls/winevulkan/apcvr_gpu_broker.c",
     "wine_broker_header": wine / "dlls/winevulkan/apcvr_wine_gpu_broker.h",
     "public_broker_header": root / "runtime/include/apcvr_gpu_broker.h",
+    "public_vulkan_header": root / "runtime/include/apcvr_gpu_vulkan.h",
 }
 for name, path in files.items():
     if not path.is_file():
@@ -68,9 +69,17 @@ require("wine_vulkan_thunks", [
 ], "Wine Vulkan broker lifetime")
 require("wine_broker", [
     'dlopen("libapcvr_gpu_broker.so"', "apcvr_gpu_broker_connect_from_environment",
-    "apcvr_gpu_broker_disconnect", "APCVR_GPU_BROKER_SOCKET",
+    "apcvr_gpu_broker_disconnect", "apcvr_gpu_broker_publish_frame",
+    "apcvr_import_hardware_buffer_to_vulkan", "APCVR_GPU_BROKER_SOCKET",
 ], "Wine Unix-side broker client")
-require("wine_broker_header", ["apcvr_wine_gpu_broker_client"], "Wine broker access API")
+require("wine_broker_header", [
+    "apcvr_wine_gpu_broker_client", "apcvr_wine_gpu_broker_publish_frame",
+    "apcvr_wine_gpu_broker_import_vulkan",
+], "Wine broker access API")
+require("public_vulkan_header", [
+    "apcvr_import_hardware_buffer_to_vulkan",
+    "apcvr_destroy_vulkan_hardware_buffer",
+], "public Vulkan AHardwareBuffer API")
 require("public_broker_header", [
     "apcvr_gpu_broker_publish_frame", "apcvr_gpu_broker_acquire_frame",
     "apcvr_gpu_broker_release_frame", "apcvr_gpu_broker_wait_buffer",
