@@ -70,6 +70,8 @@ Last repository reconciliation: 2026-12-08.
 - [x] Complete source integration for WineActivity/JNI ownership, isolated Wine process lifecycle, Vulkan WSI to the WineActivity-owned window, and the OpenXR shared-frame-to-EGL-to-MediaCodec path (source only; build/device verification remains outstanding).
 - [x] Release replaced WineActivity Java Surface wrappers only after the native ANativeWindow handoff, preserving process-local WSI references.
 - [x] Add a Wine Android WSI source guard for the Vulkan Android-surface mapping, graphics queue-family query, isolated process, and host encoder IPC boundary.
+- [x] Wait for WineActivity's asynchronous client TextureView Surface registration before creating a Vulkan Android surface; return surface-lost rather than passing an unready window to the Vulkan loader.
+- [x] Validate OpenXR projection swapchains belong to the submitting session and reject array sizes that exceed the two-eye compositor contract.
 - [x] Add EGL OpenGL ES API binding and monotonic presentation timestamps before MediaCodec input-surface swaps.
 - [x] Add receiver-side keyframe gating and recovery after incomplete/dropped access units (periodic encoder keyframes are used; no reverse keyframe-request channel yet).
 - [x] Add a user-consented Android playback-capture foreground service, AAC encoder/UDP packet sender, Quest AAC decoder, and AudioTrack playback (source only; Android capture policy may exclude Wine game audio and the path is not device-verified).
