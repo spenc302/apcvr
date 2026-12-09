@@ -50,6 +50,7 @@ bool receive_exact(int fd, void* data, size_t size) {
 
 int transact(ApcvrGpuBrokerClient* client, ApcvrGpuIpcMessage& request,
              ApcvrGpuIpcMessage& reply, uint32_t expected_payload_bytes = 0) {
+    if (!client || client->fd < 0) return -ENOTCONN;
     request.magic = APCVR_GPU_IPC_MAGIC;
     request.version = APCVR_GPU_IPC_VERSION;
     request.payload_bytes = 0;
@@ -225,11 +226,19 @@ extern "C" int apcvr_gpu_broker_acquire_frame(
     if (status != 0) return status;
     if (!reply.buffer_id || !reply.frame_id) return -EPROTO;
     int result = apcvr_gpu_buffer_receive_from_socket(client->fd, out_buffer);
-    if (result != 0 || !*out_buffer) return result ? result : -EIO;
+    if (result != 0 || !*out_buffer) {
+        shutdown(client->fd, SHUT_RDWR);
+        close(client->fd);
+        client->fd = -1;
+        return result ? result : -EIO;
+    }
     const int fence = apcvr_gpu_buffer_receive_fence_fd(client->fd);
     if (fence < 0) {
         AHardwareBuffer_release(*out_buffer);
         *out_buffer = nullptr;
+        shutdown(client->fd, SHUT_RDWR);
+        close(client->fd);
+        client->fd = -1;
         return -EPROTO;
     }
     *buffer_id = reply.buffer_id;
