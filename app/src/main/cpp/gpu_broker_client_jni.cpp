@@ -95,6 +95,8 @@ Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeAcquireFrame(
         close(producer_fence_fd);
         return nullptr;
     }
+    // adopt() retained its own reference; release the socket-received reference.
+    AHardwareBuffer_release(hardware);
     uint32_t width = 0, height = 0;
     if (apcvr_gpu_buffer_describe(local_handle, &width, &height) != 0) {
         apcvr_gpu_buffer_release(local_handle);
