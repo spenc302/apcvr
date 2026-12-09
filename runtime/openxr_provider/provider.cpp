@@ -498,13 +498,17 @@ bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
     return true;
 }
 
-bool publish_projection(const XrCompositionLayerProjection* projection)
+bool publish_projection(XrSession session, const XrCompositionLayerProjection* projection)
 {
-    if (!projection || projection->viewCount < 2 || !projection->views ||
+    if (!session || !projection || projection->viewCount < 2 || !projection->views ||
         !map_frame_output()) return false;
 
     const auto& left = projection->views[0];
     const auto& right = projection->views[1];
+    if (!left.subImage.swapchain || !right.subImage.swapchain ||
+        left.subImage.swapchain->session != session ||
+        right.subImage.swapchain->session != session)
+        return false;
     const uint32_t eyeWidth = static_cast<uint32_t>(left.subImage.imageRect.extent.width);
     const uint32_t eyeHeight = static_cast<uint32_t>(left.subImage.imageRect.extent.height);
     if (!eyeWidth || !eyeHeight ||
@@ -935,7 +939,7 @@ XrResult XRAPI_CALL xrEndFrame(XrSession session, const XrFrameEndInfo* info)
             if (info->layers[i] && info->layers[i]->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION)
             {
                 projectionSubmitted = true;
-                framePublished = publish_projection(
+                framePublished = publish_projection(session,
                     reinterpret_cast<const XrCompositionLayerProjection*>(info->layers[i]));
                 break;
             }
