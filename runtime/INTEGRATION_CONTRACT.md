@@ -105,17 +105,24 @@ validated; one client cannot release another client's allocation. The native
 client API is compiled into `libapcvr_runtime.so` so a Wine/FEX Unix-side module
 can dynamically load or link against the C ABI.
 
-This is now a live resource-allocation, cross-process handle-transport, and
-host EGL-import service, but it is not yet the frame producer/consumer path.
-The Windows graphics backend has not been wired to the client API; no frame-slot
-queue or back-pressure exists; and MediaCodec does not yet consume these broker
-buffers. EGL native-fence FD primitives are present, but no end-to-end fence
-messages are handled by the service, and Vulkan external semaphore
-import/export is still absent. The Android Vulkan importer remains a separate
-helper. The EGL import requires the
-render thread's EGL context to be current, and imported GL views must be
-destroyed on that context-owning thread before their broker allocation can be
-released.
+The service now implements a three-entry pending-frame queue with
+producer-completion fence handoff, host frame acquisition, consumer-completion
+fence return, and producer back-pressure before a buffer can be reused. The
+host-side `QuestGpuFrameRenderer` consumes acquired AHardwareBuffers, waits
+on the producer fence in EGL, imports each buffer as a GL texture, composites
+it into the MediaCodec input Surface, and returns a completion fence to the
+producer. This avoids CPU pixel readback in the consumer path; the GLES
+composition into the encoder Surface remains a GPU pass, so it is not literal
+zero-copy.
+
+The remaining gap is now the producer: the Windows OpenXR/DXVK/VKD3D graphics
+path does not yet allocate or publish its rendered images through this client
+protocol. The current OpenXR provider still publishes CPU-readback APCX frames,
+so the new GPU consumer will remain idle until a graphics backend publishes
+broker frames. The Android Vulkan importer remains a separate helper and is
+not yet connected to DXVK/VKD3D. The EGL import requires the render thread's
+EGL context to be current, and imported GL views must be destroyed on that
+context-owning thread before their local reference is released.
 
 ## Remaining graphics work
 
@@ -127,10 +134,10 @@ The following are still required before claiming GPU-direct streaming:
 2. Import the same allocation into the Vulkan device used by DXVK/VKD3D using
    `VK_ANDROID_external_memory_android_hardware_buffer`, with verified
    format/usage support on the Adreno driver.
-3. Extend the control protocol with a frame-slot lifecycle and fence-FD
-   handoff, including back-pressure, ownership, and teardown. Add Vulkan
-   external-semaphore import/export for Vulkan queues. Do not rely on CPU
-   polling or implicit synchronization as a substitute.
+3. Connect the existing frame-slot protocol to the actual Windows graphics
+   producer, and add Vulkan external-semaphore import/export for Vulkan queues.
+   The broker currently uses sync-file FDs for EGL/GL queues; do not treat that
+   as Vulkan queue synchronization.
 4. Implement and advertise `XR_KHR_D3D12_enable` only after a real D3D12
    device/queue/resource path can supply frames to the broker.
 5. Implement and advertise `XR_KHR_vulkan_enable2` only after the Vulkan
@@ -138,9 +145,9 @@ The following are still required before claiming GPU-direct streaming:
    paths are complete.
 6. Retain the current D3D11 CPU readback route as an explicit compatibility
    fallback until its GPU export/import path is implemented and validated.
-7. Route broker-backed images into the MediaCodec input compositor. A GPU
-   shader pass into the encoder surface may still be required; that avoids
-   CPU readback but is not literal zero GPU-copy.
+7. The host MediaCodec compositor is now wired to consume broker frames. The
+   remaining task is to make the Windows graphics producer publish frames and
+   verify the complete producer-to-Quest path.
 
 No D3D12 or Vulkan OpenXR graphics extension is advertised by the current
 provider. This is intentional: reporting an extension without implementing
