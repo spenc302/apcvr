@@ -140,6 +140,27 @@ extern "C" int apcvr_gpu_buffer_release(int64_t handle) {
 #endif
 }
 
+extern "C" int apcvr_gpu_buffer_release_egl(int64_t handle) {
+#if __ANDROID_API__ < 26
+    (void)handle;
+    return -ENOTSUP;
+#else
+    std::lock_guard<std::mutex> lock(g_mutex);
+    const auto it = g_buffers.find(handle);
+    if (it == g_buffers.end()) return -ENOENT;
+    const EGLDisplay display = eglGetCurrentDisplay();
+    auto destroy_image = reinterpret_cast<DestroyImage>(
+        eglGetProcAddress("eglDestroyImageKHR"));
+    if (!it->second->textures.empty() &&
+        (display == EGL_NO_DISPLAY || eglGetCurrentContext() == EGL_NO_CONTEXT))
+        return -EPERM;
+    destroy_imports(*it->second, display, destroy_image);
+    if (it->second->hardware) AHardwareBuffer_release(it->second->hardware);
+    g_buffers.erase(it);
+    return 0;
+#endif
+}
+
 extern "C" AHardwareBuffer* apcvr_gpu_buffer_acquire(int64_t handle) {
 #if __ANDROID_API__ >= 26
     std::lock_guard<std::mutex> lock(g_mutex);
