@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+struct AHardwareBuffer;
+
 #if defined(__cplusplus)
 extern "C" {
 #endif
