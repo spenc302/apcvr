@@ -561,7 +561,7 @@ XrResult XRAPI_CALL xrEnumerateInstanceExtensionProperties(
     const char* layerName, uint32_t capacity, uint32_t* count,
     XrExtensionProperties* properties)
 {
-    if (layerName && layerName[0] != '\\0')
+    if (layerName && layerName[0] != '\0')
         return XR_ERROR_API_LAYER_NOT_PRESENT;
     const std::vector<std::pair<const char*, uint32_t>> extensions = {
         {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_D3D11_enable_SPEC_VERSION}
