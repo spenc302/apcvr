@@ -107,7 +107,9 @@ can dynamically load or link against the C ABI.
 
 The service now implements a three-entry pending-frame queue with
 producer-completion fence handoff, host frame acquisition, consumer-completion
-fence return, and producer back-pressure before a buffer can be reused. The
+fence return, and bounded producer back-pressure before a buffer can be reused.
+The producer wait returns `-EAGAIN` rather than stalling a game indefinitely
+when the consumer is absent or behind. The
 host-side `QuestGpuFrameRenderer` consumes acquired AHardwareBuffers, waits
 on the producer fence in EGL, imports each buffer as a GL texture, composites
 it into the MediaCodec input Surface, and returns a completion fence to the
