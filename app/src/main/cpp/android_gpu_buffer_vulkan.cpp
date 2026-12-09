@@ -57,6 +57,23 @@ apcvr_import_hardware_buffer_to_vulkan(
         hardware_desc.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM)
         return nullptr;
 
+    // The broker currently allocates only sampled/color-output AHardwareBuffers.
+    // Reject usages that cannot be represented by that native allocation rather
+    // than creating a VkImage whose declared usage exceeds the backing buffer.
+    constexpr VkImageUsageFlags kSupportedUsage =
+        VK_IMAGE_USAGE_SAMPLED_BIT |
+        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (usage & ~kSupportedUsage)
+        return nullptr;
+    if ((usage & VK_IMAGE_USAGE_SAMPLED_BIT) &&
+        !(hardware_desc.usage & AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE))
+        return nullptr;
+    if ((usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
+        !(hardware_desc.usage & AHARDWAREBUFFER_USAGE_GPU_COLOR_OUTPUT))
+        return nullptr;
+
     VkExternalMemoryImageCreateInfo external_info{
         VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO};
     external_info.handleTypes =
