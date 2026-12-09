@@ -258,7 +258,7 @@ internal class QuestStereoFrameRenderer(
 
     companion object {
         private const val MAX_FRAME_BYTES = 32 * 1024 * 1024
-        private const val FILE_BYTES = HEADER_BYTES + MAX_FRAME_BYTES
+        private const val FILE_BYTES = 40 + MAX_FRAME_BYTES
         private const val MAX_WIDTH = 4096
         private const val MAX_HEIGHT = 2048
         private const val EGL_RECORDABLE_ANDROID = 0x3142
