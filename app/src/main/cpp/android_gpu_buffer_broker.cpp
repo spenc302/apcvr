@@ -6,6 +6,11 @@
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 
+#include <sys/socket.h>
+#include <unistd.h>
+#include <cerrno>
+#include <cstring>
+
 #include "android_gpu_buffer_broker.h"
 
 #include <cstdint>
@@ -220,4 +225,109 @@ Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeRelease(
 #else
     (void)raw_handle;
 #endif
+}
+
+
+// Native-fence synchronization is deliberately separate from buffer-handle
+// transfer. AHB handles and sync-file FDs must both cross the process boundary.
+extern "C" int apcvr_gpu_buffer_export_egl_fence() {
+    const EGLDisplay display = eglGetCurrentDisplay();
+    if (display == EGL_NO_DISPLAY || eglGetCurrentContext() == EGL_NO_CONTEXT)
+        return -1;
+    auto create_sync = reinterpret_cast<PFNEGLCREATESYNCKHRPROC>(
+        eglGetProcAddress("eglCreateSyncKHR"));
+    auto destroy_sync = reinterpret_cast<PFNEGLDESTROYSYNCKHRPROC>(
+        eglGetProcAddress("eglDestroySyncKHR"));
+    auto dup_fence = reinterpret_cast<PFNEGLDUPNATIVEFENCEFDANDROIDPROC>(
+        eglGetProcAddress("eglDupNativeFenceFDANDROID"));
+    if (!create_sync || !destroy_sync || !dup_fence) return -1;
+
+    glFlush();
+    const EGLint attributes[] = {
+        EGL_SYNC_NATIVE_FENCE_FD_ANDROID, EGL_NO_NATIVE_FENCE_FD_ANDROID,
+        EGL_NONE
+    };
+    EGLSyncKHR sync = create_sync(
+        display, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes);
+    if (sync == EGL_NO_SYNC_KHR) return -1;
+    const int fd = dup_fence(display, sync);
+    destroy_sync(display, sync);
+    return fd;
+}
+
+extern "C" int apcvr_gpu_buffer_wait_egl_fence(int fence_fd) {
+    if (fence_fd < 0) return -1;
+    const EGLDisplay display = eglGetCurrentDisplay();
+    if (display == EGL_NO_DISPLAY || eglGetCurrentContext() == EGL_NO_CONTEXT) {
+        close(fence_fd);
+        return -1;
+    }
+    auto create_sync = reinterpret_cast<PFNEGLCREATESYNCKHRPROC>(
+        eglGetProcAddress("eglCreateSyncKHR"));
+    auto destroy_sync = reinterpret_cast<PFNEGLDESTROYSYNCKHRPROC>(
+        eglGetProcAddress("eglDestroySyncKHR"));
+    auto wait_sync = reinterpret_cast<PFNEGLWAITSYNCKHRPROC>(
+        eglGetProcAddress("eglWaitSyncKHR"));
+    if (!create_sync || !destroy_sync || !wait_sync) {
+        close(fence_fd);
+        return -1;
+    }
+    const EGLint attributes[] = {
+        EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fence_fd, EGL_NONE
+    };
+    EGLSyncKHR sync = create_sync(
+        display, EGL_SYNC_NATIVE_FENCE_ANDROID, attributes);
+    if (sync == EGL_NO_SYNC_KHR) {
+        close(fence_fd);
+        return -1;
+    }
+    // Successful EGL sync creation transfers ownership of fence_fd to EGL.
+    const EGLBoolean waited = wait_sync(display, sync, 0);
+    destroy_sync(display, sync);
+    return waited == EGL_TRUE ? 0 : -1;
+}
+
+extern "C" int apcvr_gpu_buffer_send_fence_fd(int socket_fd, int fence_fd) {
+    if (socket_fd < 0 || fence_fd < 0) return -1;
+    const char marker = 'F';
+    struct iovec io { const_cast<char*>(&marker), sizeof(marker) };
+    alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(int))]{};
+    struct msghdr message{};
+    message.msg_iov = &io;
+    message.msg_iovlen = 1;
+    message.msg_control = control;
+    message.msg_controllen = sizeof(control);
+    struct cmsghdr* cmsg = CMSG_FIRSTHDR(&message);
+    if (!cmsg) return -1;
+    cmsg->cmsg_level = SOL_SOCKET;
+    cmsg->cmsg_type = SCM_RIGHTS;
+    cmsg->cmsg_len = CMSG_LEN(sizeof(int));
+    std::memcpy(CMSG_DATA(cmsg), &fence_fd, sizeof(fence_fd));
+    const ssize_t sent = sendmsg(socket_fd, &message, MSG_NOSIGNAL);
+    return sent == 1 ? 0 : -1;
+}
+
+extern "C" int apcvr_gpu_buffer_receive_fence_fd(int socket_fd) {
+    if (socket_fd < 0) return -1;
+    char marker = 0;
+    struct iovec io { &marker, sizeof(marker) };
+    alignas(struct cmsghdr) char control[CMSG_SPACE(sizeof(int))]{};
+    struct msghdr message{};
+    message.msg_iov = &io;
+    message.msg_iovlen = 1;
+    message.msg_control = control;
+    message.msg_controllen = sizeof(control);
+    const ssize_t received = recvmsg(socket_fd, &message, MSG_CMSG_CLOEXEC);
+    if (received != 1 || marker != 'F' || (message.msg_flags & (MSG_CTRUNC | MSG_TRUNC)))
+        return -1;
+    for (struct cmsghdr* cmsg = CMSG_FIRSTHDR(&message);
+         cmsg != nullptr; cmsg = CMSG_NXTHDR(&message, cmsg)) {
+        if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_RIGHTS &&
+            cmsg->cmsg_len >= CMSG_LEN(sizeof(int))) {
+            int fd = -1;
+            std::memcpy(&fd, CMSG_DATA(cmsg), sizeof(fd));
+            return fd;
+        }
+    }
+    return -1;
 }
