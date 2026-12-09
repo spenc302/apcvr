@@ -5,6 +5,7 @@
 #include <android/log.h>
 
 #include <cerrno>
+#include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
@@ -438,7 +439,12 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeInitializePrefix(
                 std::filesystem::copy_options::overwrite_existing);
         }
         for (const auto& entry : std::filesystem::directory_iterator(dll_source)) {
-            if (!entry.is_regular_file() || entry.path().extension() != ".dll") continue;
+            if (!entry.is_regular_file()) continue;
+            std::string extension = entry.path().extension().string();
+            for (char& value : extension) {
+                value = static_cast<char>(std::tolower(static_cast<unsigned char>(value)));
+            }
+            if (extension != ".dll") continue;
             std::filesystem::copy_file(
                 entry.path(), system32 / entry.path().filename(),
                 std::filesystem::copy_options::overwrite_existing);
