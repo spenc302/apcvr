@@ -150,7 +150,7 @@ internal class AndroidGpuBufferClient(socketPath: String) : AutoCloseable {
 
     companion object {
         init {
-            System.loadLibrary("apcvr_runtime")
+            System.loadLibrary("apcvr_gpu_broker")
         }
 
         @JvmStatic private external fun nativeConnect(socketPath: String): Long
