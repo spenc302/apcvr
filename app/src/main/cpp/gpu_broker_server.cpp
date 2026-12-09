@@ -504,8 +504,12 @@ extern "C" int apcvr_gpu_broker_server_start(const char* socket_path) {
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
     std::strncpy(address.sun_path, socket_path, sizeof(address.sun_path) - 1);
-    if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0 ||
-        chmod(socket_path, 0600) != 0 || listen(listener, 4) != 0) {
+    if (bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
+        const int error = errno;
+        close(listener);
+        return -error;
+    }
+    if (chmod(socket_path, 0600) != 0 || listen(listener, 4) != 0) {
         const int error = errno;
         close(listener);
         unlink(socket_path);
