@@ -124,7 +124,33 @@ public class WineActivity extends Activity
         File prefix = new File( getFilesDir(), "wine-prefix" );
         File loader = new File( bindir, "wine" );
         File temp = new File( getFilesDir(), "tmp" );
+        File prefixSystem32 = new File( prefix, "drive_c/windows/system32" );
         temp.mkdirs();
+
+        // Do not enter Wine with a partially installed prefix. The ARM64EC
+        // loader resolves its FEX BT module from system32; the OpenXR provider
+        // and graphics overrides must be installed in that same Windows view.
+        String[] requiredPrefixModules = new String[] {
+            "libarm64ecfex.dll", "openxr_apcvr.dll", "openxr_apcvr.json",
+            "dxgi.dll", "d3d8.dll", "d3d9.dll", "d3d10.dll",
+            "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll"
+        };
+        if (!loader.canExecute() ||
+            !new File( dlldir, "aarch64-unix/ntdll.so" ).isFile() ||
+            !new File( dlldir, "aarch64-unix/wineandroid.so" ).isFile() ||
+            !new File( dlldir, "aarch64-windows/wineandroid.drv" ).isFile())
+        {
+            finishWine( "The Android/Bionic Wine runtime is incomplete." );
+            return;
+        }
+        for (String module : requiredPrefixModules)
+        {
+            if (!new File( prefixSystem32, module ).isFile())
+            {
+                finishWine( "Wine prefix is missing required module: " + module );
+                return;
+            }
+        }
 
         String locale = Locale.getDefault().getLanguage() + "_" +
             Locale.getDefault().getCountry() + ".UTF-8";
