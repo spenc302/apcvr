@@ -30,6 +30,7 @@ paths = {
     "gpu_client_api": root / "app/src/main/cpp/gpu_broker_client.h",
     "gpu_client_kotlin": root / "app/src/main/java/com/androidvrhost/windows/AndroidGpuBufferClient.kt",
     "gpu_renderer": root / "app/src/main/java/com/androidvrhost/windows/QuestGpuFrameRenderer.kt",
+    "stereo_renderer": root / "app/src/main/java/com/androidvrhost/windows/QuestStereoFrameRenderer.kt",
     "video_encoder": root / "app/src/main/java/com/androidvrhost/windows/QuestVideoEncoder.kt",
 }
 for name, path in paths.items():
@@ -143,6 +144,12 @@ for label, fragment in (
     ("gpu_renderer", "eglSwapBuffers"),
     ("gpu_renderer", "waitForProducer"),
     ("gpu_renderer", "releaseToProducer"),
+    ("stereo_renderer", "gpuSocketPath"),
+    ("stereo_renderer", "gpuClient?.acquireFrame()"),
+    ("stereo_renderer", "frame.waitForProducer()"),
+    ("stereo_renderer", "APCX"),
+    ("main", "gpuBrokerSocket"),
+    ("main", "startStereoFrameInput"),
     ("video_encoder", "startGpuFrameInput"),
     ("gpu_client_api", "apcvr_gpu_broker_import_buffer"),
     ("bridge", "apcvr_gpu_broker_server_start"),
