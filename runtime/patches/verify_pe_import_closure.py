@@ -41,7 +41,7 @@ for consumer in consumers:
         raise SystemExit(f"llvm-objdump failed for {consumer.name}: {result.stderr.strip()}")
     imports = {
         name.strip().casefold()
-        for name in re.findall(r"DLL Name:\\s*([^\\r\\n]+)", result.stdout)
+        for name in re.findall(r"DLL Name:\s*([^\r\n]+)", result.stdout)
     }
     for imported in imports:
         if imported in available:
@@ -51,7 +51,7 @@ for consumer in consumers:
         missing.append((consumer.name, imported))
 
 if missing:
-    details = "\\n".join(f"  {consumer} -> {dependency}" for consumer, dependency in missing)
-    raise SystemExit("Unresolved PE imports in APCVR runtime bundle:\\n" + details)
+    details = "\n".join(f"  {consumer} -> {dependency}" for consumer, dependency in missing)
+    raise SystemExit("Unresolved PE imports in APCVR runtime bundle:\n" + details)
 
 print(f"PE import closure is present for {len(consumers)} bundled DLLs.")
