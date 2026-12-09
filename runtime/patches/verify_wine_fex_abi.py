@@ -19,9 +19,11 @@ wow64_loader_patch = wine / "android/patches/dlls_wow64_syscall_c.patch"
 fex_def = fex / "Source/Windows/ARM64EC/libarm64ecfex.def"
 fex_module = fex / "Source/Windows/ARM64EC/Module.cpp"
 fex_cmake = fex / "Source/Windows/ARM64EC/CMakeLists.txt"
+wow64_def = fex / "Source/Windows/WOW64/libwow64fex.def"
+wow64_cmake = fex / "Source/Windows/WOW64/CMakeLists.txt"
 
 for path in (signal, spec, loader, wine_loader, wine_build, arm64ec_loader_patch,
-              wow64_loader_patch, fex_def, fex_module, fex_cmake):
+              wow64_loader_patch, fex_def, fex_module, fex_cmake, wow64_def, wow64_cmake):
     if not path.is_file():
         raise SystemExit(f"Required Wine/FEX ABI source is missing: {path}")
 
@@ -35,6 +37,8 @@ arm64ec_patch_text = arm64ec_loader_patch.read_text()
 wow64_patch_text = wow64_loader_patch.read_text()
 module_text = fex_module.read_text()
 cmake_text = fex_cmake.read_text()
+wow64_def_text = wow64_def.read_text()
+wow64_cmake_text = wow64_cmake.read_text()
 
 wine_callbacks = set(re.findall(r"GET_PTR\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", signal_text))
 fex_exports = set()
@@ -80,6 +84,8 @@ if "dlls_ntdll_loader_c.patch" not in wine_build_text:
     raise SystemExit("Wine build helper does not apply the ARM64EC FEX loader patch.")
 if "libwow64fex.dll" not in wow64_patch_text or "dlls_wow64_syscall_c.patch" not in wine_build_text:
     raise SystemExit("Wine's optional WoW64 loader patch is missing from the pinned build.")
+if "LIBRARY libwow64fex.dll" not in wow64_def_text or "add_library(wow64fex SHARED" not in wow64_cmake_text:
+    raise SystemExit("Pinned FEX WoW64 module does not match Wine's expected DLL name.")
 
 machine_path = re.search(
     r"case IMAGE_FILE_MACHINE_AMD64:\s*#ifdef __aarch64__\s*return \"/aarch64-windows\";\s*#else\s*return \"/x86_64-windows\";\s*#endif",
