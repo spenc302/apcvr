@@ -130,6 +130,7 @@ public class WineActivity extends Activity
             Locale.getDefault().getCountry() + ".UTF-8";
         HashMap<String,String> env = new HashMap<String,String>();
         env.put( "WINELOADER", loader.toString() );
+        env.put( "WINESERVER", new File( bindir, "wineserver" ).toString() );
         env.put( "WINEPREFIX", prefix.toString() );
         File unixDllDir = new File( dlldir, "aarch64-unix" );
         File windowsDllDir = new File( dlldir, "aarch64-windows" );
