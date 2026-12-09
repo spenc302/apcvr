@@ -1048,8 +1048,10 @@ XrResult XRAPI_CALL xrCreateSwapchain(
     if (!session || !info || !output || info->type != XR_TYPE_SWAPCHAIN_CREATE_INFO)
         return XR_ERROR_VALIDATION_FAILURE;
     if (info->format != DXGI_FORMAT_R8G8B8A8_UNORM ||
-        info->width > kMaxEyeDimension || info->height > kMaxEyeDimension ||
-        info->arraySize == 0 || info->sampleCount != 1)
+        info->width < 2 || info->width > kMaxEyeDimension ||
+        info->height < 2 || info->height > kMaxEyeDimension ||
+        info->arraySize == 0 || info->mipCount != 1 ||
+        info->faceCount != 1 || info->sampleCount != 1)
         return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
 
     auto swapchain = std::make_unique<XrSwapchain_T>();
