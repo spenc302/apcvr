@@ -51,8 +51,9 @@ bool read_exact(int fd, void* output, size_t bytes) {
     while (bytes) {
         struct pollfd ready { fd, POLLIN, 0 };
         const int polled = poll(&ready, 1, 2000);
-        if (polled <= 0) {
-            if (polled < 0 && errno == EINTR) continue;
+        if (polled == 0) continue;
+        if (polled < 0) {
+            if (errno == EINTR) continue;
             return false;
         }
         const ssize_t count = recv(fd, cursor, bytes, 0);
@@ -149,7 +150,7 @@ int wait_until_buffer_reusable(uint64_t buffer_id) {
             bool pending = false;
             for (const auto& frame : g_pending_frames)
                 if (frame.buffer_id == buffer_id) { pending = true; break; }
-            if (pending) {
+            if (pending || g_pending_frames.size() >= kMaxPendingFrames) {
                 g_frames_changed.wait_for(lock, std::chrono::milliseconds(250));
                 continue;
             }
@@ -165,14 +166,17 @@ int wait_until_buffer_reusable(uint64_t buffer_id) {
         }
 
         struct pollfd descriptor { fence_to_wait, POLLIN, 0 };
-        int ready;
-        do {
-            ready = poll(&descriptor, 1, 10000);
-        } while (ready < 0 && errno == EINTR);
+        int ready = 0;
+        while (g_running.load(std::memory_order_acquire)) {
+            ready = poll(&descriptor, 1, 250);
+            if (ready > 0 || (ready < 0 && errno != EINTR)) break;
+        }
         const int poll_error = ready < 0 ? errno : 0;
         close(fence_to_wait);
-        if (ready == 0) return -ETIMEDOUT;
+        if (!g_running.load(std::memory_order_acquire)) return -ECANCELED;
         if (ready < 0) return -poll_error;
+        if (ready == 0) continue;
+        if (!(descriptor.revents & POLLIN)) return -EIO;
 
         std::lock_guard<std::mutex> lock(g_frames_mutex);
         const auto it = g_in_flight_frames.find(buffer_id);
@@ -191,9 +195,9 @@ void serve_client(int client) {
     if (!valid_peer(client)) return;
     std::vector<uint64_t> owned_buffers;
     auto cleanup = [&] {
+        drop_client_frames(client, owned_buffers);
         for (uint64_t id : owned_buffers)
             apcvr_gpu_buffer_release(static_cast<int64_t>(id));
-        drop_client_frames(client, owned_buffers);
         owned_buffers.clear();
     };
     while (g_running.load(std::memory_order_acquire)) {
@@ -431,6 +435,10 @@ void server_loop(int listener) {
         }
         {
             std::lock_guard<std::mutex> clients_lock(g_clients_mutex);
+            if (g_client_threads.size() >= 64) {
+                close(client);
+                continue;
+            }
             g_client_fds.push_back(client);
             try {
                 g_client_threads.emplace_back([client] {
