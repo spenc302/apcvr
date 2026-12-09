@@ -263,7 +263,13 @@ class MainActivity : Activity() {
                     "Could not initialize the stereo video encoder."
                 }
                 val framePath = File(defaultRuntime, "openxr-frame.bin").absolutePath
-                frameInputReady = QuestVideoEncoder.startStereoFrameInput(framePath)
+                val gpuBrokerSocket = File(
+                    File(defaultRuntime.parentFile, "tmp"),
+                    "apcvr-gpu.sock"
+                ).absolutePath
+                frameInputReady = QuestVideoEncoder.startStereoFrameInput(
+                    framePath, gpuBrokerSocket
+                )
                 if (!frameInputReady) {
                     startupError = QuestVideoEncoder.testPatternError
                         ?: "Could not initialize the OpenXR shared-frame input."
