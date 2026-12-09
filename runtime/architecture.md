@@ -44,8 +44,9 @@ environment and ABI transitions. This avoids running an entire x86-64 Linux
 Wine distribution under a second Linux emulator.
 
 The AArch64 WoW64 module is a distinct 32-bit x86 compatibility path. It is
-not required for the initial x86-64 game target and is treated as experimental
-until a real 32-bit application is validated end-to-end.
+packaged because the pinned Wine loader selects it when a 32-bit process is
+started, but it remains experimental and does not imply validated 32-bit game
+support until a real application is exercised end-to-end.
 
 A source-level ABI guard now compares the pinned Wine ARM64EC signal-handler
 callback set with the pinned FEX module's PE exports, checks Wine's syscall
