@@ -57,7 +57,8 @@ internal class QuestGpuFrameRenderer(
         val active = worker
         worker = null
         if (active != null && active !== Thread.currentThread()) {
-            try { active.join(1500) } catch (_: InterruptedException) {
+            active.interrupt()
+            try { active.join(3000) } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             }
         }
