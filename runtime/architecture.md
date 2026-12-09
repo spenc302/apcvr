@@ -47,6 +47,14 @@ The AArch64 WoW64 module is a distinct 32-bit x86 compatibility path. It is
 not required for the initial x86-64 game target and is treated as experimental
 until a real 32-bit application is validated end-to-end.
 
+A source-level ABI guard now compares the pinned Wine ARM64EC signal-handler
+callback set with the pinned FEX module's PE exports, checks Wine's syscall
+dispatcher contract, confirms the ARM64EC build target, and checks that the
+Android build applies the AMD64-to-AArch64 Windows DLL search-path adjustment.
+This catches source/API drift before the FEX build is attempted. It does not
+prove binary compatibility: the resulting DLLs still need to be built, loaded
+by Wine, and exercised with an x86-64 Windows smoke program.
+
 ## Quest tracking and input IPC
 
 The Quest app sends headset orientation and position, both controller poses,
@@ -66,6 +74,14 @@ loads the Windows-format ARM64EC DXVK DLLs through its standard DLL loading and
 override rules. The Windows-format DXVK code reaches the native ARM64
 Wine/Vulkan side through supported Wine interfaces.
 
+The pinned graphics build stages the public DXVK and VKD3D-Proton
+Direct3D DLLs plus any additional helper DLLs emitted by those projects. The
+runtime bundle preserves those helper files, and prefix initialization copies
+the complete staged DLL set into Wine's system32 directory so dependent PE
+imports can resolve beside the game-facing entry points. The runtime still
+requires an import-closure check against the built Wine DLL set and a real
+Wine load smoke test.
+
 The Quest-side OpenXR client has its own Android OpenXR runtime, two eye
 swapchains, and a video compositor. It accepts a mono mirror or an encoded
 side-by-side stereo frame and samples the corresponding half for each eye.
@@ -80,13 +96,18 @@ The runtime manifest is copied beside the DLL into the Wine prefix and
 registered at `HKLM\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime`.
 
 At `xrEndFrame`, the provider copies the two released D3D11 eye images into a
-side-by-side RGBA shared frame file. The Android EGL frame renderer consumes
-that file and submits new frames to the existing MediaCodec input surface.
-This is an initial D3D11-only implementation. It uses CPU readback and may
-be a significant performance bottleneck; it is not a low-latency GPU interop
-path. D3D12 and Vulkan OpenXR graphics bindings, additional OpenXR extensions,
-and broader game compatibility remain unimplemented. All provider and frame
-transport changes are source-only and have not been built or device-verified.
+side-by-side RGBA shared frame file. Readback staging textures are cached per
+swapchain image and array slice instead of being allocated for every eye on
+every frame. The phone-side native bridge maps the APCX file read-only and
+uses acquire-ordered sequence reads plus a second sequence check before
+copying a stable frame into a direct ByteBuffer. The EGL renderer uploads that
+buffer to a GLES texture and submits it to the existing MediaCodec input
+surface. This is an initial D3D11-only implementation. It still performs
+synchronous CPU readback and a CPU copy, so it may be a significant performance
+bottleneck; it is not a low-latency GPU interop path. D3D12 and Vulkan OpenXR
+graphics bindings, additional OpenXR extensions, and broader game
+compatibility remain unimplemented. All provider and frame transport changes
+are source-only and have not been built or device-verified.
 
 The Android-native WSI work in the DXVK fork is not the primary Quest
 presentation path. The Windows ARM64EC DXVK DLLs use Wine's Android Vulkan
@@ -169,11 +190,13 @@ the isolated process by PID/name. Once it exits or reports a startup failure,
 the host requests wineserver shutdown and stops the Quest stream. This source
 lifecycle integration has not yet been built or exercised on device.
 
-The encoder surface must be treated as an external producer surface with
-explicit ownership. Verify Vulkan surface support. If direct presentation is
-unavailable, implement a GPU copy/interop stage into a Vulkan-presentable
-Android surface or a GLES/EGL path. Never assume that a MediaCodec input
-surface is automatically a valid Vulkan swapchain target.
+The encoder surface belongs only to the main phone-host process. Wine's
+Android Vulkan WSI obtains the WineActivity-owned native window inside the
+isolated `:wine` process and presents there; it never receives the host
+MediaCodec pointer. The Quest output path is separate: the Windows OpenXR
+provider writes eye images to the shared APCX file, and the host EGL renderer
+submits them to MediaCodec. Never assume that a MediaCodec input surface is
+automatically a valid Vulkan swapchain target.
 
 ## Legacy implementation
 
