@@ -408,6 +408,28 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
     return 0;
 }
 
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_winehq_wine_WineActivity_nativeStartGpuBroker(
+    JNIEnv* env, jobject /* thiz */, jstring temp_directory) {
+    if (!temp_directory) return nullptr;
+    UtfChars chars(env, temp_directory);
+    if (!chars.get()) return nullptr;
+    const std::string socket_path = join_path(chars.get(), "apcvr-gpu.sock");
+    const int result = apcvr_gpu_broker_server_start(socket_path.c_str());
+    if (result != 0) {
+        __android_log_print(ANDROID_LOG_ERROR, kTag,
+                            "Could not start GPU broker: %d", result);
+        return nullptr;
+    }
+    return env->NewStringUTF(socket_path.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_winehq_wine_WineActivity_nativeStopGpuBroker(
+    JNIEnv*, jobject /* thiz */) {
+    apcvr_gpu_broker_server_stop();
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetNativeLibraryDirectory(
     JNIEnv* env, jobject /* thiz */, jstring path) {
