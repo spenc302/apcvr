@@ -40,7 +40,7 @@ if not isinstance(required, list) or not required:
     raise SystemExit("Runtime manifest required_files list is missing")
 missing = [name for name in required if not (bundle / name).is_file()]
 if missing:
-    raise SystemExit("Runtime bundle is incomplete:\\n  " + "\\n  ".join(missing))
+    raise SystemExit("Runtime bundle is incomplete:\n  " + "\n  ".join(missing))
 
 openxr_manifest = json.loads((bundle / "lib/apcvr-dlls/openxr_apcvr.json").read_text())
 if openxr_manifest.get("runtime", {}).get("library_path") != "openxr_apcvr.dll":
@@ -51,7 +51,7 @@ def pe_format(path: Path) -> str:
         [objdump, "--file-headers", str(path)],
         check=True, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
-    match = re.search(r"file format\\s+([^\\s]+)", result.stdout)
+    match = re.search(r"file format\s+([^\s]+)", result.stdout)
     if not match:
         raise SystemExit(f"Could not determine PE machine format: {path}")
     return match.group(1).lower()
