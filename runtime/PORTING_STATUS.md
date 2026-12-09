@@ -14,7 +14,7 @@ Last repository reconciliation: 2026-12-08.
 - [x] Add an Android/Bionic Wine build scaffold using the upstream ARM64EC build scripts.
 - [x] Make Wine source integration fail early when a required pinned patch cannot be applied, while recognizing APCVR's equivalent ARM64EC PE-path fix.
 - [x] Add a separate x86_64/ARM64 cross-build script and manual workflow for FEX PE modules.
-- [x] Add a pinned-source Wine/FEX ABI guard that compares Wine's ARM64EC BT callbacks, FEX exports, Wine syscall-dispatcher contract, ARM64EC/WoW64 module names, loader patches, and architecture flags (source check authored; not executed).
+- [x] Add a pinned-source Wine/FEX ABI guard that compares Wine's ARM64EC BT callback exports and function-pointer return types against FEX BTInterface, the Wine syscall-dispatcher contract, ARM64EC/WoW64 module names, loader patches, and architecture flags (source check authored; not executed).
 - [x] Add a minimal Android JNI host library, shared-frame IPC boundary, basic launcher UI, and isolated WineActivity integration.
 - [x] Add JNI Wine process launch/stop/status lifecycle and prefix initialization (requires a complete runtime bundle; game launch remains unvalidated).
 - [x] Add an experimental Wine Android Vulkan WSI source patch mapping Win32 surfaces to Android native windows.
