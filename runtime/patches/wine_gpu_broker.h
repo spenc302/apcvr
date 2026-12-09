@@ -9,6 +9,10 @@ extern "C" {
 
 /* Wine Unix-side lifetime wrapper around libapcvr_gpu_broker.so. */
 int apcvr_wine_gpu_broker_init(void);
+VkResult apcvr_wine_gpu_broker_create_device(
+    PFN_vkCreateDevice next, VkPhysicalDevice physical_device,
+    const VkDeviceCreateInfo* create_info,
+    const VkAllocationCallbacks* allocator, VkDevice* out_device);
 void apcvr_wine_gpu_broker_shutdown(void);
 ApcvrGpuBrokerClient* apcvr_wine_gpu_broker_client(void);
 
