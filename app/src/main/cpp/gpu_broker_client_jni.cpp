@@ -73,10 +73,10 @@ Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeImportAsTexture(
     return apcvr_gpu_buffer_import_as_texture(static_cast<int64_t>(local_handle));
 }
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jint JNICALL
 Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeReleaseBuffer(
     JNIEnv*, jclass, jlong local_handle) {
-    apcvr_gpu_buffer_release_egl(static_cast<int64_t>(local_handle));
+    return apcvr_gpu_buffer_release_egl(static_cast<int64_t>(local_handle));
 }
 
 extern "C" JNIEXPORT void JNICALL
