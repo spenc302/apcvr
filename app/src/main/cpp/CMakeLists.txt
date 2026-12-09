@@ -6,6 +6,7 @@ add_library(apcvr_runtime SHARED
     android_gpu_buffer_broker.cpp
     gpu_broker_server.cpp
     gpu_broker_client.cpp
+    gpu_broker_client_jni.cpp
     android_gpu_buffer_vulkan.cpp
 )
 target_compile_features(apcvr_runtime PRIVATE cxx_std_17)
