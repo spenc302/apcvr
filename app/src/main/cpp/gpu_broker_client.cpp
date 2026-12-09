@@ -163,6 +163,23 @@ extern "C" int apcvr_gpu_broker_allocate_rgba8(
     return 0;
 }
 
+extern "C" int apcvr_gpu_broker_import_buffer(
+    ApcvrGpuBrokerClient* client, uint64_t buffer_id,
+    AHardwareBuffer** out_buffer) {
+    if (!client || !buffer_id || !out_buffer) return -EINVAL;
+    *out_buffer = nullptr;
+    std::lock_guard<std::mutex> lock(client->mutex);
+    ApcvrGpuIpcMessage request{};
+    request.type = APCVR_GPU_IPC_IMPORT_BUFFER;
+    request.buffer_id = buffer_id;
+    ApcvrGpuIpcMessage reply{};
+    const int result = transact(client, request, reply);
+    if (result != 0) return result;
+    const int received = apcvr_gpu_buffer_receive_from_socket(client->fd, out_buffer);
+    if (received != 0 || !*out_buffer) return received ? received : -EIO;
+    return 0;
+}
+
 extern "C" int apcvr_gpu_broker_release_buffer(
     ApcvrGpuBrokerClient* client, uint64_t buffer_id) {
     if (!client || !buffer_id) return -EINVAL;
