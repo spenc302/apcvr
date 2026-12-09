@@ -90,6 +90,7 @@ internal class AndroidGpuBufferClient(socketPath: String) : AutoCloseable {
     ) : AutoCloseable {
         private var texture = 0
         private var released = false
+        private var closed = false
 
         fun waitForProducer() {
             check(producerFenceFd >= 0) { "Producer fence was already consumed" }
@@ -118,16 +119,21 @@ internal class AndroidGpuBufferClient(socketPath: String) : AutoCloseable {
         }
 
         override fun close() {
-            if (released) return
-            if (producerFenceFd >= 0) waitForProducer()
-            val fence = nativeExportCompletionFence()
-            check(fence >= 0) { "Could not export a frame-release fence" }
-            val result = nativeReleaseFrame(client, bufferId, frameId, fence)
-            check(result == 0) { "Could not return the frame slot to the producer: $result" }
-            released = true
+            if (closed) return
+            if (!released) {
+                if (producerFenceFd >= 0) waitForProducer()
+                val fence = nativeExportCompletionFence()
+                check(fence >= 0) { "Could not export a frame-release fence" }
+                val result = nativeReleaseFrame(client, bufferId, frameId, fence)
+                check(result == 0) {
+                    "Could not return the frame slot to the producer: $result"
+                }
+                released = true
+            }
             check(nativeReleaseBuffer(localHandle) == 0) {
                 "Frame image must be released on its EGL context-owning thread"
             }
+            closed = true
         }
     }
 
