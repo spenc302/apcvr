@@ -98,8 +98,11 @@ object Win32CoreBridge {
             val brokerSocket = filesDirectory?.let {
                 File(File(it, "tmp"), "apcvr-gpu.sock")
             }
-            if (brokerSocket == null ||
-                !QuestVideoEncoder.startGpuFrameInput(brokerSocket.absolutePath)) {
+            val frameFile = runtime?.let { File(it, "openxr-frame.bin") }
+            if (brokerSocket == null || frameFile == null ||
+                !QuestVideoEncoder.startStereoFrameInput(
+                    frameFile.absolutePath, brokerSocket.absolutePath
+                )) {
                 nativeStopGame()
                 QuestVideoEncoder.stop()
                 return -5
