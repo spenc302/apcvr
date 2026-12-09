@@ -211,7 +211,8 @@ void serve_client(int client) {
             ApcvrGpuIpcMessage reply = make_reply(request, 0);
             reply.payload_bytes = sizeof(ApcvrGpuIpcHelloReply);
             const ApcvrGpuIpcHelloReply capabilities{
-                APCVR_GPU_IPC_CAP_AHARDWAREBUFFER,
+                APCVR_GPU_IPC_CAP_AHARDWAREBUFFER |
+                    APCVR_GPU_IPC_CAP_SYNC_FILE_FD,
                 4096, 4096
             };
             if (!write_exact(client, &reply, sizeof(reply)) ||
