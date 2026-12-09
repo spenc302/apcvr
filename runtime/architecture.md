@@ -97,6 +97,17 @@ the headset. Quest tracking is read from the existing 29-float shared mapping.
 The runtime manifest is copied beside the DLL into the Wine prefix and
 registered at `HKLM\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime`.
 
+The ARM64EC translation module is staged by FEX as
+`libarm64ecfex.dll`. Wine's pinned ARM64EC loader patch selects that exact
+module from `C:\\windows\\system32\\libarm64ecfex.dll`; prefix setup
+copies the FEX DLL into that location and writes the matching
+`HKLM\\Software\\Microsoft\\Wow64\\amd64` value. The optional
+`libwow64fex.dll` is staged separately for the experimental 32-bit path.
+The source ABI guard compares Wine's BT callback declarations and module
+selection with FEX's export definition and Wine syscall-dispatcher contract.
+A post-link guard checks the actual ARM64EC PE export table. These checks are
+wired into the source build scripts but have deliberately not been run yet.
+
 At `xrEndFrame`, the provider copies the two released D3D11 eye images into a
 side-by-side RGBA shared frame file. Readback staging textures are cached per
 swapchain image and array slice instead of being allocated for every eye on
