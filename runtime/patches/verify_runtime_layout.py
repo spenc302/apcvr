@@ -27,7 +27,7 @@ required_dlls = (
     "libarm64ecfex.dll", "libwow64fex.dll",
     "dxgi.dll", "d3d8.dll", "d3d9.dll", "d3d10.dll",
     "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll",
-    "openxr_apcvr.dll",
+    "openxr_apcvr.dll", "openxr_apcvr.json",
 )
 for name in ("bundle", "prefix_script", "bridge", "main"):
     content = src[name]
