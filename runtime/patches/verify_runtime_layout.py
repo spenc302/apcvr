@@ -114,7 +114,7 @@ for label, fragment in (
     ("gpu_ipc", "APCVR_GPU_IPC_ACQUIRE_FRAME"),
     ("gpu_ipc", "APCVR_GPU_IPC_RELEASE_FRAME"),
     ("gpu_ipc", "APCVR_GPU_IPC_WAIT_BUFFER"),
-    ("gpu_ipc", "sizeof(ApcvrGpuIpcMessage) == 44"),
+    ("gpu_ipc", "sizeof(ApcvrGpuIpcMessage) == 48"),
     ("gpu_server", "SO_PEERCRED"),
     ("gpu_server", "apcvr_gpu_buffer_send_to_socket"),
     ("gpu_server", "APCVR_GPU_IPC_RELEASE_BUFFER"),
