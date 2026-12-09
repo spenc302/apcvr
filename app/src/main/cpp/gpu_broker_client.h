@@ -23,6 +23,9 @@ void apcvr_gpu_broker_disconnect(ApcvrGpuBrokerClient* client);
 int apcvr_gpu_broker_allocate_rgba8(
     ApcvrGpuBrokerClient* client, uint32_t width, uint32_t height,
     uint64_t* buffer_id, AHardwareBuffer** out_buffer);
+int apcvr_gpu_broker_import_buffer(
+    ApcvrGpuBrokerClient* client, uint64_t buffer_id,
+    AHardwareBuffer** out_buffer);
 int apcvr_gpu_broker_release_buffer(
     ApcvrGpuBrokerClient* client, uint64_t buffer_id);
 
