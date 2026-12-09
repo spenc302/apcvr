@@ -152,7 +152,7 @@ class MainActivity : Activity() {
         })
 
         content.addView(TextView(this).apply {
-            text = "APCVR now includes an experimental phone-side Windows OpenXR D3D11 runtime source path. It exposes stereo swapchains, Quest pose/actions and haptics, and publishes side-by-side frames to the phone encoder through a shared frame file. D3D11 CPU readback is a prototype bottleneck; D3D12/Vulkan bindings and device validation remain outstanding."
+            text = "APCVR includes an experimental phone-side Windows OpenXR D3D11 runtime. Its current producer still publishes side-by-side frames through the APCX CPU-readback fallback. A cross-process AHardwareBuffer/fence broker and host EGL-to-MediaCodec GPU consumer are now wired, and Wine Vulkan loads the broker C ABI; the game swapchain producer hook is still outstanding. D3D12/Vulkan OpenXR bindings and device validation remain outstanding."
             textSize = 13f
         }, params())
 
