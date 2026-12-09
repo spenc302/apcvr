@@ -83,7 +83,7 @@ ApcvrGpuIpcMessage make_reply(const ApcvrGpuIpcMessage& request,
 }
 
 void serve_client(int client) {
-    if (!valid_peer(client)) return;
+    if (!valid_peer(client)) break;
     std::vector<uint64_t> owned_buffers;
     auto cleanup = [&] {
         for (uint64_t id : owned_buffers)
@@ -154,6 +154,7 @@ void serve_client(int client) {
         const auto reply = make_reply(request, -ENOTSUP);
         if (!write_exact(client, &reply, sizeof(reply))) return;
     }
+    cleanup();
 }
 
 void server_loop(int listener) {
