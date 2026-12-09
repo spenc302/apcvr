@@ -101,9 +101,8 @@ void serve_client(int client) {
             ApcvrGpuIpcMessage reply = make_reply(request, 0);
             reply.payload_bytes = sizeof(ApcvrGpuIpcHelloReply);
             const ApcvrGpuIpcHelloReply capabilities{
-                APCVR_GPU_IPC_CAP_AHARDWAREBUFFER |
-                    APCVR_GPU_IPC_CAP_SYNC_FILE_FD,
-                8192, 8192
+                APCVR_GPU_IPC_CAP_AHARDWAREBUFFER,
+                4096, 4096
             };
             if (!write_exact(client, &reply, sizeof(reply)) ||
                 !write_exact(client, &capabilities, sizeof(capabilities))) break;
@@ -112,7 +111,8 @@ void serve_client(int client) {
 
         if (request.type == APCVR_GPU_IPC_ALLOCATE_RGBA8) {
             if (!request.width || !request.height ||
-                request.width > 8192 || request.height > 8192) {
+                request.width > 4096 || request.height > 4096 ||
+                static_cast<uint64_t>(request.width) * request.height > 16777216u) {
                 const auto reply = make_reply(request, -EINVAL);
                 if (!write_exact(client, &reply, sizeof(reply))) break;
                 continue;
