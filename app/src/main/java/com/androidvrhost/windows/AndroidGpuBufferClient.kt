@@ -52,11 +52,6 @@ internal class AndroidGpuBufferClient(socketPath: String) : AutoCloseable {
         )
     }
 
-    fun waitUntilBufferReusable(bufferId: Long): Int {
-        check(client != 0L) { "GPU broker client is disconnected" }
-        return nativeWaitBuffer(client, bufferId)
-    }
-
     override fun close() {
         val active = client
         if (active == 0L) return
@@ -166,7 +161,6 @@ internal class AndroidGpuBufferClient(socketPath: String) : AutoCloseable {
         @JvmStatic private external fun nativeReleaseFrame(
             client: Long, bufferId: Long, frameId: Long, consumerFenceFd: Int
         ): Int
-        @JvmStatic private external fun nativeWaitBuffer(client: Long, bufferId: Long): Int
         @JvmStatic private external fun nativeDisconnect(client: Long)
     }
 }
