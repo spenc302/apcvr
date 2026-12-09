@@ -85,7 +85,11 @@ bool write_exact(int fd, const void* input, size_t bytes) {
 
 bool valid_peer(int fd) {
 #if defined(SO_PEERCRED)
-    struct ucred credentials {};
+    struct {
+        pid_t pid;
+        uid_t uid;
+        gid_t gid;
+    } credentials {};
     socklen_t size = sizeof(credentials);
     return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &size) == 0 &&
            credentials.uid == getuid();
