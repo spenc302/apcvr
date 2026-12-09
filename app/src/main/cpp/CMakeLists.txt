@@ -4,6 +4,7 @@ project(apcvr_runtime LANGUAGES CXX)
 add_library(apcvr_runtime SHARED
     runtime_bridge.cpp
     android_gpu_buffer_broker.cpp
+    gpu_broker_server.cpp
     android_gpu_buffer_vulkan.cpp
 )
 target_compile_features(apcvr_runtime PRIVATE cxx_std_17)
