@@ -679,6 +679,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeReadOpenXrFrame(
     std::memcpy(output + sizeof(width), &height, sizeof(height));
     std::memcpy(output + 8, pixels, byte_count);
 
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
     const uint32_t after = __atomic_load_n(&header->sequence, __ATOMIC_ACQUIRE);
     if (before != after || (after & 1u)) return 0;
 
