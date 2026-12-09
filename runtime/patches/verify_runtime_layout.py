@@ -73,6 +73,8 @@ for label, fragment in (
     ("main", 'JSONObject(manifestFile.readText())'),
     ("main", 'manifest.optString("windows_abi") == "ARM64EC"'),
     ("main", 'manifest.getJSONArray("required_files")'),
+    ("main", 'manifest.getJSONArray(\n                "required_android_native_libraries"'),
+    ("main", 'File(nativeLibraryDirectory, it).isFile'),
     ("main", 'apcvr-runtime-backup'),
     ("wine_activity", 'requiredPrefixModules'),
     ("wine_activity", '"libarm64ecfex.dll"'),
