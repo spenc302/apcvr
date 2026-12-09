@@ -39,6 +39,10 @@ internal class AndroidGpuBufferClient(socketPath: String) : AutoCloseable {
     fun acquireFrame(): AcquiredFrame? {
         check(client != 0L) { "GPU broker client is disconnected" }
         val values = nativeAcquireFrame(client) ?: return null
+        if (values.size == 1) {
+            if (values[0] == -11L) return null // EAGAIN: no frame is ready yet.
+            error("GPU broker frame acquisition failed: ${values[0]}")
+        }
         check(values.size == 6 && values[2] != 0L && values[3] >= 0L) {
             "GPU broker returned invalid frame metadata"
         }
