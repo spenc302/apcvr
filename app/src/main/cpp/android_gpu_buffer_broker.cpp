@@ -280,25 +280,8 @@ Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeImportAsTexture(
 extern "C" JNIEXPORT void JNICALL
 Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeRelease(
     JNIEnv*, jclass, jlong raw_handle) {
-#if __ANDROID_API__ >= 26
-    const int64_t handle = static_cast<int64_t>(raw_handle);
-    std::lock_guard<std::mutex> lock(g_mutex);
-    const auto it = g_buffers.find(handle);
-    if (it == g_buffers.end()) return;
-
-    Buffer& buffer = *it->second;
-    const EGLDisplay display = eglGetCurrentDisplay();
-    auto destroy_image = reinterpret_cast<DestroyImage>(
-        eglGetProcAddress("eglDestroyImageKHR"));
-    // Release must run on the EGL render thread while its context is current.
-    destroy_imports(buffer, display, destroy_image);
-    if (buffer.hardware) AHardwareBuffer_release(buffer.hardware);
-    g_buffers.erase(it);
-#else
-    (void)raw_handle;
-#endif
+    apcvr_gpu_buffer_release_egl(static_cast<int64_t>(raw_handle));
 }
-
 
 // Native-fence synchronization is deliberately separate from buffer-handle
 // transfer. AHB handles and sync-file FDs must both cross the process boundary.
