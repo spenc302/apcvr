@@ -88,6 +88,7 @@ fi
 git -C "$WINE_SOURCE" fetch --depth=1 origin "$WINE_COMMIT"
 git -C "$WINE_SOURCE" checkout --detach "$WINE_COMMIT"
 git -C "$WINE_SOURCE" reset --hard "$WINE_COMMIT"
+git -C "$WINE_SOURCE" clean -fdx
 test "$(git -C "$WINE_SOURCE" rev-parse HEAD)" = "$WINE_COMMIT"
 python3 "$RUNTIME/patches/patch_wine_android_lifecycle.py" "$WINE_SOURCE"
 python3 "$RUNTIME/patches/verify_wine_fex_abi.py" "$WINE_SOURCE" "$SOURCE"
