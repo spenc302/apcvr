@@ -19,6 +19,11 @@ files = {
     "encoder": root / "app/src/main/java/com/androidvrhost/windows/QuestVideoEncoder.kt",
     "renderer": root / "app/src/main/java/com/androidvrhost/windows/QuestStereoFrameRenderer.kt",
     "main": root / "app/src/main/java/com/androidvrhost/windows/MainActivity.kt",
+    "wine_vulkan_makefile": wine / "dlls/winevulkan/Makefile.in",
+    "wine_vulkan_thunks": wine / "dlls/winevulkan/vulkan_thunks.c",
+    "wine_broker": wine / "dlls/winevulkan/apcvr_gpu_broker.c",
+    "wine_broker_header": wine / "dlls/winevulkan/apcvr_wine_gpu_broker.h",
+    "public_broker_header": root / "runtime/include/apcvr_gpu_broker.h",
 }
 for name, path in files.items():
     if not path.is_file():
@@ -55,11 +60,25 @@ require("bridge", [
 ], "host-process shared-frame IPC")
 require("encoder", ["createInputSurface()"], "host MediaCodec input Surface")
 require("renderer", ["eglCreateWindowSurface", "eglSwapBuffers"], "host EGL compositor")
-require("main", ["apcvr_quest_frame_file", "startStereoFrameInput(framePath)"], "frame-file handoff")
+require("main", ["apcvr_quest_frame_file", "gpuBrokerSocket", "startStereoFrameInput("], "hybrid frame handoff")
+require("wine_vulkan_makefile", ["apcvr_gpu_broker.c", "-ldl"], "Wine Vulkan broker source registration")
+require("wine_vulkan_thunks", [
+    "apcvr_wine_gpu_broker.h", "apcvr_wine_gpu_broker_init()",
+    "apcvr_wine_gpu_broker_shutdown()",
+], "Wine Vulkan broker lifetime")
+require("wine_broker", [
+    'dlopen("libapcvr_gpu_broker.so"', "apcvr_gpu_broker_connect_from_environment",
+    "apcvr_gpu_broker_disconnect", "APCVR_GPU_BROKER_SOCKET",
+], "Wine Unix-side broker client")
+require("wine_broker_header", ["apcvr_wine_gpu_broker_client"], "Wine broker access API")
+require("public_broker_header", [
+    "apcvr_gpu_broker_publish_frame", "apcvr_gpu_broker_acquire_frame",
+    "apcvr_gpu_broker_release_frame", "apcvr_gpu_broker_wait_buffer",
+], "public broker producer/consumer API")
 
 if "apcvr_acquire_encoder_window" in src["wsi"] or "nativeSetEncoderSurface" in src["bridge"]:
     raise SystemExit("A raw host-process encoder Surface/native pointer must not cross into WineActivity.")
 if "ANativeWindow" in src["bridge"]:
     raise SystemExit("Host JNI bridge must not export a process-local ANativeWindow to Wine.")
 
-print("WineActivity Vulkan WSI uses its own process-local window; Quest encoding uses shared-frame IPC.")
+print("Wine Vulkan loads the APCVR broker C ABI; the host compositor supports GPU frames with APCX fallback.")
