@@ -121,10 +121,10 @@ producer-completion fence handoff, host frame acquisition, consumer-completion
 fence return, and bounded producer back-pressure before a buffer can be reused.
 The producer wait returns `-EAGAIN` rather than stalling a game indefinitely
 when the consumer is absent or behind. The
-host-side `QuestGpuFrameRenderer` consumes acquired AHardwareBuffers, waits
-on the producer fence in EGL, imports each buffer as a GL texture, composites
-it into the MediaCodec input Surface, and returns a completion fence to the
-producer. This avoids CPU pixel readback in the consumer path; the GLES
+host-side `QuestStereoFrameRenderer` prefers acquired broker AHardwareBuffers,
+waits on the producer fence in EGL, imports each buffer as a GL texture,
+composites it into the MediaCodec input Surface, and returns a completion
+fence to the producer. It retains the APCX CPU frame-file renderer as fallback. This avoids CPU pixel readback in the consumer path; the GLES
 composition into the encoder Surface remains a GPU pass, so it is not literal
 zero-copy.
 
@@ -141,9 +141,9 @@ context-owning thread before their local reference is released.
 
 The following are still required before claiming GPU-direct streaming:
 
-1. Wire the native broker client C ABI into the Wine/FEX Unix-side graphics
-   path and the DXVK/VKD3D Windows-facing graphics backends; the launcher now
-   creates the private endpoint and the client/server allocation protocol exists.
+1. Connect the Wine Vulkan broker client to the actual DXVK/VKD3D swapchain
+   producer. Wine now loads and holds the C ABI client, but no graphics backend
+   yet allocates broker images or publishes rendered frames.
 2. Import the same allocation into the Vulkan device used by DXVK/VKD3D using
    `VK_ANDROID_external_memory_android_hardware_buffer`, with verified
    format/usage support on the Adreno driver.
