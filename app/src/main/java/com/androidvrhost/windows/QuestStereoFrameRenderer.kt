@@ -9,6 +9,7 @@ import android.opengl.EGLSurface
 import android.opengl.GLES20
 import android.view.Surface
 import java.io.RandomAccessFile
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -25,7 +26,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class QuestStereoFrameRenderer(
     private val target: Surface,
-    private val framePath: String
+    private val framePath: String,
+    private val gpuSocketPath: String? = null
 ) {
     private val running = AtomicBoolean(false)
     @Volatile var failureReason: String? = null
@@ -59,7 +61,8 @@ internal class QuestStereoFrameRenderer(
         val active = worker
         worker = null
         if (active != null && active !== Thread.currentThread()) {
-            try { active.join(1500) } catch (_: InterruptedException) {
+            active.interrupt()
+            try { active.join(3000) } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             }
         }
@@ -67,6 +70,8 @@ internal class QuestStereoFrameRenderer(
 
     private fun renderLoop(ready: CountDownLatch, succeeded: AtomicBoolean) {
         var frameReader = 0L
+        var gpuClient: AndroidGpuBufferClient? = null
+        var nextGpuConnectAttemptNs = 0L
         var display: EGLDisplay = EGL14.EGL_NO_DISPLAY
         var context: EGLContext = EGL14.EGL_NO_CONTEXT
         var window: EGLSurface = EGL14.EGL_NO_SURFACE
@@ -162,6 +167,56 @@ internal class QuestStereoFrameRenderer(
             ready.countDown()
 
             while (running.get()) {
+                val now = System.nanoTime()
+                if (gpuClient == null && gpuSocketPath != null &&
+                    now >= nextGpuConnectAttemptNs && File(gpuSocketPath).exists()) {
+                    try {
+                        gpuClient = AndroidGpuBufferClient(gpuSocketPath)
+                    } catch (_: Exception) {
+                        nextGpuConnectAttemptNs = now + 500_000_000L
+                    }
+                }
+
+                val gpuFrame = try {
+                    gpuClient?.acquireFrame()
+                } catch (_: Exception) {
+                    gpuClient?.close()
+                    gpuClient = null
+                    nextGpuConnectAttemptNs = now + 500_000_000L
+                    null
+                }
+                if (gpuFrame != null) {
+                    gpuFrame.use { frame ->
+                        frame.waitForProducer()
+                        val gpuTexture = frame.importAsTexture()
+                        GLES20.glUseProgram(program)
+                        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, gpuTexture)
+                        GLES20.glUniform1i(sampler, 0)
+                        GLES20.glEnableVertexAttribArray(position)
+                        vertices.position(0)
+                        GLES20.glVertexAttribPointer(position, 2, GLES20.GL_FLOAT, false, 16, vertices)
+                        GLES20.glEnableVertexAttribArray(texCoord)
+                        vertices.position(2)
+                        GLES20.glVertexAttribPointer(texCoord, 2, GLES20.GL_FLOAT, false, 16, vertices)
+                        vertices.position(0)
+                        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+                        GLES20.glDisableVertexAttribArray(position)
+                        GLES20.glDisableVertexAttribArray(texCoord)
+                        check(EGLExt.eglPresentationTimeANDROID(
+                            display, window, System.nanoTime()
+                        )) { "Could not set broker frame presentation timestamp" }
+                        check(EGL14.eglSwapBuffers(display, window)) {
+                            "Could not submit broker-backed frame to MediaCodec"
+                        }
+                        val released = frame.releaseToProducer()
+                        check(released == 0) {
+                            "GPU broker rejected frame completion handoff: $released"
+                        }
+                    }
+                    continue
+                }
+
                 var frameUpdated = false
                 pixels.clear()
                 val frameId = Win32CoreBridge.readOpenXrFrame(frameReader, pixels)
@@ -233,6 +288,7 @@ internal class QuestStereoFrameRenderer(
                 if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
                 EGL14.eglTerminate(display)
             }
+            gpuClient?.close()
             Win32CoreBridge.closeOpenXrFrameReader(frameReader)
             running.set(false)
         }
