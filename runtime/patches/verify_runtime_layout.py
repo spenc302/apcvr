@@ -34,9 +34,8 @@ required_dlls = (
     "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll",
     "openxr_apcvr.dll",
 )
-for name, content in src.items():
-    if name in ("wine_build", "fex_build", "dxvk_build", "vkd3d_build"):
-        continue
+for name in ("bundle", "prefix_script", "bridge", "main"):
+    content = src[name]
     missing = [dll for dll in required_dlls if dll not in content]
     if missing:
         raise SystemExit(f"{name} is missing runtime DLL entries: " + ", ".join(missing))
