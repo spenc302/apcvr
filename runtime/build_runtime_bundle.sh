@@ -47,6 +47,7 @@ copy_dll() {
   install -m 0644 "$found" "$BUNDLE/lib/apcvr-dlls/$name"
 }
 copy_dll "$FEX/build-arm64ec" libarm64ecfex.dll
+copy_dll "$FEX/build-wow64" libwow64fex.dll
 install -m 0644 "$OPENXR/lib/apcvr-dlls/openxr_apcvr.dll" "$BUNDLE/lib/apcvr-dlls/openxr_apcvr.dll"
 install -m 0644 "$OPENXR/lib/apcvr-dlls/openxr_apcvr.json" "$BUNDLE/lib/apcvr-dlls/openxr_apcvr.json"
 for dll in dxgi.dll d3d8.dll d3d9.dll d3d10.dll d3d10core.dll d3d11.dll; do
