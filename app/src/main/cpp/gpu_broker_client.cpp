@@ -48,7 +48,7 @@ bool receive_exact(int fd, void* data, size_t size) {
 }
 
 int transact(ApcvrGpuBrokerClient* client, ApcvrGpuIpcMessage& request,
-             ApcvrGpuIpcMessage& reply) {
+             ApcvrGpuIpcMessage& reply, uint32_t expected_payload_bytes = 0) {
     request.magic = APCVR_GPU_IPC_MAGIC;
     request.version = APCVR_GPU_IPC_VERSION;
     request.payload_bytes = 0;
@@ -61,7 +61,7 @@ int transact(ApcvrGpuBrokerClient* client, ApcvrGpuIpcMessage& request,
         reply.version != APCVR_GPU_IPC_VERSION ||
         reply.type != static_cast<uint16_t>(request.type | APCVR_GPU_IPC_REPLY_BIT) ||
         reply.request_id != request.request_id ||
-        reply.payload_bytes != 0)
+        reply.payload_bytes != expected_payload_bytes)
         return -EPROTO;
     return reply.status;
 }
@@ -69,7 +69,7 @@ int transact(ApcvrGpuBrokerClient* client, ApcvrGpuIpcMessage& request,
 
 extern "C" ApcvrGpuBrokerClient* apcvr_gpu_broker_connect(const char* socket_path) {
     if (!socket_path || !socket_path[0] ||
-        std::strlen(socket_path) >= sizeof(sockaddr_un{}.sun_path)) {
+        std::strlen(socket_path) >= sizeof(((sockaddr_un*)nullptr)->sun_path)) {
         errno = EINVAL;
         return nullptr;
     }
@@ -94,7 +94,7 @@ extern "C" ApcvrGpuBrokerClient* apcvr_gpu_broker_connect(const char* socket_pat
     ApcvrGpuIpcMessage request{};
     request.type = APCVR_GPU_IPC_HELLO;
     ApcvrGpuIpcMessage reply{};
-    int result = transact(client, request, reply);
+    int result = transact(client, request, reply, sizeof(ApcvrGpuIpcHelloReply));
     if (result != 0) {
         apcvr_gpu_broker_disconnect(client);
         errno = -result;
