@@ -72,6 +72,32 @@ extern "C" AHardwareBuffer* apcvr_gpu_buffer_acquire(int64_t handle) {
 #endif
 }
 
+
+extern "C" int apcvr_gpu_buffer_send_to_socket(int64_t handle, int socket_fd) {
+#if __ANDROID_API__ >= 26
+    if (socket_fd < 0) return -1;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    Buffer* buffer = find_buffer(handle);
+    if (!buffer || !buffer->hardware) return -1;
+    return AHardwareBuffer_sendHandleToUnixSocket(buffer->hardware, socket_fd);
+#else
+    (void)handle; (void)socket_fd;
+    return -1;
+#endif
+}
+
+extern "C" int apcvr_gpu_buffer_receive_from_socket(
+    int socket_fd, AHardwareBuffer** out_buffer) {
+#if __ANDROID_API__ >= 26
+    if (socket_fd < 0 || !out_buffer) return -1;
+    *out_buffer = nullptr;
+    return AHardwareBuffer_recvHandleFromUnixSocket(socket_fd, out_buffer);
+#else
+    (void)socket_fd; (void)out_buffer;
+    return -1;
+#endif
+}
+
 extern "C" JNIEXPORT jlong JNICALL
 Java_com_androidvrhost_windows_AndroidGpuBufferBroker_nativeAllocate(
     JNIEnv*, jclass, jint width, jint height) {
