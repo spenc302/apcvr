@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <cerrno>
 #include <cstring>
+#include <cstdlib>
 #include <mutex>
 #include <new>
 
@@ -109,6 +110,16 @@ extern "C" ApcvrGpuBrokerClient* apcvr_gpu_broker_connect(const char* socket_pat
         return nullptr;
     }
     return client;
+}
+
+extern "C" ApcvrGpuBrokerClient*
+apcvr_gpu_broker_connect_from_environment() {
+    const char* path = std::getenv("APCVR_GPU_BROKER_SOCKET");
+    if (!path || !path[0]) {
+        errno = ENOENT;
+        return nullptr;
+    }
+    return apcvr_gpu_broker_connect(path);
 }
 
 extern "C" void apcvr_gpu_broker_disconnect(ApcvrGpuBrokerClient* client) {
