@@ -136,6 +136,8 @@ manifest={
 pathlib.Path(sys.argv[2]).write_text(json.dumps(manifest, indent=2)+"\n")
 PY
 
+python3 "$RUNTIME/patches/verify_runtime_bundle.py" "$BUNDLE" "$OBJDUMP"
+
 command -v zip >/dev/null || { echo "Install zip to package the runtime bundle." >&2; exit 2; }
 # Replace symlinks with their in-bundle targets so Android's ZIP extractor can
 # install the runtime without needing privileged symlink handling.
