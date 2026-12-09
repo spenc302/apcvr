@@ -35,6 +35,29 @@ internal class AndroidGpuBufferBroker(
         return texture
     }
 
+    /**
+     * Inserts a GPU completion fence after previously submitted GL commands
+     * and returns an owned sync-file descriptor. The caller must close it or
+     * transfer it with the native broker socket helper.
+     */
+    fun exportCompletionFence(): Int {
+        check(handle != 0L) { "GPU buffer has already been released" }
+        return nativeExportEglFence().also {
+            check(it >= 0) { "EGL native-fence export is unavailable" }
+        }
+    }
+
+    /**
+     * Enqueues a GPU-side wait for a producer sync-file descriptor. Ownership
+     * of [fenceFd] transfers to native EGL code, including on failure.
+     */
+    fun waitForProducerFence(fenceFd: Int) {
+        require(fenceFd >= 0)
+        check(nativeWaitEglFence(fenceFd) == 0) {
+            "Could not import or enqueue the EGL native-fence wait"
+        }
+    }
+
     override fun close() {
         val active = handle
         if (active == 0L) return
@@ -51,5 +74,7 @@ internal class AndroidGpuBufferBroker(
         @JvmStatic private external fun nativeAllocate(width: Int, height: Int): Long
         @JvmStatic private external fun nativeImportAsTexture(handle: Long): Int
         @JvmStatic private external fun nativeRelease(handle: Long)
+        @JvmStatic private external fun nativeExportEglFence(): Int
+        @JvmStatic private external fun nativeWaitEglFence(fenceFd: Int): Int
     }
 }
