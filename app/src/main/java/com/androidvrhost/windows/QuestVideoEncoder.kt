@@ -31,6 +31,7 @@ object QuestVideoEncoder {
     private var drainThread: Thread? = null
     private var testPatternRenderer: QuestTestPatternRenderer? = null
     private var stereoFrameRenderer: QuestStereoFrameRenderer? = null
+    private var gpuFrameRenderer: QuestGpuFrameRenderer? = null
     @Volatile var testPatternError: String? = null
         private set
 
@@ -113,6 +114,7 @@ object QuestVideoEncoder {
 
     @Synchronized
     fun startStereoFrameInput(framePath: String): Boolean {
+        if (gpuFrameRenderer != null) return false
         if (stereoFrameRenderer != null) return true
         val target = inputSurface ?: return false
         val renderer = QuestStereoFrameRenderer(target, framePath)
@@ -122,6 +124,27 @@ object QuestVideoEncoder {
         }
         stereoFrameRenderer = renderer
         return true
+    }
+
+    @Synchronized
+    fun startGpuFrameInput(socketPath: String): Boolean {
+        if (stereoFrameRenderer != null) return false
+        if (gpuFrameRenderer != null) return true
+        val target = inputSurface ?: return false
+        val renderer = QuestGpuFrameRenderer(target, socketPath)
+        if (!renderer.start()) {
+            testPatternError = renderer.failureReason ?: "GPU frame broker input could not start"
+            return false
+        }
+        gpuFrameRenderer = renderer
+        return true
+    }
+
+    @Synchronized
+    fun stopGpuFrameInput() {
+        val renderer = gpuFrameRenderer
+        gpuFrameRenderer = null
+        renderer?.stop()
     }
 
     @Synchronized
@@ -142,6 +165,7 @@ object QuestVideoEncoder {
     fun stop() {
         stopTestPattern()
         stopStereoFrameInput()
+        stopGpuFrameInput()
         draining = false
 
         val worker = drainThread
