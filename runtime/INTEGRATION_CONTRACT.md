@@ -63,6 +63,41 @@ advertises `XR_KHR_D3D11_enable`. The current production path remains:
 This is the implemented source design, not a claim of successful device
 execution. The provider remains D3D11-only and uses CPU readback.
 
+## OpenXR swapchain producer boundary (source inspection)
+
+The provider currently creates three D3D11 textures per OpenXR swapchain in
+`xrCreateSwapchain`, returns those textures through
+`xrEnumerateSwapchainImages`, records the released image index in
+`xrReleaseSwapchainImage`, and consumes the projection sub-images in
+`xrEndFrame`. Its existing `copy_eye` path creates D3D11 staging textures,
+maps them for CPU reads, and writes the side-by-side APCX frame. This remains
+the compatibility path.
+
+The GPU producer must operate on those exact released OpenXR eye textures,
+not on a desktop/window mirror. DXVK's Vulkan interop surface/device interfaces
+are the candidate for retrieving the backing Vulkan image, current layout,
+device, and submission queue. The implementation must first verify that the
+actual texture supports the expected interop interface and that the image
+belongs to the same Vulkan device/queue used by the producer. A failed query
+must leave the APCX path available.
+
+The provider is a Windows PE ARM64EC module; the broker adapter is an Android
+Bionic ELF module on Wine's Unix side. They cannot share an
+`AHardwareBuffer*`, Unix file descriptor, or ordinary C function call by
+casting pointers or loading the ELF library from the PE module. The remaining
+bridge must therefore be a real Wine PE-to-Unix call path with a defined,
+versioned argument structure and explicit ownership rules. The Unix side must
+perform broker allocation/publication and pass the buffer/fence resources
+through the existing broker protocol.
+
+The first GPU milestone should copy the actual two released eye images into a
+broker-owned AHardwareBuffer-backed Vulkan image on the same GPU, then publish
+that image with a producer sync-file fence. The consumer-completion fence must
+be imported/waited before reuse. This is GPU-direct image transfer, but it is
+not literal zero-copy because the stereo image copy and host encoder
+composition remain. Do not advertise zero-copy until both are removed and
+verified. No such producer bridge is implemented yet.
+
 ## Android GPU-buffer broker milestone
 
 The Android app now has an initial native allocation/import primitive:
