@@ -104,6 +104,7 @@ extern "C" int64_t apcvr_gpu_buffer_adopt(AHardwareBuffer* hardware_buffer) {
     if (!desc.width || !desc.height || desc.layers != 1 ||
         desc.format != AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM) return 0;
     auto buffer = std::make_unique<Buffer>();
+    AHardwareBuffer_acquire(hardware_buffer);
     buffer->hardware = hardware_buffer;
     buffer->width = desc.width;
     buffer->height = desc.height;
