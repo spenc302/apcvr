@@ -201,7 +201,7 @@ void serve_client(int client) {
         if (!read_exact(client, &request, sizeof(request))) break;
         if (request.magic != APCVR_GPU_IPC_MAGIC ||
             request.version != APCVR_GPU_IPC_VERSION ||
-            request.payload_bytes != 0) break;
+            request.payload_bytes != 0 || request.reserved != 0) break;
 
         if (request.type == APCVR_GPU_IPC_HELLO) {
             ApcvrGpuIpcMessage reply = make_reply(request, 0);
