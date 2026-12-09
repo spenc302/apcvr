@@ -68,6 +68,9 @@ Last repository reconciliation: 2026-12-08.
 - [x] Make Quest control-socket startup transactional and join the phone-side controller receiver thread during shutdown/restart.
 - [x] Keep the phone-side encoder and Quest UDP transports in a connected-device foreground-service lifetime while the isolated Wine Activity is foreground.
 - [x] Complete source integration for WineActivity/JNI ownership, isolated Wine process lifecycle, Vulkan WSI to the WineActivity-owned window, and the OpenXR shared-frame-to-EGL-to-MediaCodec path (source only; build/device verification remains outstanding).
+- [x] Release replaced WineActivity Java Surface wrappers only after the native ANativeWindow handoff, preserving process-local WSI references.
+- [x] Add a Wine Android WSI source guard for the Vulkan Android-surface mapping, graphics queue-family query, isolated process, and host encoder IPC boundary.
+- [x] Add EGL OpenGL ES API binding and monotonic presentation timestamps before MediaCodec input-surface swaps.
 - [x] Add receiver-side keyframe gating and recovery after incomplete/dropped access units (periodic encoder keyframes are used; no reverse keyframe-request channel yet).
 - [x] Add a user-consented Android playback-capture foreground service, AAC encoder/UDP packet sender, Quest AAC decoder, and AudioTrack playback (source only; Android capture policy may exclude Wine game audio and the path is not device-verified).
 - [x] Add the Khronos OpenXR Android loader, Quest immersive-HMD manifest category, native HMD discovery, an OpenXR session, and separate per-eye GLES swapchains with compositor frame submission (source only; not built or device-verified).
