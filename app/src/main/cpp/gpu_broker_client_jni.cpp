@@ -3,6 +3,7 @@
 
 #include "gpu_broker_client.h"
 #include "android_gpu_buffer_broker.h"
+#include <unistd.h>
 
 #include <cstdint>
 #include <string>
@@ -65,6 +66,78 @@ Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeImportBuffer(
         return nullptr;
     }
     return result;
+}
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeAcquireFrame(
+    JNIEnv* env, jclass, jlong raw_client) {
+    auto* client = reinterpret_cast<ApcvrGpuBrokerClient*>(raw_client);
+    if (!client) return nullptr;
+    uint64_t buffer_id = 0, frame_id = 0;
+    AHardwareBuffer* hardware = nullptr;
+    int producer_fence_fd = -1;
+    const int result = apcvr_gpu_broker_acquire_frame(
+        client, &buffer_id, &frame_id, &hardware, &producer_fence_fd);
+    if (result != 0 || !hardware || producer_fence_fd < 0) return nullptr;
+
+    const int64_t local_handle = apcvr_gpu_buffer_adopt(hardware);
+    if (!local_handle) {
+        AHardwareBuffer_release(hardware);
+        close(producer_fence_fd);
+        return nullptr;
+    }
+    uint32_t width = 0, height = 0;
+    if (apcvr_gpu_buffer_describe(local_handle, &width, &height) != 0) {
+        apcvr_gpu_buffer_release(local_handle);
+        close(producer_fence_fd);
+        return nullptr;
+    }
+    const jlong values[] = {
+        static_cast<jlong>(buffer_id), static_cast<jlong>(frame_id),
+        static_cast<jlong>(local_handle), static_cast<jlong>(producer_fence_fd),
+        static_cast<jlong>(width), static_cast<jlong>(height)
+    };
+    jlongArray output = env->NewLongArray(6);
+    if (output) env->SetLongArrayRegion(output, 0, 6, values);
+    if (env->ExceptionCheck()) {
+        apcvr_gpu_buffer_release(local_handle);
+        close(producer_fence_fd);
+        return nullptr;
+    }
+    return output;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeWaitProducerFence(
+    JNIEnv*, jclass, jint fence_fd) {
+    return apcvr_gpu_buffer_wait_egl_fence(fence_fd);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeExportCompletionFence(
+    JNIEnv*, jclass) {
+    return apcvr_gpu_buffer_export_egl_fence();
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeReleaseFrame(
+    JNIEnv*, jclass, jlong raw_client, jlong buffer_id,
+    jlong frame_id, jint consumer_fence_fd) {
+    auto* client = reinterpret_cast<ApcvrGpuBrokerClient*>(raw_client);
+    if (!client || consumer_fence_fd < 0) return -EINVAL;
+    const int result = apcvr_gpu_broker_release_frame(
+        client, static_cast<uint64_t>(buffer_id),
+        static_cast<uint64_t>(frame_id), consumer_fence_fd);
+    close(consumer_fence_fd);
+    return result;
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_com_androidvrhost_windows_AndroidGpuBufferClient_nativeWaitBuffer(
+    JNIEnv*, jclass, jlong raw_client, jlong buffer_id) {
+    auto* client = reinterpret_cast<ApcvrGpuBrokerClient*>(raw_client);
+    if (!client) return -EINVAL;
+    return apcvr_gpu_broker_wait_buffer(client, static_cast<uint64_t>(buffer_id));
 }
 
 extern "C" JNIEXPORT jint JNICALL
