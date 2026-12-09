@@ -12,8 +12,6 @@ source = Path(sys.argv[1])
 dll = Path(sys.argv[2])
 readobj = sys.argv[3]
 definition = source / "Source/Windows/ARM64EC/libarm64ecfex.def"
-wine_signal = None
-
 if not dll.is_file() or not definition.is_file():
     raise SystemExit("Built FEX DLL or pinned export definition is missing.")
 
@@ -40,7 +38,7 @@ output = result.stdout
 if not re.search(r"Format:\s*COFF-ARM64EC", output, re.IGNORECASE):
     raise SystemExit("FEX ARM64EC DLL is not a COFF-ARM64EC PE image.")
 
-actual = set(re.findall(r"^\\s*Name:\\s*([^\\r\\n]+)", output, re.MULTILINE))
+actual = set(re.findall(r"^\s*Name:\s*([^\r\n]+)", output, re.MULTILINE))
 missing = sorted(expected - actual)
 if missing:
     raise SystemExit("Built FEX DLL is missing required ARM64EC exports: " + ", ".join(missing))
