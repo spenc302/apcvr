@@ -78,6 +78,21 @@ The Android app now has an initial native allocation/import primitive:
   dedicated image memory. The Vulkan device must have that extension enabled.
 - The native library links Android EGL, GLESv2, and Vulkan.
 
+The broker now also exposes EGL native-fence synchronization primitives:
+- Export a completion fence after queued GL work as a sync-file FD.
+- Import a received sync-file FD and enqueue an EGL server-side wait.
+- Transfer fence FDs over an already-connected Unix-domain socket with
+  `SCM_RIGHTS`, separately from AHardwareBuffer handle transfer.
+- Kotlin exposes explicit producer-wait and completion-fence methods.
+
+These are synchronization building blocks, not yet an active frame protocol.
+No socket is created by the broker, no frame-slot ownership protocol exists,
+and neither the Windows graphics producer nor MediaCodec consumer currently
+calls these APIs. The Android Vulkan importer also does not yet import or signal
+external Vulkan semaphores; the EGL native-fence path applies only to EGL/GL
+queues. The receiver must use a compatible sync-file FD and the platform must
+support `EGL_ANDROID_native_fence_sync` and `EGL_KHR_wait_sync`.
+
 This is a real Android-side GPU resource primitive. The native broker can now
 transfer an AHardwareBuffer handle over an already-connected Unix-domain
 socket using Android's NDK handle-transfer APIs, and the receiving native side
@@ -92,15 +107,16 @@ and broker release must occur on that same context-owning thread.
 
 The following are still required before claiming GPU-direct streaming:
 
-1. Add a supported Android Hardware Buffer handle transport between the
-   Android process and the Wine/FEX native graphics side, with explicit
-   ownership and lifetime rules.
+1. Create and own the Unix-domain socket lifecycle and connect the existing
+   AHardwareBuffer/SCM_RIGHTS transfer APIs to the Wine/FEX graphics process,
+   with explicit ownership, authentication, reconnection, and lifetime rules.
 2. Import the same allocation into the Vulkan device used by DXVK/VKD3D using
    `VK_ANDROID_external_memory_android_hardware_buffer`, with verified
    format/usage support on the Adreno driver.
-3. Add external semaphore/fence synchronization for producer completion and
-   Android compositor consumption. Do not rely on CPU polling or implicit
-   synchronization as a substitute.
+3. Wire the EGL native-fence FD primitives into a defined producer/consumer
+   frame-slot protocol, including back-pressure, ownership, and teardown. Add
+   Vulkan external-semaphore import/export for Vulkan queues. Do not rely on
+   CPU polling or implicit synchronization as a substitute.
 4. Implement and advertise `XR_KHR_D3D12_enable` only after a real D3D12
    device/queue/resource path can supply frames to the broker.
 5. Implement and advertise `XR_KHR_vulkan_enable2` only after the Vulkan
