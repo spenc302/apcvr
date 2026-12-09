@@ -46,6 +46,7 @@ require("bridge", [
 
 # EGL compositor and MediaCodec surface encoder.
 require("renderer", [
+    "FRAME_HEADER_BYTES = 40", "FILE_BYTES = FRAME_HEADER_BYTES + MAX_FRAME_BYTES",
     "eglCreateWindowSurface", "eglMakeCurrent", "eglBindAPI", "eglPresentationTimeANDROID", "glTexImage2D",
     "glTexSubImage2D", "eglSwapBuffers", "openOpenXrFrameReader",
     "closeOpenXrFrameReader",
@@ -60,6 +61,7 @@ require("activity", [
 ], "host startup order")
 require("wine_activity", ["APCVR_QUEST_FRAME_FILE"], "Wine provider frame-file environment")
 require("provider", ["XR_KHR_D3D11_ENABLE_EXTENSION_NAME"], "D3D11 OpenXR binding")
+require("manifest", ['"library_path": "openxr_apcvr.dll"', '"api_version": "1.0"'], "OpenXR runtime manifest")
 
 if "ANativeWindow" in src["provider"] or "MediaCodec" in src["provider"]:
     raise SystemExit("OpenXR provider must not access the host-process MediaCodec/ANativeWindow.")
