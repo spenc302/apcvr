@@ -161,7 +161,7 @@ std::vector<std::string> make_environment(
     // Wine helper processes may depend on JNI/NDK libraries shipped in the APK.
     const char* inherited_library_path = std::getenv("LD_LIBRARY_PATH");
     std::string library_path = lib + ":" + unix_lib + ":" + windows_lib;
-    if (inherited_library_path && inherited_library_path[0] != '\\0') {
+    if (inherited_library_path && inherited_library_path[0] != '\0') {
         library_path += ":";
         library_path += inherited_library_path;
     }
