@@ -18,12 +18,13 @@ arm64ec_loader_patch = wine / "android/patches/dlls_ntdll_loader_c.patch"
 wow64_loader_patch = wine / "android/patches/dlls_wow64_syscall_c.patch"
 fex_def = fex / "Source/Windows/ARM64EC/libarm64ecfex.def"
 fex_module = fex / "Source/Windows/ARM64EC/Module.cpp"
+fex_interface = fex / "Source/Windows/ARM64EC/BTInterface.h"
 fex_cmake = fex / "Source/Windows/ARM64EC/CMakeLists.txt"
 wow64_def = fex / "Source/Windows/WOW64/libwow64fex.def"
 wow64_cmake = fex / "Source/Windows/WOW64/CMakeLists.txt"
 
 for path in (signal, spec, loader, wine_loader, wine_build, arm64ec_loader_patch,
-              wow64_loader_patch, fex_def, fex_module, fex_cmake, wow64_def, wow64_cmake):
+              wow64_loader_patch, fex_def, fex_module, fex_interface, fex_cmake, wow64_def, wow64_cmake):
     if not path.is_file():
         raise SystemExit(f"Required Wine/FEX ABI source is missing: {path}")
 
@@ -36,6 +37,7 @@ wine_build_text = wine_build.read_text()
 arm64ec_patch_text = arm64ec_loader_patch.read_text()
 wow64_patch_text = wow64_loader_patch.read_text()
 module_text = fex_module.read_text()
+interface_text = fex_interface.read_text()
 cmake_text = fex_cmake.read_text()
 wow64_def_text = wow64_def.read_text()
 wow64_cmake_text = wow64_cmake.read_text()
@@ -60,6 +62,32 @@ for required in ("ProcessInit", "ProcessTerm", "ThreadInit", "ThreadTerm",
                  "ResetToConsistentState", "UpdateProcessorInformation"):
     if required not in wine_callbacks or required not in fex_exports:
         raise SystemExit(f"Wine/FEX ARM64EC lifecycle callback mismatch: {required}")
+
+callback_returns = {
+    "BTCpu64FlushInstructionCache": "void",
+    "BTCpu64IsProcessorFeaturePresent": "BOOLEAN",
+    "BTCpu64NotifyMemoryDirty": "void",
+    "BTCpu64NotifyReadFile": "void",
+    "FlushInstructionCacheHeavy": "void",
+    "NotifyMapViewOfSection": "NTSTATUS",
+    "NotifyMemoryAlloc": "void",
+    "NotifyMemoryFree": "void",
+    "NotifyMemoryProtect": "void",
+    "NotifyUnmapViewOfSection": "void",
+    "ProcessInit": "NTSTATUS",
+    "ProcessTerm": "void",
+    "ResetToConsistentState": "NTSTATUS",
+    "ThreadInit": "NTSTATUS",
+    "ThreadTerm": "NTSTATUS",
+    "UpdateProcessorInformation": "void",
+}
+for name, return_type in callback_returns.items():
+    wine_decl = rf"static\\s+{return_type}\\s+\\(WINAPI\\s+\\*p{name}\\)"
+    fex_decl = rf"\\b{return_type}\\s+STDMETHODCALLTYPE\\s+{name}\\s*\\("
+    if not re.search(wine_decl, signal_text):
+        raise SystemExit(f"Wine ARM64EC callback return type mismatch: {name}")
+    if not re.search(fex_decl, interface_text):
+        raise SystemExit(f"FEX BT interface declaration mismatch: {name}")
 
 if "__wine_syscall_dispatcher" not in spec_text:
     raise SystemExit("Pinned Wine ntdll.spec does not export __wine_syscall_dispatcher.")
