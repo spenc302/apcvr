@@ -3,6 +3,7 @@ package com.androidvrhost.windows
 import android.content.Context
 import android.util.Log
 import java.io.File
+import java.nio.ByteBuffer
 
 object Win32CoreBridge {
     private const val TAG = "Win32CoreBridge"
@@ -24,6 +25,9 @@ object Win32CoreBridge {
     private external fun nativeSetQuestControllerState(values: FloatArray)
     private external fun nativeSetQuestEndpoint(host: String, videoPort: Int): Int
     private external fun nativePrepareQuestIpc(runtimePath: String): String?
+    private external fun nativeOpenOpenXrFrameReader(path: String): Long
+    private external fun nativeReadOpenXrFrame(reader: Long, destination: ByteBuffer): Long
+    private external fun nativeCloseOpenXrFrameReader(reader: Long)
     external fun nativeInjectHaptic(
         sessionId: String,
         controller: Int,
@@ -117,6 +121,20 @@ object Win32CoreBridge {
         QuestVideoEncoder.stop()
         questOutputActive = false
         return result
+    }
+
+    fun openOpenXrFrameReader(path: String): Long {
+        check(loaded) { "APCVR native host bridge is not initialized" }
+        return nativeOpenOpenXrFrameReader(path)
+    }
+
+    fun readOpenXrFrame(reader: Long, destination: ByteBuffer): Long {
+        if (!loaded || reader == 0L) return -22
+        return nativeReadOpenXrFrame(reader, destination)
+    }
+
+    fun closeOpenXrFrameReader(reader: Long) {
+        if (loaded && reader != 0L) nativeCloseOpenXrFrameReader(reader)
     }
 
     fun prepareQuestIpc(runtimeDirectory: String): String? {
