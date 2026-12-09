@@ -59,7 +59,6 @@ require("activity", [
     "startWineActivity",
 ], "host startup order")
 require("wine_activity", ["APCVR_QUEST_FRAME_FILE"], "Wine provider frame-file environment")
-require("manifest", ['"XR_KHR_D3D11_enable"'], "D3D11 OpenXR runtime manifest")
 require("provider", ["XR_KHR_D3D11_ENABLE_EXTENSION_NAME"], "D3D11 OpenXR binding")
 
 if "ANativeWindow" in src["provider"] or "MediaCodec" in src["provider"]:
