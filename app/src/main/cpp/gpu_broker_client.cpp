@@ -134,7 +134,9 @@ extern "C" void apcvr_gpu_broker_disconnect(ApcvrGpuBrokerClient* client) {
 extern "C" int apcvr_gpu_broker_allocate_rgba8(
     ApcvrGpuBrokerClient* client, uint32_t width, uint32_t height,
     uint64_t* buffer_id, AHardwareBuffer** out_buffer) {
-    if (!client || !buffer_id || !out_buffer || !width || !height)
+    if (!client || !buffer_id || !out_buffer || !width || !height ||
+        width > 4096 || height > 4096 ||
+        static_cast<uint64_t>(width) * height > 16777216u)
         return -EINVAL;
     *buffer_id = 0;
     *out_buffer = nullptr;
