@@ -272,7 +272,7 @@ extern "C" int apcvr_gpu_broker_release_frame(
     if (reply.magic != APCVR_GPU_IPC_MAGIC ||
         reply.version != APCVR_GPU_IPC_VERSION ||
         reply.type != static_cast<uint16_t>(request.type | APCVR_GPU_IPC_REPLY_BIT) ||
-        reply.request_id != request.request_id || reply.payload_bytes != 0)
+        reply.request_id != request.request_id || reply.payload_bytes != 0 || reply.reserved != 0)
         return -EPROTO;
     return reply.status;
 }
