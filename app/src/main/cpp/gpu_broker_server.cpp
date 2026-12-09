@@ -6,6 +6,10 @@
 #include <sys/un.h>
 #include <sys/stat.h>
 #include <poll.h>
+#include <condition_variable>
+#include <deque>
+#include <unordered_map>
+#include <climits>
 #include <unistd.h>
 #include <cerrno>
 #include <atomic>
@@ -25,6 +29,21 @@ std::thread g_thread;
 std::mutex g_clients_mutex;
 std::vector<int> g_client_fds;
 std::vector<std::thread> g_client_threads;
+struct FrameSlot {
+    uint64_t buffer_id = 0;
+    uint64_t frame_id = 0;
+    int producer_fence_fd = -1;
+    int consumer_fence_fd = -1;
+    int producer_client_fd = -1;
+    int consumer_client_fd = -1;
+    bool acquired = false;
+    bool released = false;
+};
+std::mutex g_frames_mutex;
+std::condition_variable g_frames_changed;
+std::deque<FrameSlot> g_pending_frames;
+std::unordered_map<uint64_t, FrameSlot> g_in_flight_frames;
+constexpr size_t kMaxPendingFrames = 3;
 
 bool read_exact(int fd, void* output, size_t bytes) {
     auto* cursor = static_cast<unsigned char*>(output);
@@ -85,12 +104,95 @@ ApcvrGpuIpcMessage make_reply(const ApcvrGpuIpcMessage& request,
     return reply;
 }
 
+bool frame_buffer_busy_locked(uint64_t buffer_id) {
+    for (const auto& frame : g_pending_frames)
+        if (frame.buffer_id == buffer_id) return true;
+    return g_in_flight_frames.find(buffer_id) != g_in_flight_frames.end();
+}
+
+void drop_client_frames(int client, const std::vector<uint64_t>& owned_buffers) {
+    std::lock_guard<std::mutex> lock(g_frames_mutex);
+    for (auto it = g_pending_frames.begin(); it != g_pending_frames.end();) {
+        const bool producer_owned = it->producer_client_fd == client;
+        const bool consumer_owned = it->consumer_client_fd == client;
+        if (producer_owned || consumer_owned) {
+            if (it->producer_fence_fd >= 0) close(it->producer_fence_fd);
+            if (it->consumer_fence_fd >= 0) close(it->consumer_fence_fd);
+            it = g_pending_frames.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = g_in_flight_frames.begin(); it != g_in_flight_frames.end();) {
+        const bool producer_owned = it->second.producer_client_fd == client;
+        const bool consumer_owned = it->second.consumer_client_fd == client;
+        if (producer_owned || consumer_owned) {
+            if (it->second.producer_fence_fd >= 0) close(it->second.producer_fence_fd);
+            if (it->second.consumer_fence_fd >= 0) close(it->second.consumer_fence_fd);
+            it = g_in_flight_frames.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    (void)owned_buffers;
+    g_frames_changed.notify_all();
+}
+
+int wait_until_buffer_reusable(uint64_t buffer_id) {
+    for (;;) {
+        int fence_to_wait = -1;
+        uint64_t frame_id = 0;
+        {
+            std::unique_lock<std::mutex> lock(g_frames_mutex);
+            if (!g_running.load(std::memory_order_acquire)) return -ECANCELED;
+            bool pending = false;
+            for (const auto& frame : g_pending_frames)
+                if (frame.buffer_id == buffer_id) { pending = true; break; }
+            if (pending) {
+                g_frames_changed.wait_for(lock, std::chrono::milliseconds(250));
+                continue;
+            }
+            const auto it = g_in_flight_frames.find(buffer_id);
+            if (it == g_in_flight_frames.end()) return 0;
+            if (!it->second.released || it->second.consumer_fence_fd < 0) {
+                g_frames_changed.wait_for(lock, std::chrono::milliseconds(250));
+                continue;
+            }
+            fence_to_wait = dup(it->second.consumer_fence_fd);
+            frame_id = it->second.frame_id;
+            if (fence_to_wait < 0) return -errno;
+        }
+
+        struct pollfd descriptor { fence_to_wait, POLLIN, 0 };
+        int ready;
+        do {
+            ready = poll(&descriptor, 1, 10000);
+        } while (ready < 0 && errno == EINTR);
+        const int poll_error = ready < 0 ? errno : 0;
+        close(fence_to_wait);
+        if (ready == 0) return -ETIMEDOUT;
+        if (ready < 0) return -poll_error;
+
+        std::lock_guard<std::mutex> lock(g_frames_mutex);
+        const auto it = g_in_flight_frames.find(buffer_id);
+        if (it != g_in_flight_frames.end() && it->second.frame_id == frame_id &&
+            it->second.released) {
+            if (it->second.consumer_fence_fd >= 0)
+                close(it->second.consumer_fence_fd);
+            g_in_flight_frames.erase(it);
+            g_frames_changed.notify_all();
+        }
+        return 0;
+    }
+}
+
 void serve_client(int client) {
     if (!valid_peer(client)) return;
     std::vector<uint64_t> owned_buffers;
     auto cleanup = [&] {
         for (uint64_t id : owned_buffers)
             apcvr_gpu_buffer_release(static_cast<int64_t>(id));
+        drop_client_frames(client, owned_buffers);
         owned_buffers.clear();
     };
     while (g_running.load(std::memory_order_acquire)) {
