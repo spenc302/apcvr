@@ -75,11 +75,14 @@ The Android app now has an initial native allocation/import primitive:
   graphics code.
 - The native library links Android EGL and GLESv2.
 
-This is a real Android-side GPU resource primitive, not yet a complete
-cross-ABI sharing pipeline. It does not currently export the buffer to the
-Wine/FEX graphics process, import it into a Windows Vulkan device, provide
-producer/consumer fence handoff, or replace the APCX CPU frame-file path.
-The EGL import also requires the render thread's EGL context to be current,
+This is a real Android-side GPU resource primitive. The native broker can now
+transfer an AHardwareBuffer handle over an already-connected Unix-domain
+socket using Android's NDK handle-transfer APIs, and the receiving native side
+can obtain its own buffer reference. The socket connection lifecycle and the
+Wine/FEX graphics-side client are not yet wired into the runtime. The broker
+also does not yet import the allocation into the Windows Vulkan device,
+provide producer/consumer fence handoff, or replace the APCX CPU frame-file
+path. The EGL import requires the render thread's EGL context to be current,
 and broker release must occur on that same context-owning thread.
 
 ## Remaining graphics work
