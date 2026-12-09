@@ -157,6 +157,7 @@ VkResult apcvr_wine_gpu_broker_create_device(
         "VK_KHR_external_memory",
         "VK_KHR_dedicated_allocation",
         "VK_KHR_get_memory_requirements2",
+        "VK_KHR_sampler_ycbcr_conversion",
     };
     const uint32_t extension_count =
         sizeof(broker_extensions) / sizeof(broker_extensions[0]);
