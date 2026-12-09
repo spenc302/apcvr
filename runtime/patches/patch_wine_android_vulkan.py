@@ -171,9 +171,29 @@ static VkResult android_vulkan_surface_create(
 static VkBool32 android_get_physical_device_presentation_support(
     struct vulkan_physical_device *physical_device, uint32_t queue)
 {
-    /* Android has no VK_KHR_android_surface queue-family query. The actual
-     * VkSurfaceKHR support is checked by vkGetPhysicalDeviceSurfaceSupportKHR. */
-    return VK_TRUE;
+    VkQueueFamilyProperties *properties;
+    uint32_t count = 0;
+    VkBool32 supported = VK_FALSE;
+
+    if (!physical_device || !physical_device->instance ||
+        !physical_device->instance->p_vkGetPhysicalDeviceQueueFamilyProperties)
+        return VK_FALSE;
+
+    physical_device->instance->p_vkGetPhysicalDeviceQueueFamilyProperties(
+        physical_device->host.physical_device, &count, NULL);
+    if (!count || queue >= count) return VK_FALSE;
+    properties = calloc(count, sizeof(*properties));
+    if (!properties) return VK_FALSE;
+
+    physical_device->instance->p_vkGetPhysicalDeviceQueueFamilyProperties(
+        physical_device->host.physical_device, &count, properties);
+    if (queue < count && (properties[queue].queueFlags & VK_QUEUE_GRAPHICS_BIT))
+        supported = VK_TRUE;
+    free(properties);
+
+    /* The concrete VkSurfaceKHR support is still checked by
+     * vkGetPhysicalDeviceSurfaceSupportKHR when the swapchain is created. */
+    return supported;
 }
 
 static void android_map_instance_extensions(struct vulkan_instance_extensions *extensions)
