@@ -941,8 +941,8 @@ bool copy_eye_vulkan(
     }
     if (bindBuffer(session->vkDevice, buffer, memory, 0) != VK_SUCCESS)
     {
-        freeMemory(session->vkDevice, memory, nullptr);
         destroyBuffer(session->vkDevice, buffer, nullptr);
+        freeMemory(session->vkDevice, memory, nullptr);
         return false;
     }
 
@@ -952,8 +952,8 @@ bool copy_eye_vulkan(
     VkCommandPool pool = VK_NULL_HANDLE;
     if (createPool(session->vkDevice, &poolInfo, nullptr, &pool) != VK_SUCCESS)
     {
-        freeMemory(session->vkDevice, memory, nullptr);
         destroyBuffer(session->vkDevice, buffer, nullptr);
+        freeMemory(session->vkDevice, memory, nullptr);
         return false;
     }
 
@@ -1037,8 +1037,8 @@ bool copy_eye_vulkan(
         }
     }
     destroyPool(session->vkDevice, pool, nullptr);
-    freeMemory(session->vkDevice, memory, nullptr);
     destroyBuffer(session->vkDevice, buffer, nullptr);
+    freeMemory(session->vkDevice, memory, nullptr);
     return success;
 }
 
