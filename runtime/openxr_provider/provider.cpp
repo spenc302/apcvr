@@ -1570,7 +1570,9 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
         bindingHeader = bindingHeader->next;
     if (!bindingHeader) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
     LUID requiredAdapter{};
-    if (!get_primary_adapter_luid(requiredAdapter))
+    if ((bindingHeader->type == XR_TYPE_GRAPHICS_BINDING_D3D11_KHR ||
+         bindingHeader->type == XR_TYPE_GRAPHICS_BINDING_D3D12_KHR) &&
+        !get_primary_adapter_luid(requiredAdapter))
         return XR_ERROR_GRAPHICS_DEVICE_INVALID;
 
     if (bindingHeader->type == XR_TYPE_GRAPHICS_BINDING_D3D11_KHR &&
