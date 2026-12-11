@@ -125,6 +125,7 @@ struct XrSession_T {
     ApcvrGpuBridgeCall gpuBridgeCall = nullptr;
     bool gpuBridgeLoadAttempted = false;
     bool vulkanGpuInteropAvailable = false;
+    bool unsafeSwapchainTeardown = false;
     PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
     PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr = nullptr;
     std::array<GpuFrameSlot, 3> gpuSlots{};
@@ -455,6 +456,7 @@ void release_swapchain(XrSwapchain swapchain)
     swapchain->images12.clear();
     if (swapchain->session &&
         swapchain->session->graphicsApi == GraphicsApi::Vulkan &&
+        !swapchain->session->unsafeSwapchainTeardown &&
         swapchain->session->vkGetDeviceProcAddr)
     {
         auto destroyImage = reinterpret_cast<PFN_vkDestroyImage>(
@@ -1733,11 +1735,12 @@ XrResult XRAPI_CALL xrDestroySession(XrSession session)
 {
     if (!session) return XR_ERROR_HANDLE_INVALID;
     if (session->running) return XR_ERROR_SESSION_RUNNING;
+    release_gpu_resources(session);
     for (auto* swapchain : session->swapchains) release_swapchain(swapchain);
     for (auto* swapchain : session->swapchains) delete swapchain;
     session->swapchains.clear();
     session->actionSets.clear();
-    release_gpu_resources(session);
+    unload_gpu_bridge(session);
     if (session->context) session->context->Release();
     if (session->device) session->device->Release();
     if (session->queue12) session->queue12->Release();
