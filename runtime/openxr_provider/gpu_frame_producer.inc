@@ -559,20 +559,18 @@ void release_gpu_resources(XrSession session)
         session->vkInterop->ReleaseSubmissionQueue();
     }
     for (auto& slot : session->gpuSlots) {
-        bool targetReleased = slot.bufferId == 0;
+        if (!wait_and_destroy_slot_fence(session, slot, UINT64_MAX)) {
+            /* Never destroy a command pool or source swapchain resource while
+             * a submitted producer command buffer may still be executing. */
+            session->unsafeSwapchainTeardown = true;
+            slot = {};
+            continue;
+        }
         if (slot.bufferId && session->gpuBridgeCall) {
             ApcvrGpuBridgeRequest request{};
             request.operation = APCVR_GPU_BRIDGE_RELEASE;
             request.buffer_id = slot.bufferId;
-            targetReleased = call_gpu_bridge(session, request) == 0;
-        }
-        if (!targetReleased && slot.published &&
-            session->graphicsApi == GraphicsApi::Vulkan) {
-            /* The consumer may still be using this target. Preserve the
-             * associated Vulkan swapchain images until vkDestroyDevice. */
-            session->unsafeSwapchainTeardown = true;
-            slot = {};
-            continue;
+            (void)call_gpu_bridge(session, request);
         }
         if (slot.producerSemaphore && destroySemaphore)
             destroySemaphore(session->vkDevice, slot.producerSemaphore, nullptr);
