@@ -10,6 +10,7 @@
  * Keep method order and UUIDs synchronized with src/dxgi/dxgi_interfaces.h.
  */
 struct IDXGIVkInteropDevice;
+struct D3D11_TEXTURE2D_DESC1;
 
 struct IDXGIVkInteropSurface : IUnknown {
     virtual HRESULT STDMETHODCALLTYPE GetDevice(
