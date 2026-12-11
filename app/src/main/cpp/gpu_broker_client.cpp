@@ -305,6 +305,17 @@ extern "C" int apcvr_gpu_broker_wait_buffer(
     return transact(client, request, reply);
 }
 
+extern "C" int apcvr_gpu_broker_try_wait_buffer(
+    ApcvrGpuBrokerClient* client, uint64_t buffer_id) {
+    if (!client || !buffer_id) return -EINVAL;
+    std::lock_guard<std::mutex> lock(client->mutex);
+    ApcvrGpuIpcMessage request{};
+    request.type = APCVR_GPU_IPC_TRY_WAIT_BUFFER;
+    request.buffer_id = buffer_id;
+    ApcvrGpuIpcMessage reply{};
+    return transact(client, request, reply);
+}
+
 extern "C" int apcvr_gpu_broker_release_buffer(
     ApcvrGpuBrokerClient* client, uint64_t buffer_id) {
     if (!client || !buffer_id) return -EINVAL;
