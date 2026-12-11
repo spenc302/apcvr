@@ -198,6 +198,47 @@ int wait_until_buffer_reusable(uint64_t buffer_id) {
     }
 }
 
+
+int try_wait_until_buffer_reusable(uint64_t buffer_id) {
+    int fence_to_poll = -1;
+    uint64_t frame_id = 0;
+    {
+        std::lock_guard<std::mutex> lock(g_frames_mutex);
+        if (!g_running.load(std::memory_order_acquire)) return -ECANCELED;
+        for (const auto& frame : g_pending_frames)
+            if (frame.buffer_id == buffer_id) return -EAGAIN;
+        if (g_pending_frames.size() >= kMaxPendingFrames) return -EAGAIN;
+        const auto it = g_in_flight_frames.find(buffer_id);
+        if (it == g_in_flight_frames.end()) return 0;
+        if (!it->second.released || it->second.consumer_fence_fd < 0)
+            return -EAGAIN;
+        fence_to_poll = dup(it->second.consumer_fence_fd);
+        frame_id = it->second.frame_id;
+        if (fence_to_poll < 0) return -errno;
+    }
+
+    struct pollfd descriptor { fence_to_poll, POLLIN, 0 };
+    int ready;
+    do { ready = poll(&descriptor, 1, 0); }
+    while (ready < 0 && errno == EINTR);
+    const int poll_error = ready < 0 ? errno : 0;
+    close(fence_to_poll);
+    if (ready < 0) return -poll_error;
+    if (ready == 0) return -EAGAIN;
+    if (!(descriptor.revents & POLLIN)) return -EIO;
+
+    std::lock_guard<std::mutex> lock(g_frames_mutex);
+    const auto it = g_in_flight_frames.find(buffer_id);
+    if (it == g_in_flight_frames.end()) return 0;
+    if (it->second.frame_id != frame_id || !it->second.released)
+        return -EAGAIN;
+    if (it->second.consumer_fence_fd >= 0)
+        close(it->second.consumer_fence_fd);
+    g_in_flight_frames.erase(it);
+    g_frames_changed.notify_all();
+    return 0;
+}
+
 void serve_client(int client) {
     if (!valid_peer(client)) return;
     std::vector<uint64_t> owned_buffers;
@@ -404,6 +445,17 @@ void serve_client(int client) {
             } else {
                 status = -EPROTO;
             }
+            const auto reply = make_reply(request, status);
+            if (!write_exact(client, &reply, sizeof(reply))) break;
+            continue;
+        }
+
+        if (request.type == APCVR_GPU_IPC_TRY_WAIT_BUFFER) {
+            const bool owns = std::find(
+                owned_buffers.begin(), owned_buffers.end(), request.buffer_id) !=
+                owned_buffers.end();
+            const int status = owns
+                ? try_wait_until_buffer_reusable(request.buffer_id) : -EPERM;
             const auto reply = make_reply(request, status);
             if (!write_exact(client, &reply, sizeof(reply))) break;
             continue;
