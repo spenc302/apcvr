@@ -72,7 +72,7 @@ The repository includes an initial Windows ARM64EC OpenXR runtime under
 and registered at
 `HKLM\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime`. The provider
 negotiates with the Windows OpenXR loader and advertises
-`XR_KHR_D3D11_enable`.
+`XR_KHR_D3D11_enable` and `XR_KHR_D3D12_enable`.
 
 The first graphics binding creates D3D11 stereo swapchain textures. At
 `xrEndFrame`, the provider attempts to query DXVK's Vulkan interop interfaces
@@ -83,10 +83,12 @@ synchronization requirements are unavailable, it falls back to the existing
 APCX CPU readback/shared-frame path. The Android EGL renderer consumes the
 broker image or APCX frame and submits it to the MediaCodec input surface.
 
-This is an experimental D3D11-only implementation, not a complete production
-runtime. D3D12 and Vulkan OpenXR graphics bindings and optional OpenXR
-extensions remain unimplemented. The GPU-direct producer and Android frame
-consumer have not been compiled or device-validated. The ARM64EC provider build is
+This is an experimental D3D11/D3D12 implementation, not a complete production
+runtime. D3D11 attempts a DXVK GPU-direct copy with APCX fallback; D3D12 currently
+uses a fenced D3D12 readback path into APCX and does not yet have a GPU-direct
+producer. Vulkan OpenXR graphics binding and optional OpenXR extensions remain
+unimplemented. The provider and Android frame consumer have not been compiled
+or device-validated. The ARM64EC provider build is
 `runtime/build_openxr_provider.sh`; the Colab and manual full-build
 orchestration include it before runtime packaging.
 
