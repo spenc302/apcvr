@@ -221,7 +221,11 @@ bool publish_projection_gpu(XrSession session,
      * proves that it is reusable. */
     slot.published = true;
     if (call_gpu_bridge(session, publish) != 0) {
-        if (waitIdle) waitIdle(session->vkQueue);
+        if (waitIdle) {
+            session->vkInterop->LockSubmissionQueue();
+            waitIdle(session->vkQueue);
+            session->vkInterop->ReleaseSubmissionQueue();
+        }
         ApcvrGpuBridgeRequest wait{};
         wait.operation = APCVR_GPU_BRIDGE_WAIT;
         wait.buffer_id = slot.bufferId;
@@ -246,7 +250,11 @@ void release_gpu_resources(XrSession session)
     auto destroyPool = get_device_proc<PFN_vkDestroyCommandPool>(
         session, "vkDestroyCommandPool");
     auto waitIdle = get_device_proc<PFN_vkQueueWaitIdle>(session, "vkQueueWaitIdle");
-    if (waitIdle && session->vkQueue) waitIdle(session->vkQueue);
+    if (waitIdle && session->vkQueue) {
+        if (session->vkInterop) session->vkInterop->LockSubmissionQueue();
+        waitIdle(session->vkQueue);
+        if (session->vkInterop) session->vkInterop->ReleaseSubmissionQueue();
+    }
     for (auto& slot : session->gpuSlots) {
         if (slot.bufferId && session->gpuBridgeCall) {
             ApcvrGpuBridgeRequest request{};
