@@ -142,7 +142,12 @@ missing_symbol:
 void apcvr_wine_gpu_broker_shutdown(void)
 {
     pthread_mutex_lock(&broker_lock);
-    if (broker_users && --broker_users == 0)
+    if (broker_users && --broker_users == 0 && frame_targets)
+    {
+        WARN("Keeping broker loaded because Vulkan frame targets remain allocated; release them before destroying the Vulkan instance.\\n");
+        broker_users = 1;
+    }
+    else if (!broker_users)
     {
         if (broker_client && broker_disconnect)
             broker_disconnect(broker_client);
