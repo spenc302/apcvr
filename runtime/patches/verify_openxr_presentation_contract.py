@@ -9,6 +9,9 @@ if len(sys.argv) != 2:
 root = Path(sys.argv[1])
 files = {
     "provider": root / "runtime/openxr_provider/provider.cpp",
+    "gpu_producer": root / "runtime/openxr_provider/gpu_frame_producer.inc",
+    "dxvk_interop": root / "runtime/openxr_provider/dxvk_vulkan_interop.h",
+    "gpu_bridge_header": root / "runtime/include/apcvr_gpu_bridge.h",
     "renderer": root / "app/src/main/java/com/androidvrhost/windows/QuestStereoFrameRenderer.kt",
     "encoder": root / "app/src/main/java/com/androidvrhost/windows/QuestVideoEncoder.kt",
     "bridge": root / "app/src/main/cpp/runtime_bridge.cpp",
@@ -29,7 +32,25 @@ def require(name, fragments, label):
             ", ".join(repr(item) for item in missing)
         )
 
-# Producer: D3D11 swapchains are copied into a bounded CPU-readable RGBA frame.
+# GPU producer: actual DXVK D3D11 swapchain images are copied on the DXVK queue
+# into broker-owned AHardwareBuffer images and published with sync-file fences.
+require("gpu_producer", [
+    "GetVulkanImageInfo", "GetSubmissionQueue", "LockSubmissionQueue",
+    "VK_IMAGE_USAGE_TRANSFER_SRC_BIT", "VK_QUEUE_FAMILY_FOREIGN_EXT",
+    "VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL", "vkCmdCopyImage",
+    "APCVR_GPU_BRIDGE_ALLOCATE_RGBA8", "APCVR_GPU_BRIDGE_PUBLISH",
+    "APCVR_GPU_BRIDGE_WAIT", "producerSemaphore",
+], "DXVK eye-image GPU producer")
+require("dxvk_interop", [
+    "IDXGIVkInteropSurface", "GetVulkanImageInfo",
+    "IDXGIVkInteropDevice1", "LockSubmissionQueue",
+], "pinned DXVK interop ABI")
+require("gpu_bridge_header", [
+    "APCVR_GPU_BRIDGE_VERSION", "ApcvrGpuBridgeRequest",
+], "PE-to-Unix broker ABI")
+
+# CPU fallback remains available if the interop path or target-device format
+# requirements are unavailable.
 require("provider", [
     "struct SharedFrameHeader", "static_assert(sizeof(SharedFrameHeader) == 40",
     "D3D11_USAGE_STAGING", "D3D11_CPU_ACCESS_READ", "CopySubresourceRegion",
@@ -71,5 +92,5 @@ if "ANativeWindow" in src["provider"] or "MediaCodec" in src["provider"]:
 if "attachNativeWindow" in src["encoder"] or "nativeSetEncoderSurface" in src["bridge"]:
     raise SystemExit("Cross-process encoder-surface JNI ownership must remain removed.")
 
-print("OpenXR D3D11 -> shared RGBA frame -> EGL -> MediaCodec source contract is consistent.")
+print("OpenXR D3D11 GPU-direct producer and CPU APCX fallback source contracts are present.")
 print("D3D12/Vulkan OpenXR graphics bindings remain separate future work.")
