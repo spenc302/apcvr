@@ -377,6 +377,7 @@ int apcvr_wine_gpu_broker_release_target(uint64_t buffer_id)
         goto done;
     }
 
+    if (!broker_wait) { result = -ENOTCONN; goto done; }
     result = broker_wait(broker_client, buffer_id);
     if (result) goto done;
 
