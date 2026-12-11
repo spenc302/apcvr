@@ -427,17 +427,11 @@ int apcvr_wine_gpu_broker_try_wait_buffer(uint64_t buffer_id)
     return result;
 }
 
-void apcvr_wine_gpu_broker_release_device_targets(VkDevice client_device)
+void apcvr_wine_gpu_broker_release_device_targets(VkDevice host_device)
 {
-    struct wine_device *wine_device;
     struct apcvr_frame_target **cursor, *target;
-    VkDevice host_device;
 
-    if (!client_device) return;
-    wine_device = wine_device_from_handle(client_device);
-    if (!wine_device) return;
-    host_device = wine_device->obj.host.device;
-
+    if (!host_device) return;
     pthread_mutex_lock(&broker_lock);
     for (cursor = &frame_targets; *cursor; )
     {
@@ -452,16 +446,16 @@ void apcvr_wine_gpu_broker_release_device_targets(VkDevice client_device)
         if (broker_destroy_vulkan && target->imported)
             broker_destroy_vulkan(host_device, target->imported);
         target->imported = NULL;
-        /* If the Quest consumer has not released this slot yet, closing the
-         * broker client at instance teardown will drop the server-side owner.
-         * The EGL renderer retains its own AHardwareBuffer reference. */
+        /* The broker server retains its own AHardwareBuffer reference. If
+         * the consumer is still active, client disconnect at instance
+         * teardown drops the server-side owner without invalidating EGL's
+         * independently imported reference. */
         if (broker_client && broker_release)
             (void)broker_release(broker_client, target->buffer_id);
         free(target);
     }
     pthread_mutex_unlock(&broker_lock);
 }
-
 int apcvr_wine_gpu_broker_release_target(uint64_t buffer_id)
 {
     struct apcvr_frame_target **cursor, *target;
