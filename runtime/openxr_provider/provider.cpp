@@ -1,6 +1,7 @@
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_D3D11
 #define XR_USE_GRAPHICS_API_D3D12
+#define XR_USE_GRAPHICS_API_VULKAN
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <winsock2.h>
@@ -93,11 +94,12 @@ struct XrSwapchain_T;
 struct XrActionSet_T;
 struct XrAction_T;
 
-enum class GraphicsApi { D3D11, D3D12 };
+enum class GraphicsApi { D3D11, D3D12, Vulkan };
 
 struct XrInstance_T {
     bool d3d11Enabled = false;
     bool d3d12Enabled = false;
+    bool vulkanEnabled = false;
     std::vector<XrSession> sessions;
     std::unordered_map<std::string, XrPath> paths;
     std::unordered_map<XrPath, std::string> pathNames;
@@ -121,6 +123,7 @@ struct XrSession_T {
     HMODULE wineVulkanModule = nullptr;
     ApcvrGpuBridgeCall gpuBridgeCall = nullptr;
     bool gpuBridgeLoadAttempted = false;
+    PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
     PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr = nullptr;
     std::array<GpuFrameSlot, 3> gpuSlots{};
     uint64_t gpuFrameId = 0;
@@ -151,6 +154,9 @@ struct XrSwapchain_T {
     std::vector<ID3D11Texture2D*> images;
     std::vector<ID3D11Texture2D*> stagingImages;
     std::vector<ID3D12Resource*> images12;
+    std::vector<VkImage> vkImages;
+    std::vector<VkDeviceMemory> vkMemory;
+    std::vector<bool> vkImageInitialized;
     uint32_t nextImage = 0;
     uint32_t acquiredImage = UINT32_MAX;
     uint32_t lastReleasedImage = UINT32_MAX;
@@ -571,9 +577,12 @@ bool load_gpu_bridge(XrSession session)
     if (!session->wineVulkanModule) return false;
     session->gpuBridgeCall = reinterpret_cast<ApcvrGpuBridgeCall>(
         GetProcAddress(session->wineVulkanModule, "apcvrGpuBrokerCall"));
+    session->vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+        GetProcAddress(session->wineVulkanModule, "vkGetInstanceProcAddr"));
     session->vkGetDeviceProcAddr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
         GetProcAddress(session->wineVulkanModule, "vkGetDeviceProcAddr"));
-    return session->gpuBridgeCall && session->vkGetDeviceProcAddr;
+    return session->gpuBridgeCall && session->vkGetInstanceProcAddr &&
+           session->vkGetDeviceProcAddr;
 }
 
 int call_gpu_bridge(XrSession session, ApcvrGpuBridgeRequest& request)
@@ -590,6 +599,13 @@ T get_device_proc(XrSession session, const char* name)
 {
     if (!session->vkGetDeviceProcAddr || !session->vkDevice) return nullptr;
     return reinterpret_cast<T>(session->vkGetDeviceProcAddr(session->vkDevice, name));
+}
+
+template<typename T>
+T get_instance_proc(XrSession session, const char* name)
+{
+    if (!session->vkGetInstanceProcAddr || !session->vkInstance) return nullptr;
+    return reinterpret_cast<T>(session->vkGetInstanceProcAddr(session->vkInstance, name));
 }
 
 bool ensure_gpu_slot(XrSession session, GpuFrameSlot& slot,
@@ -910,6 +926,8 @@ XrResult XRAPI_CALL xrCreateInstance(const XrInstanceCreateInfo* info, XrInstanc
             instance->d3d11Enabled = true;
         else if (!std::strcmp(name, XR_KHR_D3D12_ENABLE_EXTENSION_NAME))
             instance->d3d12Enabled = true;
+        else if (!std::strcmp(name, XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME))
+            instance->vulkanEnabled = true;
         else
             return XR_ERROR_EXTENSION_NOT_PRESENT;
     }
