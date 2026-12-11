@@ -88,15 +88,14 @@ type, and stages the DLL plus runtime manifest under
 Vulkan-Headers, and DXVK interop license notices for the final runtime bundle.
 
 The runtime manifest is copied into the Wine prefix beside the DLL and
-registered as the active Windows OpenXR runtime. The provider advertises `XR_KHR_D3D11_enable` and creates D3D11 stereo
-swapchains. Its GPU-direct path queries DXVK interop for the released Vulkan
-eye images, records a side-by-side copy into broker-owned AHardwareBuffer
-images, and publishes an exportable sync-file fence through Wine's PE-to-Unix
-bridge. Consumer-fence polling is nonblocking in the XR frame loop; a busy
-ring slot immediately falls back to APCX CPU readback. The APCX path also
-remains available when interop, format, external-memory, or synchronization
-requirements are not met. D3D12/Vulkan
-OpenXR graphics bindings remain unimplemented.
+registered as the active Windows OpenXR runtime. The provider advertises D3D11, D3D12, and Vulkan 2 graphics bindings. D3D11
+queries DXVK interop for released Vulkan eye images and attempts a side-by-side
+copy into broker-owned AHardwareBuffers, publishing an exportable sync-file
+fence through Wine's PE-to-Unix bridge. Consumer-fence polling is nonblocking;
+busy slots fall back to APCX. D3D12 uses a queue-fenced readback path, while
+Vulkan 2 creates Vulkan swapchain images and attempts GPU-direct broker
+publication with a host-visible staging fallback. All paths remain experimental
+until compiled and validated on the phone and Quest.
 No provider build or runtime validation has been performed yet.
 
 ## Glibc reference build (not the Android target)
