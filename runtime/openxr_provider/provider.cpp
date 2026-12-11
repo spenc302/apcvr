@@ -110,7 +110,6 @@ struct XrSession_T {
     uint32_t vkQueueFamily = UINT32_MAX;
     uint32_t vkQueueIndex = 0;
     HMODULE wineVulkanModule = nullptr;
-    HMODULE vulkanLoaderModule = nullptr;
     ApcvrGpuBridgeCall gpuBridgeCall = nullptr;
     bool gpuBridgeLoadAttempted = false;
     PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr = nullptr;
@@ -553,19 +552,15 @@ bool load_gpu_bridge(XrSession session)
     if (session->gpuBridgeCall && session->vkGetDeviceProcAddr) return true;
     if (session->gpuBridgeLoadAttempted) return false;
     session->gpuBridgeLoadAttempted = true;
+    /* Both entry points must come from Wine's builtin Vulkan PE module.
+     * Falling back to a native vulkan-1.dll would pass Wine client handles to
+     * a host loader and violate the PE/Unix handle boundary. */
     session->wineVulkanModule = LoadLibraryA("winevulkan.dll");
-    session->vulkanLoaderModule = LoadLibraryA("vulkan-1.dll");
-    HMODULE modules[] = { session->wineVulkanModule, session->vulkanLoaderModule };
-    for (HMODULE module : modules)
-    {
-        if (!module) continue;
-        if (!session->gpuBridgeCall)
-            session->gpuBridgeCall = reinterpret_cast<ApcvrGpuBridgeCall>(
-                GetProcAddress(module, "apcvrGpuBrokerCall"));
-        if (!session->vkGetDeviceProcAddr)
-            session->vkGetDeviceProcAddr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
-                GetProcAddress(module, "vkGetDeviceProcAddr"));
-    }
+    if (!session->wineVulkanModule) return false;
+    session->gpuBridgeCall = reinterpret_cast<ApcvrGpuBridgeCall>(
+        GetProcAddress(session->wineVulkanModule, "apcvrGpuBrokerCall"));
+    session->vkGetDeviceProcAddr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
+        GetProcAddress(session->wineVulkanModule, "vkGetDeviceProcAddr"));
     return session->gpuBridgeCall && session->vkGetDeviceProcAddr;
 }
 
