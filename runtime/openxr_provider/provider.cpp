@@ -551,6 +551,8 @@ T vulkan_handle_from_opaque(uint64_t value)
 bool load_gpu_bridge(XrSession session)
 {
     if (session->gpuBridgeCall && session->vkGetDeviceProcAddr) return true;
+    if (session->gpuBridgeLoadAttempted) return false;
+    session->gpuBridgeLoadAttempted = true;
     session->wineVulkanModule = LoadLibraryA("winevulkan.dll");
     session->vulkanLoaderModule = LoadLibraryA("vulkan-1.dll");
     HMODULE modules[] = { session->wineVulkanModule, session->vulkanLoaderModule };
