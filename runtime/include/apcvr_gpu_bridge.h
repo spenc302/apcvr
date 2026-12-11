@@ -28,7 +28,8 @@ enum ApcvrGpuBridgeOperation {
 enum ApcvrGpuBridgeCapability {
     APCVR_GPU_BRIDGE_CAP_BROKER = 1u << 0,
     APCVR_GPU_BRIDGE_CAP_AHARDWAREBUFFER_VULKAN = 1u << 1,
-    APCVR_GPU_BRIDGE_CAP_SYNC_FD = 1u << 2
+    APCVR_GPU_BRIDGE_CAP_SYNC_FD = 1u << 2,
+    APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE = 1u << 3
 };
 
 /*
