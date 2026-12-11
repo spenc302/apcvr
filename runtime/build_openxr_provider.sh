@@ -87,7 +87,15 @@ install -m 0644 "$RUNTIME/openxr_provider/runtime.json" \
 if [[ -f "$SOURCE/LICENSE" ]]; then
   install -m 0644 "$SOURCE/LICENSE" "$STAGE/licenses/openxr-sdk-LICENSE"
 fi
+install -m 0644 "$VULKAN_HEADERS/LICENSE.md" \
+  "$STAGE/licenses/vulkan-headers-LICENSE.md"
+install -m 0644 "$RUNTIME/openxr_provider/licenses/dxvk-LICENSE" \
+  "$STAGE/licenses/dxvk-LICENSE"
+install -m 0644 "$RUNTIME/openxr_provider/licenses/vulkan-headers-LICENSE.md" \
+  "$STAGE/licenses/vulkan-headers-LICENSE.md"
 printf '%s\n' "$OPENXR_COMMIT" > "$STAGE/openxr-sdk-commit.txt"
+printf '%s\n' "$VULKAN_HEADERS_COMMIT" > "$STAGE/vulkan-headers-commit.txt"
+printf '%s\n' "d50d07972917e91e8dbcf1cd526c4c7fe06fbc3c" > "$STAGE/dxvk-interop-commit.txt"
 
 cat <<EOF
 APCVR Windows OpenXR provider staged at:
