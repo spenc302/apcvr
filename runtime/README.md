@@ -118,8 +118,8 @@ EGL/GLES bridge if direct presentation is unsupported. The Quest client implemen
 tracking, and haptic return. The Windows game-facing provider has a source-integrated D3D11 GPU-direct
 producer: it queries DXVK interop for the released eye images, copies them on
 the DXVK graphics queue into a broker-owned AHardwareBuffer ring, and publishes
-sync-file fences through the Wine PE-to-Unix bridge. The APCX CPU readback path
-remains the fallback. D3D12/Vulkan OpenXR bindings, source compilation, and
+sync-file fences through the Wine PE-to-Unix bridge. Slot reuse is polled
+without blocking the XR frame loop; busy slots fall back to APCX CPU readback. D3D12/Vulkan OpenXR bindings, source compilation, and
 device validation remain outstanding.
 
 ## Runtime ownership rules
