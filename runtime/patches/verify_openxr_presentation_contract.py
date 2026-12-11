@@ -38,7 +38,7 @@ require("gpu_producer", [
     "GetVulkanImageInfo", "GetSubmissionQueue", "LockSubmissionQueue",
     "VK_IMAGE_USAGE_TRANSFER_SRC_BIT", "VK_QUEUE_FAMILY_FOREIGN_EXT",
     "VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL", "vkCmdCopyImage",
-    "APCVR_GPU_BRIDGE_PUBLISH", "APCVR_GPU_BRIDGE_WAIT", "producerSemaphore",
+    "APCVR_GPU_BRIDGE_PUBLISH", "APCVR_GPU_BRIDGE_TRY_WAIT", "producerSemaphore",
 ], "DXVK eye-image GPU producer")
 require("dxvk_interop", [
     "IDXGIVkInteropSurface", "GetVulkanImageInfo",
