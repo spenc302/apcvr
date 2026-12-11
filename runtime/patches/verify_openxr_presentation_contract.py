@@ -44,6 +44,16 @@ require("dxvk_interop", [
     "IDXGIVkInteropSurface", "GetVulkanImageInfo",
     "IDXGIVkInteropDevice1", "LockSubmissionQueue",
 ], "pinned DXVK interop ABI")
+require("gpu_producer", [
+    "publish_projection_gpu_vulkan", "VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL",
+    "VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL", "VK_QUEUE_FAMILY_FOREIGN_EXT",
+    "APCVR_GPU_BRIDGE_TRY_WAIT",
+], "Vulkan 2 GPU-direct producer")
+require("provider", [
+    "initialize_vk_swapchain_image", "vkCreateImage", "vkAllocateMemory",
+    "vkCmdCopyImageToBuffer", "VK_MEMORY_PROPERTY_HOST_COHERENT_BIT",
+    "copy_eye_d3d12", "D3D12_RESOURCE_STATE_COPY_SOURCE",
+], "Vulkan swapchain allocation and D3D12 readback fallback")
 require("gpu_bridge_header", [
     "APCVR_GPU_BRIDGE_VERSION", "ApcvrGpuBridgeRequest",
 ], "PE-to-Unix broker ABI")
