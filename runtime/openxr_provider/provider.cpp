@@ -1390,8 +1390,21 @@ XrResult XRAPI_CALL xrCreateVulkanDeviceKHR(
         if (enumerate(candidate, &count, nullptr) != VK_SUCCESS || !count) continue;
         std::vector<VkPhysicalDevice> devices(count);
         if (enumerate(candidate, &count, devices.data()) != VK_SUCCESS) continue;
-        if (std::find(devices.begin(), devices.end(),
-                      createInfo->vulkanPhysicalDevice) != devices.end())
+        auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+            createInfo->pfnGetInstanceProcAddr(candidate, "vkGetPhysicalDeviceProperties"));
+        if (!getProperties) continue;
+        VkPhysicalDevice selected = devices[0];
+        for (VkPhysicalDevice device : devices)
+        {
+            VkPhysicalDeviceProperties properties{};
+            getProperties(device, &properties);
+            if (properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
+            {
+                selected = device;
+                break;
+            }
+        }
+        if (selected == createInfo->vulkanPhysicalDevice)
         {
             matchingInstance = candidate;
             break;
@@ -1602,6 +1615,35 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
         session->vkInstance = binding->instance;
         session->vkPhysicalDevice = binding->physicalDevice;
         session->vkDevice = binding->device;
+        auto enumeratePhysicalDevices =
+            get_instance_proc<PFN_vkEnumeratePhysicalDevices>(
+                session.get(), "vkEnumeratePhysicalDevices");
+        auto getPhysicalProperties =
+            get_instance_proc<PFN_vkGetPhysicalDeviceProperties>(
+                session.get(), "vkGetPhysicalDeviceProperties");
+        if (!enumeratePhysicalDevices || !getPhysicalProperties)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        uint32_t physicalCount = 0;
+        if (enumeratePhysicalDevices(session->vkInstance, &physicalCount, nullptr) != VK_SUCCESS ||
+            !physicalCount)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        std::vector<VkPhysicalDevice> physicalDevices(physicalCount);
+        if (enumeratePhysicalDevices(session->vkInstance, &physicalCount,
+                                     physicalDevices.data()) != VK_SUCCESS)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        VkPhysicalDevice selectedPhysical = physicalDevices[0];
+        for (VkPhysicalDevice candidate : physicalDevices)
+        {
+            VkPhysicalDeviceProperties properties{};
+            getPhysicalProperties(candidate, &properties);
+            if (properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
+            {
+                selectedPhysical = candidate;
+                break;
+            }
+        }
+        if (selectedPhysical != session->vkPhysicalDevice)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
         if (!load_gpu_bridge(session.get()))
             return XR_ERROR_GRAPHICS_DEVICE_INVALID;
 
