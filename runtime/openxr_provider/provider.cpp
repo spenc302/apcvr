@@ -527,6 +527,108 @@ bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
     return true;
 }
 
+
+template<typename T>
+uint64_t opaque_vulkan_handle(T handle)
+{
+    if constexpr (std::is_pointer_v<T>)
+        return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(handle));
+    else
+        return static_cast<uint64_t>(handle);
+}
+
+template<typename T>
+T vulkan_handle_from_opaque(uint64_t value)
+{
+    if constexpr (std::is_pointer_v<T>)
+        return reinterpret_cast<T>(static_cast<uintptr_t>(value));
+    else
+        return static_cast<T>(value);
+}
+
+bool load_gpu_bridge(XrSession session)
+{
+    if (session->gpuBridgeCall && session->vkGetDeviceProcAddr) return true;
+    session->wineVulkanModule = LoadLibraryA("winevulkan.dll");
+    session->vulkanLoaderModule = LoadLibraryA("vulkan-1.dll");
+    HMODULE modules[] = { session->wineVulkanModule, session->vulkanLoaderModule };
+    for (HMODULE module : modules)
+    {
+        if (!module) continue;
+        if (!session->gpuBridgeCall)
+            session->gpuBridgeCall = reinterpret_cast<ApcvrGpuBridgeCall>(
+                GetProcAddress(module, "apcvrGpuBrokerCall"));
+        if (!session->vkGetDeviceProcAddr)
+            session->vkGetDeviceProcAddr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
+                GetProcAddress(module, "vkGetDeviceProcAddr"));
+    }
+    return session->gpuBridgeCall && session->vkGetDeviceProcAddr;
+}
+
+int call_gpu_bridge(XrSession session, ApcvrGpuBridgeRequest& request)
+{
+    if (!load_gpu_bridge(session)) return -ENOSYS;
+    request.size = sizeof(request);
+    request.version = APCVR_GPU_BRIDGE_VERSION;
+    const LONG status = session->gpuBridgeCall(&request);
+    return status < 0 ? -EIO : request.result;
+}
+
+template<typename T>
+T get_device_proc(XrSession session, const char* name)
+{
+    if (!session->vkGetDeviceProcAddr || !session->vkDevice) return nullptr;
+    return reinterpret_cast<T>(session->vkGetDeviceProcAddr(session->vkDevice, name));
+}
+
+bool ensure_gpu_slot(XrSession session, GpuFrameSlot& slot,
+                     uint32_t eyeWidth, uint32_t eyeHeight)
+{
+    if (!slot.bufferId)
+    {
+        ApcvrGpuBridgeRequest request{};
+        request.operation = APCVR_GPU_BRIDGE_ALLOCATE_RGBA8;
+        request.physical_device = opaque_vulkan_handle(session->vkPhysicalDevice);
+        request.device = opaque_vulkan_handle(session->vkDevice);
+        request.width = eyeWidth;
+        request.height = eyeHeight;
+        const int result = call_gpu_bridge(session, request);
+        if (result != 0 || !request.buffer_id || !request.output_image) return false;
+        slot.bufferId = request.buffer_id;
+        slot.outputImage = vulkan_handle_from_opaque<VkImage>(request.output_image);
+    }
+    if (!slot.commandPool)
+    {
+        auto createPool = get_device_proc<PFN_vkCreateCommandPool>(session, "vkCreateCommandPool");
+        auto allocateBuffers = get_device_proc<PFN_vkAllocateCommandBuffers>(session, "vkAllocateCommandBuffers");
+        if (!createPool || !allocateBuffers) return false;
+        VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+        poolInfo.queueFamilyIndex = session->vkQueueFamily;
+        if (createPool(session->vkDevice, &poolInfo, nullptr, &slot.commandPool) != VK_SUCCESS)
+            return false;
+        VkCommandBufferAllocateInfo allocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        allocation.commandPool = slot.commandPool;
+        allocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocation.commandBufferCount = 1;
+        if (allocateBuffers(session->vkDevice, &allocation, &slot.commandBuffer) != VK_SUCCESS)
+            return false;
+    }
+    return true;
+}
+
+bool create_exportable_producer_semaphore(XrSession session, GpuFrameSlot& slot)
+{
+    if (slot.producerSemaphore) return true;
+    auto createSemaphore = get_device_proc<PFN_vkCreateSemaphore>(session, "vkCreateSemaphore");
+    if (!createSemaphore) return false;
+    VkExportSemaphoreCreateInfo exportInfo{VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO};
+    exportInfo.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+    VkSemaphoreCreateInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    info.pNext = &exportInfo;
+    return createSemaphore(session->vkDevice, &info, nullptr, &slot.producerSemaphore) == VK_SUCCESS;
+}
+
 bool publish_projection(XrSession session, const XrCompositionLayerProjection* projection)
 {
     if (!session || !projection || projection->viewCount < 2 || !projection->views ||
