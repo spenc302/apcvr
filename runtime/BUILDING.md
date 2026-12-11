@@ -61,11 +61,12 @@ export LLVM_MINGW_BIN="$PWD/runtime/work/fex-arm64ec/llvm-mingw-20250920-ucrt-ub
 bash runtime/build_openxr_provider.sh
 ```
 
-The provider script checks out the exact OpenXR SDK commit in
-`sources.lock.json`, cross-compiles `openxr_apcvr.dll`, checks its PE
-machine type, and stages the DLL plus runtime manifest under
-`runtime/stage/openxr-apcvr/lib/apcvr-dlls`. The full runtime bundle step
-requires this stage and includes the provider and SDK license.
+The provider script checks out the exact OpenXR SDK and Vulkan-Headers commits
+in `sources.lock.json`, verifies that its DXVK interop declarations match the
+pinned DXVK commit, cross-compiles `openxr_apcvr.dll`, checks its PE machine
+type, and stages the DLL plus runtime manifest under
+`runtime/stage/openxr-apcvr/lib/apcvr-dlls`. It also stages the OpenXR SDK,
+Vulkan-Headers, and DXVK interop license notices for the final runtime bundle.
 
 The runtime manifest is copied into the Wine prefix beside the DLL and
 registered as the active Windows OpenXR runtime. The provider advertises `XR_KHR_D3D11_enable` and creates D3D11 stereo
