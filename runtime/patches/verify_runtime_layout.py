@@ -113,6 +113,7 @@ for label, fragment in (
     ("wine_broker_source", "apcvr_import_hardware_buffer_to_vulkan"),
     ("wine_broker_header", "apcvr_wine_gpu_broker_allocate_target"),
     ("wine_broker_header", "apcvr_wine_gpu_broker_publish_semaphore"),
+    ("wine_broker_source", "#pragma makedep unix"),
     ("wine_broker_source", "apcvr_wine_gpu_broker_allocate_target"),
     ("wine_broker_source", "apcvr_wine_gpu_broker_publish_semaphore"),
     ("wine_gpu_bridge_patch", "UNIX_CALL(apcvr_gpu_broker_call"),
