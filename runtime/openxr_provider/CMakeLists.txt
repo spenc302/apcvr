@@ -11,7 +11,7 @@ target_compile_definitions(openxr_apcvr PRIVATE
     _WIN32_WINNT=0x0A00
     WINVER=0x0A00
 )
-target_include_directories(openxr_apcvr PRIVATE "${OPENXR_SDK_ROOT}/include")
+target_include_directories(openxr_apcvr PRIVATE "${OPENXR_SDK_ROOT}/include" "${VULKAN_HEADERS_ROOT}")
 target_link_libraries(openxr_apcvr PRIVATE d3d11 dxgi dxguid ws2_32)
 target_compile_options(openxr_apcvr PRIVATE -Wall -Wextra -Wno-unused-parameter)
 set_target_properties(openxr_apcvr PROPERTIES
