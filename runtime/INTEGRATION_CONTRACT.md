@@ -60,8 +60,10 @@ advertises `XR_KHR_D3D11_enable`. The current production path remains:
 5. Encoded video is transported to the Quest client, which composes the two
    halves into its eye swapchains.
 
-This is the implemented source design, not a claim of successful device
-execution. The provider remains D3D11-only and uses CPU readback.
+This is the source design, not a claim of successful device execution. The
+provider remains D3D11-only. It now attempts a GPU-direct D3D11-to-Vulkan copy
+through DXVK interop and the Wine broker bridge, with CPU readback retained as
+the compatibility fallback.
 
 ## OpenXR swapchain producer boundary (source inspection)
 
@@ -73,13 +75,12 @@ The provider currently creates three D3D11 textures per OpenXR swapchain in
 maps them for CPU reads, and writes the side-by-side APCX frame. This remains
 the compatibility path.
 
-The GPU producer must operate on those exact released OpenXR eye textures,
-not on a desktop/window mirror. DXVK's Vulkan interop surface/device interfaces
-are the candidate for retrieving the backing Vulkan image, current layout,
-device, and submission queue. The implementation must first verify that the
-actual texture supports the expected interop interface and that the image
-belongs to the same Vulkan device/queue used by the producer. A failed query
-must leave the APCX path available.
+The GPU producer operates on those exact released OpenXR eye textures, not on
+a desktop/window mirror. The provider queries DXVK's Vulkan interop surface
+for each released texture and verifies the physical device, logical device,
+queue family, image format, transfer-source usage, sample count, array layer,
+and image bounds before attempting a copy. Any failed query leaves the APCX
+path available.
 
 The provider is a Windows PE ARM64EC module; the broker adapter is an Android
 Bionic ELF module on Wine's Unix side. They cannot share an
@@ -99,17 +100,20 @@ release. The Unix adapter retains the imported AHardwareBuffer-backed Vulkan
 image and its broker ID; it does not return an AHardwareBuffer pointer or FD
 to the PE caller.
 
-This completes the ABI transport and broker-resource control boundary, not the
-game-frame producer. The OpenXR provider does not yet call this export from
-`xrEndFrame`, and the Unix bridge does not yet record the eye-image copy.
+The provider now calls the Wine export from its `xrEndFrame` projection path.
+It allocates a three-slot ring of broker-owned AHardwareBuffer-backed Vulkan
+images, records two eye-image copies on DXVK's graphics queue, acquires and
+releases the target image through `VK_QUEUE_FAMILY_FOREIGN_EXT`, signals an
+exportable sync-file semaphore, and publishes the frame through the Unix
+adapter. It waits for the consumer-completion fence before reusing each slot.
+The Wine Unix dispatcher translates Wine's PE-side physical-device, device,
+and semaphore wrappers into native host Vulkan handles; VkImage remains an
+unwrapped handle in the pinned Wine revision.
 
-The first GPU milestone should copy the actual two released eye images into a
-broker-owned AHardwareBuffer-backed Vulkan image on the same GPU, then publish
-that image with a producer sync-file fence. The consumer-completion fence must
-be imported/waited before reuse. This is GPU-direct image transfer, but it is
-not literal zero-copy because the stereo image copy and host encoder
-composition remain. Do not advertise zero-copy until both are removed and
-verified. No such producer bridge is implemented yet.
+This is GPU-direct image transfer, not literal zero-copy: the stereo image copy
+and host encoder composition remain. The APCX CPU readback path remains the
+fallback whenever interop, format, allocation, semaphore export, or queue
+validation fails. None of this source path has been compiled or device-tested.
 
 ## Android GPU-buffer broker milestone
 
@@ -141,10 +145,11 @@ The Vulkan broker layer now also provides binary semaphore helpers for
   ownership only by duplicating the caller's FD over `SCM_RIGHTS`; callers
   close their original FD after publication.
 
-These helpers establish the Vulkan-to-broker synchronization primitive, not a
-complete graphics producer. Queue submission, image layout transitions,
-queue-family ownership, semaphore lifetime, and frame-slot reuse must still
-be wired into DXVK/VKD3D before a frame can be published safely.
+The OpenXR provider now uses these helpers through the Wine PE-to-Unix bridge.
+Its D3D11 path records the two-eye Vulkan copy, explicit FOREIGN queue-family
+ownership barriers, exportable producer semaphore, frame publication, and
+consumer-completion wait. This source integration still requires compilation
+and device validation before it can be considered operational.
 
 The broker protocol uses a private Unix-domain socket at
 `$TMPDIR/apcvr-gpu.sock`, mode 0600 and restricted to peers with the same
@@ -186,28 +191,29 @@ provide a complete DXVK producer hook.
 
 ## Remaining graphics work
 
-The following are still required before claiming GPU-direct streaming:
+The following remain before the D3D11 GPU-direct path can be considered
+build-test ready:
 
-1. Connect the Wine Vulkan broker client to the actual DXVK/VKD3D swapchain
-   producer. Wine now exposes allocation, image import, publication, bounded
-   buffer reuse, and Vulkan sync-file semaphore helpers, but no graphics
-   backend yet allocates or publishes game frames.
-2. Import broker allocations into the Vulkan device used by DXVK/VKD3D using
-   `VK_ANDROID_external_memory_android_hardware_buffer`, with verified
-   format/usage support on the Adreno driver.
-3. Wire producer queue submissions to signal the exportable semaphore, export
-   its sync-file FD, publish the frame, import consumer completion, and wait
-   before reusing the buffer. Explicit Vulkan image layout and queue ownership
-   transitions are required; an FD alone does not perform those transitions.
-4. Implement and advertise `XR_KHR_D3D12_enable` only after a real D3D12
+1. Compile the provider and pinned Wine patches, then reconcile any compiler
+   or ABI differences found by the actual ARM64EC toolchain. No builds have
+   been run in this source-first phase.
+2. Validate AHardwareBuffer importability for the selected Adreno format and
+   transfer-destination/sampled usage. The importer performs runtime
+   capability checks and the provider falls back to APCX when allocation fails.
+3. Validate the exact external queue-family ownership transitions and
+   sync-file semaphore export/import behavior on the target Android driver.
+   The source now records both eye copies, the FOREIGN acquire/release barriers,
+   and consumer-fence wait; runtime validation is still required.
+4. Validate slot lifetime and shutdown behavior under normal session exit,
+   host-renderer stalls, and broker disconnects. The bounded wait must not
+   become an unbounded game-thread stall.
+5. Implement and advertise `XR_KHR_D3D12_enable` only after a real D3D12
    device/queue/resource path can supply frames to the broker.
-5. Implement and advertise `XR_KHR_vulkan_enable2` only after the Vulkan
+6. Implement and advertise `XR_KHR_vulkan_enable2` only after the Vulkan
    graphics binding, queue ownership, image lifetime, and synchronization
    paths are complete.
-6. Retain the current D3D11 CPU readback route as an explicit compatibility
-   fallback until its GPU export/import path is implemented and validated.
-7. Verify the complete producer-to-Quest path on the target Adreno device.
-   No end-to-end zero-copy claim is made at this source stage.
+7. Retain APCX as a compatibility fallback. No literal zero-copy claim is
+   made: the GPU copy and host encoder composition remain.
 
 No D3D12 or Vulkan OpenXR graphics extension is advertised by the current
 provider. This is intentional: reporting an extension without implementing
