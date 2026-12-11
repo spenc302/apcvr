@@ -92,7 +92,7 @@ require("wine_broker", [
 require("wine_gpu_bridge_patch", [
     "apcvrGpuBrokerCall", "unix_apcvr_gpu_broker_call",
     "APCVR_GPU_BRIDGE_ALLOCATE_RGBA8", "APCVR_GPU_BRIDGE_PUBLISH",
-    "APCVR_GPU_BRIDGE_WAIT", "APCVR_GPU_BRIDGE_RELEASE",
+    "APCVR_GPU_BRIDGE_WAIT", "APCVR_GPU_BRIDGE_RELEASE", "APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE",
 ], "Wine PE-to-Unix bridge patch")
 require("public_gpu_bridge_header", [
     "APCVR_GPU_BRIDGE_VERSION", "ApcvrGpuBridgeRequest",
