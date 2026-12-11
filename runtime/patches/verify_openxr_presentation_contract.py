@@ -85,9 +85,13 @@ require("activity", [
 require("wine_activity", ["APCVR_QUEST_FRAME_FILE"], "Wine provider frame-file environment")
 require("provider", [
     "XR_KHR_D3D11_ENABLE_EXTENSION_NAME", "XR_KHR_D3D12_ENABLE_EXTENSION_NAME",
-    "XR_TYPE_GRAPHICS_BINDING_D3D12_KHR", "xrGetD3D12GraphicsRequirementsKHR",
-    "copy_eye_d3d12", "D3D12_RESOURCE_STATE_RENDER_TARGET",
-], "D3D11 and D3D12 OpenXR bindings")
+    "XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME", "XR_TYPE_GRAPHICS_BINDING_D3D12_KHR",
+    "XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR", "xrGetD3D12GraphicsRequirementsKHR",
+    "xrCreateVulkanInstanceKHR", "xrCreateVulkanDeviceKHR",
+    "xrGetVulkanGraphicsDevice2KHR", "xrGetVulkanGraphicsRequirements2KHR",
+    "copy_eye_d3d12", "copy_eye_vulkan", "publish_projection_gpu_vulkan",
+    "D3D12_RESOURCE_STATE_RENDER_TARGET", "VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL",
+], "D3D11, D3D12 and Vulkan OpenXR bindings")
 require("manifest", ['"library_path": "openxr_apcvr.dll"', '"api_version": "1.0"'], "OpenXR runtime manifest")
 
 if "ANativeWindow" in src["provider"] or "MediaCodec" in src["provider"]:
@@ -107,4 +111,4 @@ if "const uint64_t frameId = ++session->gpuFrameId" not in producer_source:
     raise SystemExit("GPU ring must advance even when a slot is busy")
 
 print("OpenXR D3D11 GPU-direct producer and CPU APCX fallback source contracts are present.")
-print("D3D12 uses a D3D12 readback fallback; Vulkan OpenXR binding remains outstanding.")
+print("D3D12 uses a fenced readback fallback; Vulkan has a Vulkan 2 GPU-direct producer and staging fallback.")
