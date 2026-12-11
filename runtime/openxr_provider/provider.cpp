@@ -81,6 +81,9 @@ struct GpuFrameSlot {
     VkSemaphore producerSemaphore = VK_NULL_HANDLE;
     VkCommandPool commandPool = VK_NULL_HANDLE;
     VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+    VkFence completionFence = VK_NULL_HANDLE;
+    XrSwapchain sourceLeft = XR_NULL_HANDLE;
+    XrSwapchain sourceRight = XR_NULL_HANDLE;
     bool initialized = false;
     bool published = false;
 };
@@ -445,33 +448,66 @@ bool send_haptic(XrAction action, XrPath subaction, float amplitude, uint32_t du
         sizeof(target)) == sizeof(packet);
 }
 
+bool wait_for_swapchain_gpu_usage(XrSwapchain swapchain)
+{
+    if (!swapchain || !swapchain->session) return true;
+    XrSession session = swapchain->session;
+    if (!session->vkDevice || !session->vkGetDeviceProcAddr) return true;
+    auto waitForFences = reinterpret_cast<PFN_vkWaitForFences>(
+        session->vkGetDeviceProcAddr(session->vkDevice, "vkWaitForFences"));
+    auto destroyFence = reinterpret_cast<PFN_vkDestroyFence>(
+        session->vkGetDeviceProcAddr(session->vkDevice, "vkDestroyFence"));
+    for (auto& slot : session->gpuSlots)
+    {
+        if (!slot.completionFence ||
+            (slot.sourceLeft != swapchain && slot.sourceRight != swapchain))
+            continue;
+        if (!waitForFences || !destroyFence ||
+            waitForFences(session->vkDevice, 1, &slot.completionFence,
+                          VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+        {
+            session->unsafeSwapchainTeardown = true;
+            return false;
+        }
+        destroyFence(session->vkDevice, slot.completionFence, nullptr);
+        slot.completionFence = VK_NULL_HANDLE;
+        slot.sourceLeft = XR_NULL_HANDLE;
+        slot.sourceRight = XR_NULL_HANDLE;
+    }
+    return true;
+}
+
 void release_swapchain(XrSwapchain swapchain)
 {
     if (!swapchain) return;
-    for (auto* image : swapchain->stagingImages) if (image) image->Release();
-    swapchain->stagingImages.clear();
-    for (auto* image : swapchain->images) if (image) image->Release();
-    swapchain->images.clear();
-    for (auto* image : swapchain->images12) if (image) image->Release();
-    swapchain->images12.clear();
-    if (swapchain->session &&
-        swapchain->session->graphicsApi == GraphicsApi::Vulkan &&
-        !swapchain->session->unsafeSwapchainTeardown &&
-        swapchain->session->vkGetDeviceProcAddr)
+    if (swapchain->session)
+        (void)wait_for_swapchain_gpu_usage(swapchain);
+    if (!swapchain->session || !swapchain->session->unsafeSwapchainTeardown)
     {
-        auto destroyImage = reinterpret_cast<PFN_vkDestroyImage>(
-            swapchain->session->vkGetDeviceProcAddr(
-                swapchain->session->vkDevice, "vkDestroyImage"));
-        auto freeMemory = reinterpret_cast<PFN_vkFreeMemory>(
-            swapchain->session->vkGetDeviceProcAddr(
-                swapchain->session->vkDevice, "vkFreeMemory"));
-        for (VkImage image : swapchain->vkImages)
-            if (image && destroyImage)
-                destroyImage(swapchain->session->vkDevice, image, nullptr);
-        for (VkDeviceMemory memory : swapchain->vkMemory)
-            if (memory && freeMemory)
-                freeMemory(swapchain->session->vkDevice, memory, nullptr);
+        for (auto* staging : swapchain->stagingImages) if (staging) staging->Release();
+        for (auto* image : swapchain->images) if (image) image->Release();
+        for (auto* image : swapchain->images12) if (image) image->Release();
+        if (swapchain->session &&
+            swapchain->session->graphicsApi == GraphicsApi::Vulkan &&
+            swapchain->session->vkGetDeviceProcAddr)
+        {
+            auto destroyImage = reinterpret_cast<PFN_vkDestroyImage>(
+                swapchain->session->vkGetDeviceProcAddr(
+                    swapchain->session->vkDevice, "vkDestroyImage"));
+            auto freeMemory = reinterpret_cast<PFN_vkFreeMemory>(
+                swapchain->session->vkGetDeviceProcAddr(
+                    swapchain->session->vkDevice, "vkFreeMemory"));
+            for (VkImage image : swapchain->vkImages)
+                if (image && destroyImage)
+                    destroyImage(swapchain->session->vkDevice, image, nullptr);
+            for (VkDeviceMemory memory : swapchain->vkMemory)
+                if (memory && freeMemory)
+                    freeMemory(swapchain->session->vkDevice, memory, nullptr);
+        }
     }
+    swapchain->stagingImages.clear();
+    swapchain->images.clear();
+    swapchain->images12.clear();
     swapchain->vkImages.clear();
     swapchain->vkMemory.clear();
     swapchain->vkImageInitialized.clear();
