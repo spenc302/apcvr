@@ -94,7 +94,7 @@ require("wine_gpu_bridge_patch", [
 require("public_gpu_bridge_header", [
     "APCVR_GPU_BRIDGE_VERSION", "ApcvrGpuBridgeRequest",
     "physical_device", "left_image", "right_image", "producer_semaphore",
-    "output_image", "queue_family", "left_layout", "right_layout",
+    "output_image", "queue_family", "left_layout", "right_layout", "sizeof(ApcvrGpuBridgeRequest) == 136",
 ], "versioned PE/Unix bridge ABI")
 require("wine_gpu_bridge_export", [
     "NTSTATUS WINAPI apcvrGpuBrokerCall", "UNIX_CALL(apcvr_gpu_broker_call",
