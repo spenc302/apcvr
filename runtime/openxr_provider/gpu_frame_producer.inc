@@ -89,7 +89,7 @@ bool publish_projection_gpu(XrSession session,
         session->gpuSlots[session->gpuFrameId % session->gpuSlots.size()];
     if (slot.published) {
         ApcvrGpuBridgeRequest wait{};
-        wait.operation = APCVR_GPU_BRIDGE_WAIT;
+        wait.operation = APCVR_GPU_BRIDGE_TRY_WAIT;
         wait.buffer_id = slot.bufferId;
         if (call_gpu_bridge(session, wait) != 0) {
             ls->Release(); rs->Release(); return false;
@@ -227,7 +227,7 @@ bool publish_projection_gpu(XrSession session,
             session->vkInterop->ReleaseSubmissionQueue();
         }
         ApcvrGpuBridgeRequest wait{};
-        wait.operation = APCVR_GPU_BRIDGE_WAIT;
+        wait.operation = APCVR_GPU_BRIDGE_TRY_WAIT;
         wait.buffer_id = slot.bufferId;
         if (call_gpu_bridge(session, wait) == 0) {
             slot.published = false;
