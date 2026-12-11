@@ -49,6 +49,9 @@ int apcvr_gpu_broker_release_frame(
 // Bounded wait (250 ms maximum). Returns -EAGAIN if the slot or queue is busy.
 int apcvr_gpu_broker_wait_buffer(
     ApcvrGpuBrokerClient* client, uint64_t buffer_id);
+/* Nonblocking slot-reuse poll; returns -EAGAIN while the consumer owns it. */
+int apcvr_gpu_broker_try_wait_buffer(
+    ApcvrGpuBrokerClient* client, uint64_t buffer_id);
 
 #ifdef __cplusplus
 }
