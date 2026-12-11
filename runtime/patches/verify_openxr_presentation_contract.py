@@ -91,5 +91,16 @@ if "ANativeWindow" in src["provider"] or "MediaCodec" in src["provider"]:
 if "attachNativeWindow" in src["encoder"] or "nativeSetEncoderSurface" in src["bridge"]:
     raise SystemExit("Cross-process encoder-surface JNI ownership must remain removed.")
 
+gpu_call = files["provider"].read_text().find("framePublished = publish_projection_gpu(session, projection)")
+cpu_call = files["provider"].read_text().find("framePublished = publish_projection(session, projection)")
+if gpu_call < 0 or cpu_call < 0 or gpu_call >= cpu_call:
+    raise SystemExit("OpenXR xrEndFrame must attempt the GPU producer before APCX fallback")
+
+producer_source = files["gpu_producer"].read_text()
+if producer_source.count("FlushRenderingCommands()") < 3:
+    raise SystemExit("DXVK command stream must be flushed around the external image copy")
+if "const uint64_t frameId = ++session->gpuFrameId" not in producer_source:
+    raise SystemExit("GPU ring must advance even when a slot is busy")
+
 print("OpenXR D3D11 GPU-direct producer and CPU APCX fallback source contracts are present.")
 print("D3D12/Vulkan OpenXR graphics bindings remain separate future work.")
