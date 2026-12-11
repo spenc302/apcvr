@@ -102,9 +102,9 @@ APCVR Windows OpenXR provider staged at:
   $STAGE/lib/apcvr-dlls/openxr_apcvr.dll
   $STAGE/lib/apcvr-dlls/openxr_apcvr.json
 
-This is a source implementation for the D3D11 OpenXR path. It attempts a
-DXVK interop GPU copy into broker-owned AHardwareBuffers and sync-file
-publication, with the APCX CPU readback/shared-file path as fallback.
+This is an experimental D3D11/D3D12/Vulkan 2 OpenXR provider. D3D11 and Vulkan
+attempt GPU-direct AHardwareBuffer publication; D3D12 currently uses a fenced
+CPU readback path. All paths retain APCX/staging fallback where available.
 Compilation, loader discovery, game compatibility, and device behavior remain
-unverified. D3D12 and Vulkan OpenXR graphics bindings are not implemented.
+unverified.
 EOF
