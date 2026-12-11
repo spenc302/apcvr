@@ -62,6 +62,10 @@ bool publish_projection_gpu(XrSession session,
         linst == session->vkInstance && rinst == session->vkInstance &&
         lp == session->vkPhysicalDevice && rp == session->vkPhysicalDevice &&
         ldev == session->vkDevice && rdev == session->vkDevice &&
+        ll != VK_IMAGE_LAYOUT_UNDEFINED && rl != VK_IMAGE_LAYOUT_UNDEFINED &&
+        linfo.imageType == VK_IMAGE_TYPE_2D &&
+        rinfo.imageType == VK_IMAGE_TYPE_2D &&
+        linfo.mipLevels >= 1 && rinfo.mipLevels >= 1 &&
         linfo.format == VK_FORMAT_R8G8B8A8_UNORM &&
         rinfo.format == VK_FORMAT_R8G8B8A8_UNORM &&
         (linfo.usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) &&
