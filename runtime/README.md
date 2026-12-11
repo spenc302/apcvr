@@ -72,20 +72,23 @@ The repository includes an initial Windows ARM64EC OpenXR runtime under
 and registered at
 `HKLM\\Software\\Khronos\\OpenXR\\1\\ActiveRuntime`. The provider
 negotiates with the Windows OpenXR loader and advertises
-`XR_KHR_D3D11_enable`.
+`XR_KHR_D3D11_enable` and `XR_KHR_D3D12_enable`.
 
 The first graphics binding creates D3D11 stereo swapchain textures. At
-`xrEndFrame`, it copies the two released projection images into a side-by-side
-RGBA shared-frame file. The Android app's EGL renderer consumes that file and
-submits the frame to the MediaCodec input surface. Quest tracking, action
-states, and haptic return use the existing phone/Quest tracking transport.
+`xrEndFrame`, the provider attempts to query DXVK's Vulkan interop interfaces
+and copy the two released eye images on the DXVK graphics queue into a
+broker-owned AHardwareBuffer ring. It publishes each frame with a sync-file
+fence through the Wine PE-to-Unix bridge. If interop, format, allocation, or
+synchronization requirements are unavailable, it falls back to the existing
+APCX CPU readback/shared-frame path. The Android EGL renderer consumes the
+broker image or APCX frame and submits it to the MediaCodec input surface.
 
-This is an experimental first implementation, not a complete production
-runtime. It currently supports D3D11 only, uses synchronous CPU readback, and
-does not yet support D3D12 or Vulkan OpenXR graphics bindings. Some optional
-OpenXR extensions and game-specific runtime behaviors are also not yet
-implemented. The provider and its Android frame consumer have not been built
-or device-validated. The ARM64EC provider build is
+This is an experimental D3D11/D3D12 implementation, not a complete production
+runtime. D3D11 attempts a DXVK GPU-direct copy with APCX fallback; D3D12 currently
+uses a fenced D3D12 readback path into APCX and does not yet have a GPU-direct
+producer. Vulkan OpenXR uses the Vulkan 2 binding and a GPU-direct AHardwareBuffer producer
+with staging readback fallback. The provider and Android frame consumer have
+not been compiled or device-validated. The ARM64EC provider build is
 `runtime/build_openxr_provider.sh`; the Colab and manual full-build
 orchestration include it before runtime packaging.
 
@@ -114,9 +117,12 @@ remaining gate is compiling and validating the chosen source path. A MediaCodec
 `createInputSurface()` is not automatically Vulkan-presentable: query
 presentation support and implement a tested intermediate image-copy or
 EGL/GLES bridge if direct presentation is unsupported. The Quest client implements OpenXR stereo composition, headset/controller
-tracking, and haptic return. The Windows game-facing provider now has an
-experimental D3D11 stereo path, but D3D12/Vulkan graphics bindings, GPU
-interop, and device validation remain outstanding.
+tracking, and haptic return. The Windows game-facing provider has a source-integrated D3D11 GPU-direct
+producer: it queries DXVK interop for the released eye images, copies them on
+the DXVK graphics queue into a broker-owned AHardwareBuffer ring, and publishes
+sync-file fences through the Wine PE-to-Unix bridge. Slot reuse is polled
+without blocking the XR frame loop; busy slots fall back to APCX CPU readback. Vulkan OpenXR binding, source compilation, and
+device validation remain outstanding.
 
 ## Runtime ownership rules
 
@@ -135,7 +141,7 @@ interop, and device validation remain outstanding.
 
 No completed Wine/FEX runtime package or Windows-format DXVK/VKD3D package is
 currently produced by this repository. Source implementations exist for the
-Android Wine host, the Windows ARM64EC OpenXR D3D11 provider, the D3D11
+Android Wine host, the Windows ARM64EC OpenXR D3D11/D3D12/Vulkan provider, the D3D11
 swapchain-to-EGL shared-frame bridge, Vulkan-to-encoder native-window handoff,
 and Quest stereo transport. None has been built or device-validated. No build
 or device test is claimed.

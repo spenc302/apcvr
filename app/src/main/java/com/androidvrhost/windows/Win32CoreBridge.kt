@@ -20,6 +20,7 @@ object Win32CoreBridge {
         runtimePath: String
     ): Int
     external fun nativeStopGame(): Int
+    private external fun nativeSetNativeLibraryDirectory(path: String)
     external fun nativeInitializePrefix(runtimePath: String, prefixPath: String): Int
     external fun nativeTerminateWineSession(runtimePath: String, prefixPath: String): Int
     private external fun nativeSetQuestControllerState(values: FloatArray)
@@ -47,6 +48,7 @@ object Win32CoreBridge {
         if (loaded) return true
         return try {
             System.loadLibrary("apcvr_runtime")
+            nativeSetNativeLibraryDirectory(context.applicationInfo.nativeLibraryDir)
             runtimeDirectory = File(
                 context.applicationContext.filesDir,
                 "apcvr-runtime"
@@ -89,6 +91,22 @@ object Win32CoreBridge {
             "Could not initialize the Quest video encoder"
         }
 
+        val runtime = runtimeDirectory
+        val filesDirectory = runtime?.let { File(it).parentFile }
+        val brokerSocket = filesDirectory?.let {
+            File(File(it, "tmp"), "apcvr-gpu.sock")
+        }
+        val frameFile = runtime?.let { File(it, "openxr-frame.bin") }
+        if (brokerSocket == null || frameFile == null ||
+            !QuestVideoEncoder.startStereoFrameInput(
+                frameFile.absolutePath, brokerSocket.absolutePath
+            )) {
+            QuestVideoEncoder.stop()
+            return -5
+        }
+
+        // Prepare the shared APCX file and EGL consumer before Wine starts.
+        // The GPU broker connection is retried once the Wine process creates it.
         val result = launchGame(gamePath, prefixPath)
         if (result == 0) {
             questOutputActive = true

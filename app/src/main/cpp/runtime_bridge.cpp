@@ -3,12 +3,15 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <android/log.h>
+#include "gpu_broker_ipc.h"
+#include "gpu_broker_client.h"
 
 #include <cerrno>
 #include <cctype>
 #include <chrono>
 #include <condition_variable>
 #include <cstring>
+#include <cstdlib>
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
@@ -37,6 +40,7 @@ std::condition_variable g_state_changed;
 pid_t g_game_pid = -1;
 int g_last_exit_code = -1;
 std::string g_last_error = "No game has been launched";
+std::string g_app_native_library_dir;
 std::thread g_wait_thread;
 
 struct QuestSharedState {
@@ -100,6 +104,18 @@ std::string join_path(const std::string& root, const char* child) {
     return root + "/" + child;
 }
 
+int ensure_gpu_broker_server(const std::string& socket_path) {
+    const int started = apcvr_gpu_broker_server_start(socket_path.c_str());
+    if (started != -EADDRINUSE) return started;
+    ApcvrGpuBrokerClient* existing =
+        apcvr_gpu_broker_connect(socket_path.c_str());
+    if (!existing) return -ECONNREFUSED;
+    apcvr_gpu_broker_disconnect(existing);
+    return 0;
+}
+
+
+
 std::string app_home_directory(const std::string& runtime) {
     const std::string parent = std::filesystem::path(runtime).parent_path().string();
     return parent.empty() ? runtime : parent;
@@ -147,7 +163,9 @@ std::vector<std::string> make_environment(
     const std::string& prefix,
     const std::string& quest_state_path,
     const std::string& haptic_host,
-    int haptic_port) {
+    int haptic_port,
+    const std::string& gpu_broker_socket = "",
+    const std::string& frame_path = "") {
     const std::string bin = join_path(runtime, "bin");
     const std::string lib = join_path(runtime, "lib");
     const std::string unix_lib = join_path(lib, "wine/aarch64-unix");
@@ -156,7 +174,17 @@ std::vector<std::string> make_environment(
     const std::string temp = join_path(home, "tmp");
 
     const std::string path = bin + ":/system/bin:/system/xbin";
-    const std::string library_path = lib + ":" + unix_lib + ":" + windows_lib;
+    // Keep Android's inherited native-library search path. wineserver and
+    // Wine helper processes may depend on JNI/NDK libraries shipped in the APK.
+    const char* inherited_library_path = std::getenv("LD_LIBRARY_PATH");
+    std::string library_path = lib + ":" + unix_lib + ":" + windows_lib;
+    if (!g_app_native_library_dir.empty()) {
+        library_path += ":" + g_app_native_library_dir;
+    }
+    if (inherited_library_path && inherited_library_path[0] != '\0') {
+        library_path += ":";
+        library_path += inherited_library_path;
+    }
     const std::string dll_path = unix_lib + ":" + windows_lib + ":" +
                                  join_path(lib, "wine");
 
@@ -164,7 +192,7 @@ std::vector<std::string> make_environment(
         "PATH", "LD_LIBRARY_PATH", "WINEPREFIX", "WINEARCH", "WINEDEBUG",
         "WINELOADER", "WINESERVER", "WINEDLLPATH", "HOME", "TMPDIR",
         "APCVR_QUEST_STATE_FILE", "APCVR_QUEST_HAPTIC_HOST",
-        "APCVR_QUEST_HAPTIC_PORT"
+        "APCVR_QUEST_HAPTIC_PORT", "APCVR_GPU_BROKER_SOCKET", "APCVR_QUEST_FRAME_FILE"
     };
     auto is_replaced = [&](const char* entry) {
         const char* equal = std::strchr(entry, '=');
@@ -193,6 +221,10 @@ std::vector<std::string> make_environment(
     result.emplace_back("APCVR_QUEST_STATE_FILE=" + quest_state_path);
     result.emplace_back("APCVR_QUEST_HAPTIC_HOST=" + haptic_host);
     result.emplace_back("APCVR_QUEST_HAPTIC_PORT=" + std::to_string(haptic_port));
+    if (!gpu_broker_socket.empty())
+        result.emplace_back("APCVR_GPU_BROKER_SOCKET=" + gpu_broker_socket);
+    if (!frame_path.empty())
+        result.emplace_back("APCVR_QUEST_FRAME_FILE=" + frame_path);
     return result;
 }
 
@@ -202,6 +234,8 @@ void reap_game(pid_t child) {
     do {
         result = waitpid(child, &status, 0);
     } while (result < 0 && errno == EINTR);
+
+    apcvr_gpu_broker_server_stop();
 
     int exit_code = -ECHILD;
     std::string error;
@@ -324,9 +358,18 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
         if (g_game_pid > 0) return -EBUSY;
     }
 
+    const std::string gpu_broker_socket = temp_dir + "/apcvr-gpu.sock";
+    const int broker_result = ensure_gpu_broker_server(gpu_broker_socket);
+    if (broker_result != 0) return broker_result;
+
     const std::string quest_state_path =
         join_path(runtime_dir, "quest-input-state.bin");
-    if (!prepare_quest_shared_state(quest_state_path)) return -errno;
+    const std::string quest_frame_path =
+        join_path(runtime_dir, "openxr-frame.bin");
+    if (!prepare_quest_shared_state(quest_state_path)) {
+        apcvr_gpu_broker_server_stop();
+        return -errno;
+    }
 
     std::string haptic_host;
     int haptic_port = 0;
@@ -337,7 +380,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
     }
     const std::vector<std::string> environment =
         make_environment(runtime_dir, prefix_dir, quest_state_path,
-                         haptic_host, haptic_port);
+                         haptic_host, haptic_port, gpu_broker_socket, quest_frame_path);
     std::vector<char*> envp;
     envp.reserve(environment.size() + 1);
     for (const auto& item : environment) {
@@ -353,7 +396,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
 
     posix_spawnattr_t attributes;
     int result = posix_spawnattr_init(&attributes);
-    if (result != 0) return -result;
+    if (result != 0) { apcvr_gpu_broker_server_stop(); return -result; }
     result = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
     if (result == 0) result = posix_spawnattr_setpgroup(&attributes, 0);
 
@@ -364,6 +407,7 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
     }
     posix_spawnattr_destroy(&attributes);
     if (result != 0) {
+        apcvr_gpu_broker_server_stop();
         g_last_exit_code = -result;
         g_last_error = std::string("Could not start Wine: ") +
                        std::strerror(result);
@@ -380,6 +424,38 @@ Java_com_androidvrhost_windows_Win32CoreBridge_nativeLaunchGame(
                         "Started Wine process %d for %s",
                         static_cast<int>(child), game_file.c_str());
     return 0;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_org_winehq_wine_WineActivity_nativeStartGpuBroker(
+    JNIEnv* env, jobject /* thiz */, jstring temp_directory) {
+    if (!temp_directory) return nullptr;
+    UtfChars chars(env, temp_directory);
+    if (!chars.get()) return nullptr;
+    const std::string socket_path = join_path(chars.get(), "apcvr-gpu.sock");
+    const int result = ensure_gpu_broker_server(socket_path);
+    if (result != 0) {
+        __android_log_print(ANDROID_LOG_ERROR, kTag,
+                            "Could not start GPU broker: %d", result);
+        return nullptr;
+    }
+    return env->NewStringUTF(socket_path.c_str());
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_org_winehq_wine_WineActivity_nativeStopGpuBroker(
+    JNIEnv*, jobject /* thiz */) {
+    apcvr_gpu_broker_server_stop();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_androidvrhost_windows_Win32CoreBridge_nativeSetNativeLibraryDirectory(
+    JNIEnv* env, jobject /* thiz */, jstring path) {
+    if (!path) return;
+    UtfChars chars(env, path);
+    if (!chars.get()) return;
+    std::lock_guard<std::mutex> lock(g_state_mutex);
+    g_app_native_library_dir = chars.get();
 }
 
 extern "C" JNIEXPORT jint JNICALL
@@ -715,6 +791,7 @@ extern "C" JNIEXPORT void JNICALL JNI_OnUnload(JavaVM* /* vm */, void* /* reserv
     }
     if (child > 0) kill(-child, SIGKILL);
     if (g_wait_thread.joinable()) g_wait_thread.join();
+    apcvr_gpu_broker_server_stop();
     {
         std::lock_guard<std::mutex> lock(g_quest_endpoint_mutex);
         if (g_quest_haptic_socket >= 0) close(g_quest_haptic_socket);

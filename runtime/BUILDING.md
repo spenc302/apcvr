@@ -1,3 +1,22 @@
+## Full runtime build
+
+From the repository root, after initializing the pinned DXVK checkout and
+installing the host prerequisites described below, run:
+
+```bash
+bash runtime/build_all_runtime.sh
+```
+
+The orchestrator builds the Android/Bionic Wine host, FEX ARM64EC and WOW64
+modules, DXVK, VKD3D-Proton, the APCVR OpenXR provider, and finally packages the
+runtime bundle. On x86_64 Colab/Linux it reuses the llvm-mingw toolchain
+provisioned by the Wine build. To use another installed toolchain, set
+`LLVM_MINGW_BIN` to its `bin` directory before invoking the script.
+
+The script stops at the first failed stage and preserves the completed stage
+outputs for inspection. It does not run Quest/phone device tests and does not
+claim game compatibility.
+
 # Building the ARM64EC Wine/FEX runtime
 
 The repository keeps a separate ARM64 Linux/glibc build scaffold for FEX/Wine research. It is not the preferred Android host path and does not produce an Android APK or complete Android runtime.
@@ -61,17 +80,22 @@ export LLVM_MINGW_BIN="$PWD/runtime/work/fex-arm64ec/llvm-mingw-20250920-ucrt-ub
 bash runtime/build_openxr_provider.sh
 ```
 
-The provider script checks out the exact OpenXR SDK commit in
-`sources.lock.json`, cross-compiles `openxr_apcvr.dll`, checks its PE
-machine type, and stages the DLL plus runtime manifest under
-`runtime/stage/openxr-apcvr/lib/apcvr-dlls`. The full runtime bundle step
-requires this stage and includes the provider and SDK license.
+The provider script checks out the exact OpenXR SDK and Vulkan-Headers commits
+in `sources.lock.json`, verifies that its DXVK interop declarations match the
+pinned DXVK commit, cross-compiles `openxr_apcvr.dll`, checks its PE machine
+type, and stages the DLL plus runtime manifest under
+`runtime/stage/openxr-apcvr/lib/apcvr-dlls`. It also stages the OpenXR SDK,
+Vulkan-Headers, and DXVK interop license notices for the final runtime bundle.
 
 The runtime manifest is copied into the Wine prefix beside the DLL and
-registered as the active Windows OpenXR runtime. The first implementation
-advertises `XR_KHR_D3D11_enable`, creates D3D11 stereo swapchains, and uses
-CPU readback into a shared RGBA frame file consumed by the Android EGL
-encoder renderer. D3D12/Vulkan bindings and GPU interop are not implemented.
+registered as the active Windows OpenXR runtime. The provider advertises D3D11, D3D12, and Vulkan 2 graphics bindings. D3D11
+queries DXVK interop for released Vulkan eye images and attempts a side-by-side
+copy into broker-owned AHardwareBuffers, publishing an exportable sync-file
+fence through Wine's PE-to-Unix bridge. Consumer-fence polling is nonblocking;
+busy slots fall back to APCX. D3D12 uses a queue-fenced readback path, while
+Vulkan 2 creates Vulkan swapchain images and attempts GPU-direct broker
+publication with a host-visible staging fallback. All paths remain experimental
+until compiled and validated on the phone and Quest.
 No provider build or runtime validation has been performed yet.
 
 ## Glibc reference build (not the Android target)

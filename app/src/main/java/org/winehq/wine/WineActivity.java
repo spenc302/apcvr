@@ -57,6 +57,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class WineActivity extends Activity
 {
     private native String wine_init( String[] cmdline, String[] env );
+    private native String nativeStartGpuBroker( String tempDirectory );
+    private native void nativeStopGpuBroker();
+    private boolean gpuBrokerStarted = false;
     public native void wine_desktop_changed( int width, int height );
     public native void wine_config_changed( int dpi );
     public native void wine_surface_changed( int hwnd, Surface surface, boolean opengl );
@@ -124,7 +127,50 @@ public class WineActivity extends Activity
         File prefix = new File( getFilesDir(), "wine-prefix" );
         File loader = new File( bindir, "wine" );
         File temp = new File( getFilesDir(), "tmp" );
+        File prefixSystem32 = new File( prefix, "drive_c/windows/system32" );
         temp.mkdirs();
+
+        // Keep the broker alive for the entire Wine session. Its private
+        // same-UID Unix socket is inherited by Wine/FEX Unix-side modules.
+        final String gpuBrokerSocket;
+        try
+        {
+            System.loadLibrary( "apcvr_runtime" );
+            gpuBrokerSocket = nativeStartGpuBroker( temp.toString() );
+            if (gpuBrokerSocket == null)
+                throw new IllegalStateException("Could not start the APCVR GPU broker.");
+            gpuBrokerStarted = true;
+        }
+        catch (Throwable error)
+        {
+            finishWine( "Could not initialize the GPU broker: " + error );
+            return;
+        }
+
+        // Do not enter Wine with a partially installed prefix. The ARM64EC
+        // loader resolves its FEX BT module from system32; the OpenXR provider
+        // and graphics overrides must be installed in that same Windows view.
+        String[] requiredPrefixModules = new String[] {
+            "libarm64ecfex.dll", "libwow64fex.dll", "openxr_apcvr.dll", "openxr_apcvr.json",
+            "dxgi.dll", "d3d8.dll", "d3d9.dll", "d3d10.dll",
+            "d3d10core.dll", "d3d11.dll", "d3d12.dll", "d3d12core.dll"
+        };
+        if (!loader.canExecute() ||
+            !new File( dlldir, "aarch64-unix/ntdll.so" ).isFile() ||
+            !new File( dlldir, "aarch64-unix/wineandroid.so" ).isFile() ||
+            !new File( dlldir, "aarch64-windows/wineandroid.drv" ).isFile())
+        {
+            finishWine( "The Android/Bionic Wine runtime is incomplete." );
+            return;
+        }
+        for (String module : requiredPrefixModules)
+        {
+            if (!new File( prefixSystem32, module ).isFile())
+            {
+                finishWine( "Wine prefix is missing required module: " + module );
+                return;
+            }
+        }
 
         String locale = Locale.getDefault().getLanguage() + "_" +
             Locale.getDefault().getCountry() + ".UTF-8";
@@ -136,14 +182,20 @@ public class WineActivity extends Activity
         File windowsDllDir = new File( dlldir, "aarch64-windows" );
         env.put( "WINEDLLPATH", unixDllDir.toString() + ":" +
                  windowsDllDir.toString() + ":" + dlldir.toString() );
-        env.put( "LD_LIBRARY_PATH", libdir.toString() + ":" +
-                 unixDllDir.toString() + ":" + windowsDllDir.toString() + ":" +
-                 getApplicationInfo().nativeLibraryDir );
+        String nativeLibraryPath = getApplicationInfo().nativeLibraryDir;
+        String inheritedLibraryPath = System.getenv( "LD_LIBRARY_PATH" );
+        String wineLibraryPath = libdir.toString() + ":" +
+            unixDllDir.toString() + ":" + windowsDllDir.toString() + ":" +
+            nativeLibraryPath;
+        if (inheritedLibraryPath != null && inheritedLibraryPath.length() != 0)
+            wineLibraryPath += ":" + inheritedLibraryPath;
+        env.put( "LD_LIBRARY_PATH", wineLibraryPath );
         env.put( "LC_ALL", locale );
         env.put( "LANG", locale );
         env.put( "PATH", bindir.toString() + ":" + System.getenv( "PATH" ));
         env.put( "HOME", getFilesDir().toString() );
         env.put( "TMPDIR", temp.toString() );
+        env.put( "APCVR_GPU_BROKER_SOCKET", gpuBrokerSocket );
         env.put( "WINEARCH", "win64" );
         env.put( "WINEDEBUG", "-all" );
         String wineDebug = readFileString( new File( getFilesDir(), "winedebug" ));
@@ -249,6 +301,12 @@ public class WineActivity extends Activity
     private void finishWine( final String error )
     {
         if (!finishStarted.compareAndSet(false, true)) return;
+        if (gpuBrokerStarted)
+        {
+            try { nativeStopGpuBroker(); }
+            catch (Throwable brokerError) { Log.w( LOGTAG, "GPU broker shutdown failed", brokerError ); }
+            gpuBrokerStarted = false;
+        }
         writeSessionState( error == null ? "ended" : "failed", error );
         runOnUiThread( new Runnable() { public void run() {
             if (progress_dialog != null)

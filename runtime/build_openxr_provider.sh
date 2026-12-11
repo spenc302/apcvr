@@ -6,6 +6,7 @@ RUNTIME="$ROOT/runtime"
 WORK="${APCVR_OPENXR_WORK:-$RUNTIME/work/openxr-provider}"
 STAGE="${APCVR_OPENXR_STAGE:-$RUNTIME/stage/openxr-apcvr}"
 SOURCE="$WORK/OpenXR-SDK"
+VULKAN_HEADERS="$WORK/Vulkan-Headers"
 BUILD="$WORK/build"
 LOCK="$RUNTIME/sources.lock.json"
 
@@ -32,6 +33,9 @@ PY
 }
 OPENXR_URL="$(read_lock_value sources openxr_sdk url)"
 OPENXR_COMMIT="$(read_lock_value sources openxr_sdk commit)"
+VULKAN_HEADERS_URL="$(read_lock_value sources vulkan_headers url)"
+VULKAN_HEADERS_COMMIT="$(read_lock_value sources vulkan_headers commit)"
+DXVK_COMMIT="$(read_lock_value sources dxvk commit)"
 
 mkdir -p "$WORK"
 rm -rf "$STAGE"
@@ -49,13 +53,25 @@ test -f "$SOURCE/include/openxr/openxr_platform.h"
 test -f "$SOURCE/include/openxr/openxr_loader_negotiation.h"
 python3 "$RUNTIME/patches/verify_openxr_presentation_contract.py" "$ROOT"
 
+if [[ ! -d "$VULKAN_HEADERS/.git" ]]; then
+  git clone --filter=blob:none "$VULKAN_HEADERS_URL" "$VULKAN_HEADERS"
+fi
+git -C "$VULKAN_HEADERS" fetch --depth=1 origin "$VULKAN_HEADERS_COMMIT"
+git -C "$VULKAN_HEADERS" checkout --detach "$VULKAN_HEADERS_COMMIT"
+git -C "$VULKAN_HEADERS" reset --hard "$VULKAN_HEADERS_COMMIT"
+git -C "$VULKAN_HEADERS" clean -fdx
+test "$(git -C "$VULKAN_HEADERS" rev-parse HEAD)" = "$VULKAN_HEADERS_COMMIT"
+test -f "$VULKAN_HEADERS/include/vulkan/vulkan.h"
+grep -F "$DXVK_COMMIT" "$RUNTIME/openxr_provider/dxvk_vulkan_interop.h" >/dev/null
+
 rm -rf "$BUILD"
 cmake -S "$RUNTIME/openxr_provider" -B "$BUILD" -G Ninja \
   -DCMAKE_SYSTEM_NAME=Windows \
   -DCMAKE_SYSTEM_PROCESSOR=ARM64EC \
   -DCMAKE_CXX_COMPILER=arm64ec-w64-mingw32-clang++ \
   -DCMAKE_CXX_COMPILER_TARGET=arm64ec-w64-mingw32 \
-  -DOPENXR_SDK_ROOT="$SOURCE"
+  -DOPENXR_SDK_ROOT="$SOURCE" \
+  -DVULKAN_HEADERS_ROOT="$VULKAN_HEADERS/include"
 
 cmake --build "$BUILD" --parallel
 DLL="$BUILD/openxr_apcvr.dll"
@@ -73,15 +89,22 @@ install -m 0644 "$RUNTIME/openxr_provider/runtime.json" \
 if [[ -f "$SOURCE/LICENSE" ]]; then
   install -m 0644 "$SOURCE/LICENSE" "$STAGE/licenses/openxr-sdk-LICENSE"
 fi
+install -m 0644 "$RUNTIME/openxr_provider/licenses/dxvk-LICENSE" \
+  "$STAGE/licenses/dxvk-LICENSE"
+install -m 0644 "$RUNTIME/openxr_provider/licenses/vulkan-headers-LICENSE.md" \
+  "$STAGE/licenses/vulkan-headers-LICENSE.md"
 printf '%s\n' "$OPENXR_COMMIT" > "$STAGE/openxr-sdk-commit.txt"
+printf '%s\n' "$VULKAN_HEADERS_COMMIT" > "$STAGE/vulkan-headers-commit.txt"
+printf '%s\n' "$DXVK_COMMIT" > "$STAGE/dxvk-interop-commit.txt"
 
 cat <<EOF
 APCVR Windows OpenXR provider staged at:
   $STAGE/lib/apcvr-dlls/openxr_apcvr.dll
   $STAGE/lib/apcvr-dlls/openxr_apcvr.json
 
-This is a source implementation for the D3D11 OpenXR path. It uses a
-CPU readback/shared-file bridge to feed the phone encoder; performance,
-loader discovery, game compatibility, and device behavior remain unverified.
-D3D12 and Vulkan graphics bindings are not implemented in this first provider.
+This is an experimental D3D11/D3D12/Vulkan 2 OpenXR provider. D3D11 and Vulkan
+attempt GPU-direct AHardwareBuffer publication; D3D12 currently uses a fenced
+CPU readback path. All paths retain APCX/staging fallback where available.
+Compilation, loader discovery, game compatibility, and device behavior remain
+unverified.
 EOF

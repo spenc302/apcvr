@@ -26,6 +26,8 @@ done
 for license in "$WINE/licenses/wine-LICENSE" \
                "$FEX/licenses/fex-LICENSE" \
                "$OPENXR/licenses/openxr-sdk-LICENSE" \
+               "$OPENXR/licenses/dxvk-LICENSE" \
+               "$OPENXR/licenses/vulkan-headers-LICENSE.md" \
                "$STAGE/graphics-licenses/dxvk-LICENSE" \
                "$STAGE/graphics-licenses/vkd3d-proton-LICENSE"; do
   [[ -s "$license" ]] || {
@@ -93,26 +95,54 @@ import json, pathlib, sys
 root=pathlib.Path(sys.argv[1])
 lock=json.loads((root/"runtime/sources.lock.json").read_text())
 manifest={
-  "format": 1,
+  "format": 2,
   "architecture": "arm64-v8a",
   "host_abi": "Android Bionic AArch64",
   "windows_abi": "ARM64EC",
+  "required_android_native_libraries": [
+    "libapcvr_runtime.so",
+    "libapcvr_gpu_broker.so"
+  ],
+  "runtime_layout": {
+    "wine_unix_dlls": "lib/wine/aarch64-unix",
+    "wine_windows_dlls": "lib/wine/aarch64-windows",
+    "apcvr_pe_modules": "lib/apcvr-dlls",
+    "prefix_pe_modules": "drive_c/windows/system32",
+    "fex_arm64ec_module": "drive_c/windows/system32/libarm64ecfex.dll",
+    "openxr_provider": "drive_c/windows/system32/openxr_apcvr.dll"
+  },
+  "required_files": [
+    "bin/wine", "bin/wineboot", "bin/wineserver",
+    "lib/wine/aarch64-unix/ntdll.so",
+    "lib/wine/aarch64-unix/wineandroid.so",
+    "lib/wine/aarch64-windows/wineandroid.drv",
+    "lib/apcvr-dlls/libarm64ecfex.dll",
+    "lib/apcvr-dlls/libwow64fex.dll",
+    "lib/apcvr-dlls/openxr_apcvr.dll",
+    "lib/apcvr-dlls/openxr_apcvr.json",
+    "lib/apcvr-dlls/dxgi.dll", "lib/apcvr-dlls/d3d8.dll",
+    "lib/apcvr-dlls/d3d9.dll", "lib/apcvr-dlls/d3d10.dll",
+    "lib/apcvr-dlls/d3d10core.dll", "lib/apcvr-dlls/d3d11.dll",
+    "lib/apcvr-dlls/d3d12.dll", "lib/apcvr-dlls/d3d12core.dll"
+  ],
   "sources": lock["sources"],
   "openxr_runtime": {
     "dll": "lib/apcvr-dlls/openxr_apcvr.dll",
     "manifest": "lib/apcvr-dlls/openxr_apcvr.json",
-    "graphics_binding": "XR_KHR_D3D11_enable",
-    "frame_transport": "APCX shared-file RGBA side-by-side"
+    "graphics_binding": ["XR_KHR_D3D11_enable", "XR_KHR_D3D12_enable", "XR_KHR_vulkan_enable2"],
+    "frame_transport": "GPU-direct AHardwareBuffer ring with APCX CPU fallback"
   },
   "notes": [
     "This bundle contains build outputs only; it does not certify game compatibility.",
-    "The phone-side OpenXR provider currently supports D3D11 only and uses CPU readback.",
-    "D3D12/Vulkan OpenXR graphics bindings and device-side performance validation remain outstanding.",
+    "The phone-side OpenXR provider supports D3D11 GPU-direct attempts with APCX fallback and a D3D12 queue-fenced APCX readback path.",
+    "D3D12 uses CPU readback; Vulkan 2 attempts GPU-direct AHardwareBuffer transfer with staging fallback. All graphics paths require compilation and device validation.",
     "Android Vulkan presentation and Quest transport still require device-side validation."
   ]
 }
 pathlib.Path(sys.argv[2]).write_text(json.dumps(manifest, indent=2)+"\n")
 PY
+
+python3 "$RUNTIME/patches/verify_runtime_bundle.py" "$BUNDLE" "$OBJDUMP"
 
 command -v zip >/dev/null || { echo "Install zip to package the runtime bundle." >&2; exit 2; }
 # Replace symlinks with their in-bundle targets so Android's ZIP extractor can

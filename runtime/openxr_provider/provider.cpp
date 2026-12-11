@@ -1,13 +1,19 @@
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_D3D11
+#define XR_USE_GRAPHICS_API_D3D12
+#define XR_USE_GRAPHICS_API_VULKAN
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <d3d11.h>
+#include <d3d12.h>
 #include <dxgi.h>
 #include <dxgi1_2.h>
+#include <vulkan/vulkan.h>
+#include "apcvr_gpu_bridge.h"
+#include "dxvk_vulkan_interop.h"
 #define XR_NO_PROTOTYPES
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
@@ -19,12 +25,14 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -33,6 +41,7 @@ extern "C" XrResult XRAPI_CALL xrGetInstanceProcAddr(
     XrInstance instance, const char* name, PFN_xrVoidFunction* function);
 
 #pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "ws2_32.lib")
 
@@ -66,6 +75,21 @@ static_assert(sizeof(SharedFrameHeader) == 40, "OpenXR frame IPC layout changed"
 } // namespace
 
 /* OpenXR opaque handles are declared in the global namespace by openxr.h. */
+struct GpuFrameSlot {
+    uint64_t bufferId = 0;
+    VkImage outputImage = VK_NULL_HANDLE;
+    VkSemaphore producerSemaphore = VK_NULL_HANDLE;
+    VkCommandPool commandPool = VK_NULL_HANDLE;
+    VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+    VkFence completionFence = VK_NULL_HANDLE;
+    XrSwapchain sourceLeft = XR_NULL_HANDLE;
+    XrSwapchain sourceRight = XR_NULL_HANDLE;
+    bool initialized = false;
+    bool published = false;
+};
+
+using ApcvrGpuBridgeCall = LONG (WINAPI *)(ApcvrGpuBridgeRequest*);
+
 struct XrInstance_T;
 struct XrSession_T;
 struct XrSpace_T;
@@ -73,8 +97,13 @@ struct XrSwapchain_T;
 struct XrActionSet_T;
 struct XrAction_T;
 
+enum class GraphicsApi { D3D11, D3D12, Vulkan };
+
 struct XrInstance_T {
     bool d3d11Enabled = false;
+    bool d3d12Enabled = false;
+    bool vulkanEnabled = false;
+    std::vector<VkInstance> vulkanInstances;
     std::vector<XrSession> sessions;
     std::unordered_map<std::string, XrPath> paths;
     std::unordered_map<XrPath, std::string> pathNames;
@@ -83,8 +112,27 @@ struct XrInstance_T {
 
 struct XrSession_T {
     XrInstance instance = XR_NULL_HANDLE;
+    GraphicsApi graphicsApi = GraphicsApi::D3D11;
     ID3D11Device* device = nullptr;
+    ID3D12Device* device12 = nullptr;
+    ID3D12CommandQueue* queue12 = nullptr;
     ID3D11DeviceContext* context = nullptr;
+    IDXGIVkInteropDevice1* vkInterop = nullptr;
+    VkInstance vkInstance = VK_NULL_HANDLE;
+    VkPhysicalDevice vkPhysicalDevice = VK_NULL_HANDLE;
+    VkDevice vkDevice = VK_NULL_HANDLE;
+    VkQueue vkQueue = VK_NULL_HANDLE;
+    uint32_t vkQueueFamily = UINT32_MAX;
+    uint32_t vkQueueIndex = 0;
+    HMODULE wineVulkanModule = nullptr;
+    ApcvrGpuBridgeCall gpuBridgeCall = nullptr;
+    bool gpuBridgeLoadAttempted = false;
+    bool vulkanGpuInteropAvailable = false;
+    bool unsafeSwapchainTeardown = false;
+    PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
+    PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr = nullptr;
+    std::array<GpuFrameSlot, 3> gpuSlots{};
+    uint64_t gpuFrameId = 0;
     XrSessionState state = XR_SESSION_STATE_IDLE;
     bool running = false;
     bool frameWaited = false;
@@ -111,6 +159,10 @@ struct XrSwapchain_T {
     DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
     std::vector<ID3D11Texture2D*> images;
     std::vector<ID3D11Texture2D*> stagingImages;
+    std::vector<ID3D12Resource*> images12;
+    std::vector<VkImage> vkImages;
+    std::vector<VkDeviceMemory> vkMemory;
+    std::vector<bool> vkImageInitialized;
     uint32_t nextImage = 0;
     uint32_t acquiredImage = UINT32_MAX;
     uint32_t lastReleasedImage = UINT32_MAX;
@@ -396,13 +448,84 @@ bool send_haptic(XrAction action, XrPath subaction, float amplitude, uint32_t du
         sizeof(target)) == sizeof(packet);
 }
 
+bool wait_and_destroy_slot_fence(
+    XrSession session, GpuFrameSlot& slot, uint64_t timeoutNanoseconds)
+{
+    if (!slot.completionFence) return true;
+    if (!session || !session->vkDevice || !session->vkGetDeviceProcAddr)
+        return false;
+    auto waitForFences = reinterpret_cast<PFN_vkWaitForFences>(
+        session->vkGetDeviceProcAddr(session->vkDevice, "vkWaitForFences"));
+    auto destroyFence = reinterpret_cast<PFN_vkDestroyFence>(
+        session->vkGetDeviceProcAddr(session->vkDevice, "vkDestroyFence"));
+    if (!waitForFences || !destroyFence ||
+        waitForFences(session->vkDevice, 1, &slot.completionFence,
+                      VK_TRUE, timeoutNanoseconds) != VK_SUCCESS)
+        return false;
+    destroyFence(session->vkDevice, slot.completionFence, nullptr);
+    slot.completionFence = VK_NULL_HANDLE;
+    slot.sourceLeft = XR_NULL_HANDLE;
+    slot.sourceRight = XR_NULL_HANDLE;
+    return true;
+}
+
+bool wait_for_swapchain_gpu_usage(XrSwapchain swapchain)
+{
+    if (!swapchain || !swapchain->session) return true;
+    XrSession session = swapchain->session;
+    if (!session->vkDevice || !session->vkGetDeviceProcAddr) return true;
+    auto waitForFences = reinterpret_cast<PFN_vkWaitForFences>(
+        session->vkGetDeviceProcAddr(session->vkDevice, "vkWaitForFences"));
+    auto destroyFence = reinterpret_cast<PFN_vkDestroyFence>(
+        session->vkGetDeviceProcAddr(session->vkDevice, "vkDestroyFence"));
+    for (auto& slot : session->gpuSlots)
+    {
+        if (!slot.completionFence ||
+            (slot.sourceLeft != swapchain && slot.sourceRight != swapchain))
+            continue;
+        if (!wait_and_destroy_slot_fence(session, slot, UINT64_MAX))
+        {
+            session->unsafeSwapchainTeardown = true;
+            return false;
+        }
+    }
+    return true;
+}
+
 void release_swapchain(XrSwapchain swapchain)
 {
     if (!swapchain) return;
-    for (auto* image : swapchain->stagingImages) if (image) image->Release();
+    if (swapchain->session)
+        (void)wait_for_swapchain_gpu_usage(swapchain);
+    if (!swapchain->session || !swapchain->session->unsafeSwapchainTeardown)
+    {
+        for (auto* staging : swapchain->stagingImages) if (staging) staging->Release();
+        for (auto* image : swapchain->images) if (image) image->Release();
+        for (auto* image : swapchain->images12) if (image) image->Release();
+        if (swapchain->session &&
+            swapchain->session->graphicsApi == GraphicsApi::Vulkan &&
+            swapchain->session->vkGetDeviceProcAddr)
+        {
+            auto destroyImage = reinterpret_cast<PFN_vkDestroyImage>(
+                swapchain->session->vkGetDeviceProcAddr(
+                    swapchain->session->vkDevice, "vkDestroyImage"));
+            auto freeMemory = reinterpret_cast<PFN_vkFreeMemory>(
+                swapchain->session->vkGetDeviceProcAddr(
+                    swapchain->session->vkDevice, "vkFreeMemory"));
+            for (VkImage image : swapchain->vkImages)
+                if (image && destroyImage)
+                    destroyImage(swapchain->session->vkDevice, image, nullptr);
+            for (VkDeviceMemory memory : swapchain->vkMemory)
+                if (memory && freeMemory)
+                    freeMemory(swapchain->session->vkDevice, memory, nullptr);
+        }
+    }
     swapchain->stagingImages.clear();
-    for (auto* image : swapchain->images) if (image) image->Release();
     swapchain->images.clear();
+    swapchain->images12.clear();
+    swapchain->vkImages.clear();
+    swapchain->vkMemory.clear();
+    swapchain->vkImageInitialized.clear();
 }
 
 bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
@@ -498,6 +621,481 @@ bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
     return true;
 }
 
+
+template<typename T>
+uint64_t opaque_vulkan_handle(T handle)
+{
+    if constexpr (std::is_pointer_v<T>)
+        return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(handle));
+    else
+        return static_cast<uint64_t>(handle);
+}
+
+template<typename T>
+T vulkan_handle_from_opaque(uint64_t value)
+{
+    if constexpr (std::is_pointer_v<T>)
+        return reinterpret_cast<T>(static_cast<uintptr_t>(value));
+    else
+        return static_cast<T>(value);
+}
+
+bool load_gpu_bridge(XrSession session)
+{
+    if (session->gpuBridgeCall && session->vkGetInstanceProcAddr &&
+        session->vkGetDeviceProcAddr) return true;
+    if (session->gpuBridgeLoadAttempted) return false;
+    session->gpuBridgeLoadAttempted = true;
+    /* Both entry points must come from Wine's builtin Vulkan PE module.
+     * Falling back to a native vulkan-1.dll would pass Wine client handles to
+     * a host loader and violate the PE/Unix handle boundary. */
+    session->wineVulkanModule = LoadLibraryA("winevulkan.dll");
+    if (!session->wineVulkanModule) return false;
+    session->gpuBridgeCall = reinterpret_cast<ApcvrGpuBridgeCall>(
+        GetProcAddress(session->wineVulkanModule, "apcvrGpuBrokerCall"));
+    session->vkGetInstanceProcAddr = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+        GetProcAddress(session->wineVulkanModule, "vkGetInstanceProcAddr"));
+    session->vkGetDeviceProcAddr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(
+        GetProcAddress(session->wineVulkanModule, "vkGetDeviceProcAddr"));
+    return session->gpuBridgeCall && session->vkGetInstanceProcAddr &&
+           session->vkGetDeviceProcAddr;
+}
+
+int call_gpu_bridge(XrSession session, ApcvrGpuBridgeRequest& request)
+{
+    if (!load_gpu_bridge(session)) return -ENOSYS;
+    request.size = sizeof(request);
+    request.version = APCVR_GPU_BRIDGE_VERSION;
+    const LONG status = session->gpuBridgeCall(&request);
+    return status < 0 ? -EIO : request.result;
+}
+
+template<typename T>
+T get_device_proc(XrSession session, const char* name)
+{
+    if (!session->vkGetDeviceProcAddr || !session->vkDevice) return nullptr;
+    return reinterpret_cast<T>(session->vkGetDeviceProcAddr(session->vkDevice, name));
+}
+
+template<typename T>
+T get_instance_proc(XrSession session, const char* name)
+{
+    if (!session->vkGetInstanceProcAddr || !session->vkInstance) return nullptr;
+    return reinterpret_cast<T>(session->vkGetInstanceProcAddr(session->vkInstance, name));
+}
+
+bool ensure_gpu_slot(XrSession session, GpuFrameSlot& slot,
+                     uint32_t eyeWidth, uint32_t eyeHeight)
+{
+    if (!slot.bufferId)
+    {
+        ApcvrGpuBridgeRequest request{};
+        request.operation = APCVR_GPU_BRIDGE_ALLOCATE_RGBA8;
+        request.physical_device = opaque_vulkan_handle(session->vkPhysicalDevice);
+        request.device = opaque_vulkan_handle(session->vkDevice);
+        request.width = eyeWidth;
+        request.height = eyeHeight;
+        const int result = call_gpu_bridge(session, request);
+        if (result != 0 || !request.buffer_id || !request.output_image) return false;
+        slot.bufferId = request.buffer_id;
+        slot.outputImage = vulkan_handle_from_opaque<VkImage>(request.output_image);
+    }
+    if (!slot.commandPool)
+    {
+        auto createPool = get_device_proc<PFN_vkCreateCommandPool>(
+            session, "vkCreateCommandPool");
+        if (!createPool) return false;
+        VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT |
+                         VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+        poolInfo.queueFamilyIndex = session->vkQueueFamily;
+        if (createPool(session->vkDevice, &poolInfo, nullptr,
+                       &slot.commandPool) != VK_SUCCESS)
+            return false;
+    }
+    if (!slot.commandBuffer)
+    {
+        auto allocateBuffers = get_device_proc<PFN_vkAllocateCommandBuffers>(
+            session, "vkAllocateCommandBuffers");
+        if (!allocateBuffers) return false;
+        VkCommandBufferAllocateInfo allocation{
+            VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        allocation.commandPool = slot.commandPool;
+        allocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocation.commandBufferCount = 1;
+        if (allocateBuffers(session->vkDevice, &allocation,
+                            &slot.commandBuffer) != VK_SUCCESS)
+            return false;
+    }
+    return true;
+}
+
+bool create_exportable_producer_semaphore(XrSession session, GpuFrameSlot& slot)
+{
+    if (slot.producerSemaphore) return true;
+    auto createSemaphore = get_device_proc<PFN_vkCreateSemaphore>(session, "vkCreateSemaphore");
+    if (!createSemaphore) return false;
+    VkExportSemaphoreCreateInfo exportInfo{VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO};
+    exportInfo.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_SYNC_FD_BIT;
+    VkSemaphoreCreateInfo info{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    info.pNext = &exportInfo;
+    return createSemaphore(session->vkDevice, &info, nullptr, &slot.producerSemaphore) == VK_SUCCESS;
+}
+
+#include "gpu_frame_producer.inc"
+
+bool copy_eye_d3d12(
+    XrSwapchain swapchain, uint32_t arrayIndex, const XrRect2Di& rect,
+    uint8_t* destination, uint32_t destinationWidth,
+    uint32_t destinationHeight, uint32_t xOffset)
+{
+    if (!swapchain || !swapchain->session ||
+        swapchain->session->graphicsApi != GraphicsApi::D3D12 ||
+        arrayIndex >= swapchain->arraySize ||
+        swapchain->lastReleasedImage >= swapchain->images12.size() ||
+        !destination || rect.offset.x < 0 || rect.offset.y < 0 ||
+        rect.extent.width <= 0 || rect.extent.height <= 0)
+        return false;
+
+    const uint32_t width = static_cast<uint32_t>(rect.extent.width);
+    const uint32_t height = static_cast<uint32_t>(rect.extent.height);
+    if (destinationHeight != height || xOffset + width > destinationWidth)
+        return false;
+
+    ID3D12Resource* source = swapchain->images12[swapchain->lastReleasedImage];
+    const D3D12_RESOURCE_DESC sourceDesc = source->GetDesc();
+    if (sourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+        sourceDesc.Format != DXGI_FORMAT_R8G8B8A8_UNORM ||
+        sourceDesc.SampleDesc.Count != 1 ||
+        static_cast<uint64_t>(rect.offset.x) + width > sourceDesc.Width ||
+        static_cast<uint64_t>(rect.offset.y) + height > sourceDesc.Height)
+        return false;
+
+    const UINT subresource = D3D12CalcSubresource(
+        0, arrayIndex, 0, sourceDesc.MipLevels, sourceDesc.DepthOrArraySize);
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    UINT rows = 0;
+    UINT64 rowBytes = 0;
+    UINT64 totalBytes = 0;
+    swapchain->session->device12->GetCopyableFootprints(
+        &sourceDesc, subresource, 1, 0, &footprint, &rows, &rowBytes, &totalBytes);
+    if (!totalBytes || rows < sourceDesc.Height ||
+        footprint.Footprint.RowPitch < sourceDesc.Width * 4 ||
+        rowBytes < sourceDesc.Width * 4)
+        return false;
+
+    D3D12_HEAP_PROPERTIES readbackHeap{};
+    readbackHeap.Type = D3D12_HEAP_TYPE_READBACK;
+    readbackHeap.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
+    readbackHeap.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
+    readbackHeap.CreationNodeMask = 1;
+    readbackHeap.VisibleNodeMask = 1;
+    D3D12_RESOURCE_DESC readbackDesc{};
+    readbackDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    readbackDesc.Width = totalBytes;
+    readbackDesc.Height = 1;
+    readbackDesc.DepthOrArraySize = 1;
+    readbackDesc.MipLevels = 1;
+    readbackDesc.SampleDesc.Count = 1;
+    readbackDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    ID3D12Resource* readback = nullptr;
+    ID3D12CommandAllocator* allocator = nullptr;
+    ID3D12GraphicsCommandList* commands = nullptr;
+    ID3D12Fence* fence = nullptr;
+    HANDLE completionEvent = nullptr;
+    bool success = false;
+
+    if (FAILED(swapchain->session->device12->CreateCommittedResource(
+            &readbackHeap, D3D12_HEAP_FLAG_NONE, &readbackDesc,
+            D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+            IID_PPV_ARGS(&readback))))
+        goto cleanup;
+    if (FAILED(swapchain->session->device12->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))))
+        goto cleanup;
+    if (FAILED(swapchain->session->device12->CreateCommandList(
+            0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator, nullptr,
+            IID_PPV_ARGS(&commands))))
+        goto cleanup;
+
+    {
+        D3D12_RESOURCE_BARRIER toCopy{};
+        toCopy.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        toCopy.Transition.pResource = source;
+        toCopy.Transition.Subresource = subresource;
+        toCopy.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        toCopy.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        commands->ResourceBarrier(1, &toCopy);
+
+        D3D12_TEXTURE_COPY_LOCATION sourceLocation{};
+        sourceLocation.pResource = source;
+        sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        sourceLocation.SubresourceIndex = subresource;
+        D3D12_TEXTURE_COPY_LOCATION destinationLocation{};
+        destinationLocation.pResource = readback;
+        destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        destinationLocation.PlacedFootprint = footprint;
+        commands->CopyTextureRegion(
+            &destinationLocation, 0, 0, 0, &sourceLocation, nullptr);
+
+        D3D12_RESOURCE_BARRIER toRender{};
+        toRender.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        toRender.Transition.pResource = source;
+        toRender.Transition.Subresource = subresource;
+        toRender.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        toRender.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        commands->ResourceBarrier(1, &toRender);
+    }
+
+    if (FAILED(commands->Close())) goto cleanup;
+    if (FAILED(swapchain->session->device12->CreateFence(
+            0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
+        goto cleanup;
+    completionEvent = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+    if (!completionEvent) goto cleanup;
+
+    {
+        ID3D12CommandList* submitted[] = {commands};
+        swapchain->session->queue12->ExecuteCommandLists(1, submitted);
+        if (FAILED(swapchain->session->queue12->Signal(fence, 1)) ||
+            FAILED(fence->SetEventOnCompletion(1, completionEvent)))
+            goto cleanup;
+        if (WaitForSingleObject(completionEvent, INFINITE) != WAIT_OBJECT_0)
+            goto cleanup;
+    }
+
+    {
+        D3D12_RANGE readRange{0, static_cast<SIZE_T>(totalBytes)};
+        void* mapped = nullptr;
+        if (SUCCEEDED(readback->Map(0, &readRange, &mapped)) && mapped)
+        {
+            const auto* bytes = static_cast<const uint8_t*>(mapped);
+            const size_t rowPitch = footprint.Footprint.RowPitch;
+            for (uint32_t y = 0; y < height; ++y)
+            {
+                const uint8_t* sourceRow = bytes + footprint.Offset +
+                    (static_cast<size_t>(rect.offset.y) + y) * rowPitch +
+                    static_cast<size_t>(rect.offset.x) * 4;
+                uint8_t* destinationRow = destination +
+                    static_cast<size_t>(y) * destinationWidth * 4 +
+                    static_cast<size_t>(xOffset) * 4;
+                std::memcpy(destinationRow, sourceRow,
+                            static_cast<size_t>(width) * 4);
+            }
+            D3D12_RANGE writtenRange{0, 0};
+            readback->Unmap(0, &writtenRange);
+            success = true;
+        }
+    }
+
+cleanup:
+    if (completionEvent) CloseHandle(completionEvent);
+    if (fence) fence->Release();
+    if (commands) commands->Release();
+    if (allocator) allocator->Release();
+    if (readback) readback->Release();
+    return success;
+}
+
+bool copy_eye_vulkan(
+    XrSwapchain swapchain, uint32_t arrayIndex, const XrRect2Di& rect,
+    uint8_t* destination, uint32_t destinationWidth,
+    uint32_t destinationHeight, uint32_t xOffset)
+{
+    if (!swapchain || !swapchain->session ||
+        swapchain->session->graphicsApi != GraphicsApi::Vulkan ||
+        arrayIndex >= swapchain->arraySize ||
+        swapchain->lastReleasedImage >= swapchain->vkImages.size() ||
+        !destination || rect.offset.x < 0 || rect.offset.y < 0 ||
+        rect.extent.width <= 0 || rect.extent.height <= 0)
+        return false;
+    const uint32_t width = static_cast<uint32_t>(rect.extent.width);
+    const uint32_t height = static_cast<uint32_t>(rect.extent.height);
+    if (destinationHeight != height || xOffset + width > destinationWidth ||
+        static_cast<uint64_t>(rect.offset.x) + width > swapchain->width ||
+        static_cast<uint64_t>(rect.offset.y) + height > swapchain->height)
+        return false;
+
+    XrSession session = swapchain->session;
+    VkImage source = swapchain->vkImages[swapchain->lastReleasedImage];
+    const VkDeviceSize bufferBytes =
+        static_cast<VkDeviceSize>(width) * height * 4;
+    auto createBuffer = get_device_proc<PFN_vkCreateBuffer>(session, "vkCreateBuffer");
+    auto destroyBuffer = get_device_proc<PFN_vkDestroyBuffer>(session, "vkDestroyBuffer");
+    auto getBufferRequirements = get_device_proc<PFN_vkGetBufferMemoryRequirements>(
+        session, "vkGetBufferMemoryRequirements");
+    auto allocateMemory = get_device_proc<PFN_vkAllocateMemory>(session, "vkAllocateMemory");
+    auto freeMemory = get_device_proc<PFN_vkFreeMemory>(session, "vkFreeMemory");
+    auto bindBuffer = get_device_proc<PFN_vkBindBufferMemory>(session, "vkBindBufferMemory");
+    auto mapMemory = get_device_proc<PFN_vkMapMemory>(session, "vkMapMemory");
+    auto unmapMemory = get_device_proc<PFN_vkUnmapMemory>(session, "vkUnmapMemory");
+    auto createPool = get_device_proc<PFN_vkCreateCommandPool>(session, "vkCreateCommandPool");
+    auto destroyPool = get_device_proc<PFN_vkDestroyCommandPool>(session, "vkDestroyCommandPool");
+    auto allocateCommands = get_device_proc<PFN_vkAllocateCommandBuffers>(
+        session, "vkAllocateCommandBuffers");
+    auto begin = get_device_proc<PFN_vkBeginCommandBuffer>(session, "vkBeginCommandBuffer");
+    auto end = get_device_proc<PFN_vkEndCommandBuffer>(session, "vkEndCommandBuffer");
+    auto barrier = get_device_proc<PFN_vkCmdPipelineBarrier>(
+        session, "vkCmdPipelineBarrier");
+    auto copy = get_device_proc<PFN_vkCmdCopyImageToBuffer>(
+        session, "vkCmdCopyImageToBuffer");
+    auto submit = get_device_proc<PFN_vkQueueSubmit>(session, "vkQueueSubmit");
+    auto waitIdle = get_device_proc<PFN_vkQueueWaitIdle>(session, "vkQueueWaitIdle");
+    auto getMemoryProperties =
+        get_instance_proc<PFN_vkGetPhysicalDeviceMemoryProperties>(
+            session, "vkGetPhysicalDeviceMemoryProperties");
+    if (!createBuffer || !destroyBuffer || !getBufferRequirements ||
+        !allocateMemory || !freeMemory || !bindBuffer || !mapMemory ||
+        !unmapMemory || !createPool || !destroyPool || !allocateCommands ||
+        !begin || !end || !barrier || !copy || !submit || !waitIdle ||
+        !getMemoryProperties)
+        return false;
+
+    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferInfo.size = bufferBytes;
+    bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    if (createBuffer(session->vkDevice, &bufferInfo, nullptr, &buffer) != VK_SUCCESS)
+        return false;
+
+    VkMemoryRequirements requirements{};
+    getBufferRequirements(session->vkDevice, buffer, &requirements);
+    VkPhysicalDeviceMemoryProperties properties{};
+    getMemoryProperties(session->vkPhysicalDevice, &properties);
+    uint32_t memoryType = UINT32_MAX;
+    for (uint32_t i = 0; i < properties.memoryTypeCount; ++i)
+    {
+        const VkMemoryPropertyFlags flags = properties.memoryTypes[i].propertyFlags;
+        if ((requirements.memoryTypeBits & (1u << i)) &&
+            (flags & (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
+                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+        {
+            memoryType = i;
+            break;
+        }
+    }
+    if (memoryType == UINT32_MAX)
+    {
+        destroyBuffer(session->vkDevice, buffer, nullptr);
+        return false;
+    }
+
+    VkMemoryAllocateInfo memoryInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    memoryInfo.allocationSize = requirements.size;
+    memoryInfo.memoryTypeIndex = memoryType;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    if (allocateMemory(session->vkDevice, &memoryInfo, nullptr, &memory) != VK_SUCCESS)
+    {
+        destroyBuffer(session->vkDevice, buffer, nullptr);
+        return false;
+    }
+    if (bindBuffer(session->vkDevice, buffer, memory, 0) != VK_SUCCESS)
+    {
+        destroyBuffer(session->vkDevice, buffer, nullptr);
+        freeMemory(session->vkDevice, memory, nullptr);
+        return false;
+    }
+
+    VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    poolInfo.queueFamilyIndex = session->vkQueueFamily;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    if (createPool(session->vkDevice, &poolInfo, nullptr, &pool) != VK_SUCCESS)
+    {
+        destroyBuffer(session->vkDevice, buffer, nullptr);
+        freeMemory(session->vkDevice, memory, nullptr);
+        return false;
+    }
+
+    VkCommandBufferAllocateInfo commandAllocation{
+        VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    commandAllocation.commandPool = pool;
+    commandAllocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    commandAllocation.commandBufferCount = 1;
+    VkCommandBuffer command = VK_NULL_HANDLE;
+    bool success = false;
+    if (allocateCommands(session->vkDevice, &commandAllocation, &command) == VK_SUCCESS)
+    {
+        VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (begin(command, &beginInfo) == VK_SUCCESS)
+        {
+            VkImageMemoryBarrier toCopy{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            toCopy.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            toCopy.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            toCopy.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            toCopy.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            toCopy.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            toCopy.image = source;
+            toCopy.subresourceRange = {
+                VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, arrayIndex, 1};
+            barrier(command, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                    0, nullptr, 0, nullptr, 1, &toCopy);
+
+            VkBufferImageCopy region{};
+            region.imageSubresource = {
+                VK_IMAGE_ASPECT_COLOR_BIT, 0, arrayIndex, 1};
+            region.imageOffset = {rect.offset.x, rect.offset.y, 0};
+            region.imageExtent = {width, height, 1};
+            copy(command, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 buffer, 1, &region);
+
+            VkImageMemoryBarrier restore{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            restore.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            restore.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+                                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            restore.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            restore.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            restore.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            restore.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            restore.image = source;
+            restore.subresourceRange = toCopy.subresourceRange;
+            barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0,
+                    0, nullptr, 0, nullptr, 1, &restore);
+
+            if (end(command) == VK_SUCCESS)
+            {
+                VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                submitInfo.commandBufferCount = 1;
+                submitInfo.pCommandBuffers = &command;
+                if (submit(session->vkQueue, 1, &submitInfo, VK_NULL_HANDLE) == VK_SUCCESS &&
+                    waitIdle(session->vkQueue) == VK_SUCCESS)
+                {
+                    void* mapped = nullptr;
+                    if (mapMemory(session->vkDevice, memory, 0, bufferBytes,
+                                  0, &mapped) == VK_SUCCESS && mapped)
+                    {
+                        const auto* sourceBytes = static_cast<const uint8_t*>(mapped);
+                        for (uint32_t y = 0; y < height; ++y)
+                        {
+                            const uint8_t* sourceRow =
+                                sourceBytes + static_cast<size_t>(y) * width * 4;
+                            uint8_t* destinationRow = destination +
+                                static_cast<size_t>(y) * destinationWidth * 4 +
+                                static_cast<size_t>(xOffset) * 4;
+                            std::memcpy(destinationRow, sourceRow,
+                                        static_cast<size_t>(width) * 4);
+                        }
+                        unmapMemory(session->vkDevice, memory);
+                        success = true;
+                    }
+                }
+            }
+        }
+    }
+    destroyPool(session->vkDevice, pool, nullptr);
+    destroyBuffer(session->vkDevice, buffer, nullptr);
+    freeMemory(session->vkDevice, memory, nullptr);
+    return success;
+}
+
 bool publish_projection(XrSession session, const XrCompositionLayerProjection* projection)
 {
     if (!session || !projection || projection->viewCount < 2 || !projection->views ||
@@ -526,10 +1124,14 @@ bool publish_projection(XrSession session, const XrCompositionLayerProjection* p
     uint8_t* pixels = g_frameMemory + sizeof(SharedFrameHeader);
     InterlockedIncrement(&header->sequence); /* odd: write in progress */
     std::memset(pixels, 0, bytes);
-    if (!copy_eye(left.subImage.swapchain, left.subImage.imageArrayIndex,
-                  left.subImage.imageRect, pixels, width, height, 0) ||
-        !copy_eye(right.subImage.swapchain, right.subImage.imageArrayIndex,
-                  right.subImage.imageRect, pixels, width, height, eyeWidth))
+    const auto copyEye = session->graphicsApi == GraphicsApi::D3D12
+        ? copy_eye_d3d12
+        : session->graphicsApi == GraphicsApi::Vulkan
+            ? copy_eye_vulkan : copy_eye;
+    if (!copyEye(left.subImage.swapchain, left.subImage.imageArrayIndex,
+                 left.subImage.imageRect, pixels, width, height, 0) ||
+        !copyEye(right.subImage.swapchain, right.subImage.imageArrayIndex,
+                 right.subImage.imageRect, pixels, width, height, eyeWidth))
     {
         InterlockedIncrement(&header->sequence);
         return false;
@@ -561,10 +1163,12 @@ XrResult XRAPI_CALL xrEnumerateInstanceExtensionProperties(
     const char* layerName, uint32_t capacity, uint32_t* count,
     XrExtensionProperties* properties)
 {
-    if (layerName && layerName[0] != '\\0')
+    if (layerName && layerName[0] != '\0')
         return XR_ERROR_API_LAYER_NOT_PRESENT;
     const std::vector<std::pair<const char*, uint32_t>> extensions = {
-        {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_D3D11_enable_SPEC_VERSION}
+        {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_D3D11_enable_SPEC_VERSION},
+        {XR_KHR_D3D12_ENABLE_EXTENSION_NAME, XR_KHR_D3D12_enable_SPEC_VERSION},
+        {XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME, XR_KHR_vulkan_enable2_SPEC_VERSION}
     };
     if (!count) return XR_ERROR_VALIDATION_FAILURE;
     *count = static_cast<uint32_t>(extensions.size());
@@ -597,6 +1201,10 @@ XrResult XRAPI_CALL xrCreateInstance(const XrInstanceCreateInfo* info, XrInstanc
         if (!name) return XR_ERROR_VALIDATION_FAILURE;
         if (!std::strcmp(name, XR_KHR_D3D11_ENABLE_EXTENSION_NAME))
             instance->d3d11Enabled = true;
+        else if (!std::strcmp(name, XR_KHR_D3D12_ENABLE_EXTENSION_NAME))
+            instance->d3d12Enabled = true;
+        else if (!std::strcmp(name, XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME))
+            instance->vulkanEnabled = true;
         else
             return XR_ERROR_EXTENSION_NOT_PRESENT;
     }
@@ -778,33 +1386,394 @@ XrResult XRAPI_CALL xrGetD3D11GraphicsRequirementsKHR(
     return XR_SUCCESS;
 }
 
+XrResult XRAPI_CALL xrGetD3D12GraphicsRequirementsKHR(
+    XrInstance instance, XrSystemId systemId,
+    XrGraphicsRequirementsD3D12KHR* requirements)
+{
+    if (!instance || !instance->d3d12Enabled) return XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (systemId != kSystemId || !requirements ||
+        requirements->type != XR_TYPE_GRAPHICS_REQUIREMENTS_D3D12_KHR)
+        return XR_ERROR_VALIDATION_FAILURE;
+    requirements->minFeatureLevel = D3D_FEATURE_LEVEL_11_0;
+    if (!get_primary_adapter_luid(requirements->adapterLuid))
+        return XR_ERROR_RUNTIME_FAILURE;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrCreateVulkanInstanceKHR(
+    XrInstance instance, const XrVulkanInstanceCreateInfoKHR* createInfo,
+    VkInstance* vulkanInstance, VkResult* vulkanResult)
+{
+    if (!instance || !instance->vulkanEnabled)
+        return XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (!createInfo || createInfo->type != XR_TYPE_VULKAN_INSTANCE_CREATE_INFO_KHR ||
+        createInfo->systemId != kSystemId || !createInfo->pfnGetInstanceProcAddr ||
+        !createInfo->vulkanCreateInfo || !vulkanInstance || !vulkanResult ||
+        createInfo->createFlags != 0)
+        return XR_ERROR_VALIDATION_FAILURE;
+    if (createInfo->next) return XR_ERROR_FEATURE_UNSUPPORTED;
+    *vulkanInstance = VK_NULL_HANDLE;
+    *vulkanResult = VK_ERROR_INITIALIZATION_FAILED;
+    const uint32_t requestedApi = createInfo->vulkanCreateInfo->pApplicationInfo
+        ? createInfo->vulkanCreateInfo->pApplicationInfo->apiVersion
+        : VK_API_VERSION_1_0;
+    if (requestedApi < VK_API_VERSION_1_1)
+        return XR_ERROR_VALIDATION_FAILURE;
+    auto create = reinterpret_cast<PFN_vkCreateInstance>(
+        createInfo->pfnGetInstanceProcAddr(VK_NULL_HANDLE, "vkCreateInstance"));
+    if (!create) return XR_ERROR_INITIALIZATION_FAILED;
+    *vulkanResult = create(createInfo->vulkanCreateInfo,
+                           createInfo->vulkanAllocator, vulkanInstance);
+    if (*vulkanResult == VK_SUCCESS && *vulkanInstance)
+        instance->vulkanInstances.push_back(*vulkanInstance);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrCreateVulkanDeviceKHR(
+    XrInstance instance, const XrVulkanDeviceCreateInfoKHR* createInfo,
+    VkDevice* vulkanDevice, VkResult* vulkanResult)
+{
+    if (!instance || !instance->vulkanEnabled)
+        return XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (!createInfo || createInfo->type != XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR ||
+        createInfo->systemId != kSystemId || !createInfo->pfnGetInstanceProcAddr ||
+        !createInfo->vulkanPhysicalDevice || !createInfo->vulkanCreateInfo ||
+        !vulkanDevice || !vulkanResult || createInfo->createFlags != 0 ||
+        (createInfo->vulkanCreateInfo->enabledExtensionCount &&
+         !createInfo->vulkanCreateInfo->ppEnabledExtensionNames))
+        return XR_ERROR_VALIDATION_FAILURE;
+    if (createInfo->next) return XR_ERROR_FEATURE_UNSUPPORTED;
+    *vulkanDevice = VK_NULL_HANDLE;
+    *vulkanResult = VK_ERROR_INITIALIZATION_FAILED;
+
+    VkInstance matchingInstance = VK_NULL_HANDLE;
+    for (VkInstance candidate : instance->vulkanInstances)
+    {
+        auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
+            createInfo->pfnGetInstanceProcAddr(candidate, "vkEnumeratePhysicalDevices"));
+        if (!enumerate) continue;
+        uint32_t count = 0;
+        if (enumerate(candidate, &count, nullptr) != VK_SUCCESS || !count) continue;
+        std::vector<VkPhysicalDevice> devices(count);
+        if (enumerate(candidate, &count, devices.data()) != VK_SUCCESS) continue;
+        auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+            createInfo->pfnGetInstanceProcAddr(candidate, "vkGetPhysicalDeviceProperties"));
+        if (!getProperties) continue;
+        VkPhysicalDevice selected = VK_NULL_HANDLE;
+        for (VkPhysicalDevice device : devices)
+        {
+            VkPhysicalDeviceProperties properties{};
+            getProperties(device, &properties);
+            if (properties.apiVersion >= VK_API_VERSION_1_1 &&
+                properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
+            {
+                selected = device;
+                break;
+            }
+        }
+        if (selected && selected == createInfo->vulkanPhysicalDevice)
+        {
+            matchingInstance = candidate;
+            break;
+        }
+    }
+    if (!matchingInstance) return XR_ERROR_HANDLE_INVALID;
+
+    auto enumerateExtensions =
+        reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(
+            createInfo->pfnGetInstanceProcAddr(
+                matchingInstance, "vkEnumerateDeviceExtensionProperties"));
+    auto create = reinterpret_cast<PFN_vkCreateDevice>(
+        createInfo->pfnGetInstanceProcAddr(matchingInstance, "vkCreateDevice"));
+    if (!enumerateExtensions || !create)
+        return XR_ERROR_INITIALIZATION_FAILED;
+
+    uint32_t extensionCount = 0;
+    VkResult queryResult = enumerateExtensions(
+        createInfo->vulkanPhysicalDevice, nullptr, &extensionCount, nullptr);
+    if (queryResult != VK_SUCCESS) return XR_ERROR_RUNTIME_FAILURE;
+    std::vector<VkExtensionProperties> available(extensionCount);
+    if (extensionCount &&
+        enumerateExtensions(createInfo->vulkanPhysicalDevice, nullptr,
+                            &extensionCount, available.data()) != VK_SUCCESS)
+        return XR_ERROR_RUNTIME_FAILURE;
+
+    std::vector<const char*> enabled;
+    enabled.reserve(createInfo->vulkanCreateInfo->enabledExtensionCount + 8);
+    for (uint32_t i = 0; i < createInfo->vulkanCreateInfo->enabledExtensionCount; ++i)
+        enabled.push_back(createInfo->vulkanCreateInfo->ppEnabledExtensionNames[i]);
+
+    const char* requiredExtensions[] = {
+        VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME,
+        VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
+        VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,
+        VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME,
+        VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME,
+        VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME,
+        VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME,
+        VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME
+    };
+    for (const char* required : requiredExtensions)
+    {
+        const bool alreadyEnabled = std::find_if(
+            enabled.begin(), enabled.end(),
+            [required](const char* name) { return name && !std::strcmp(name, required); })
+            != enabled.end();
+        if (alreadyEnabled) continue;
+        const bool supported = std::any_of(
+            available.begin(), available.end(),
+            [required](const VkExtensionProperties& property) {
+                return !std::strcmp(property.extensionName, required);
+            });
+        if (supported) enabled.push_back(required);
+    }
+
+    VkDeviceCreateInfo deviceInfo = *createInfo->vulkanCreateInfo;
+    deviceInfo.enabledExtensionCount = static_cast<uint32_t>(enabled.size());
+    deviceInfo.ppEnabledExtensionNames = enabled.empty() ? nullptr : enabled.data();
+    *vulkanResult = create(createInfo->vulkanPhysicalDevice, &deviceInfo,
+                           createInfo->vulkanAllocator, vulkanDevice);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetVulkanGraphicsDevice2KHR(
+    XrInstance instance, const XrVulkanGraphicsDeviceGetInfoKHR* getInfo,
+    VkPhysicalDevice* physicalDevice)
+{
+    if (!instance || !instance->vulkanEnabled)
+        return XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (!getInfo || getInfo->type != XR_TYPE_VULKAN_GRAPHICS_DEVICE_GET_INFO_KHR ||
+        getInfo->systemId != kSystemId || !getInfo->vulkanInstance || !physicalDevice)
+        return XR_ERROR_VALIDATION_FAILURE;
+    if (getInfo->next) return XR_ERROR_FEATURE_UNSUPPORTED;
+    *physicalDevice = VK_NULL_HANDLE;
+
+    HMODULE module = LoadLibraryA("winevulkan.dll");
+    if (!module) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    auto getProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+        GetProcAddress(module, "vkGetInstanceProcAddr"));
+    if (!getProc)
+    {
+        FreeLibrary(module);
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+    auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
+        getProc(getInfo->vulkanInstance, "vkEnumeratePhysicalDevices"));
+    auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+        getProc(getInfo->vulkanInstance, "vkGetPhysicalDeviceProperties"));
+    if (!enumerate || !getProperties)
+    {
+        FreeLibrary(module);
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+    uint32_t count = 0;
+    VkResult result = enumerate(getInfo->vulkanInstance, &count, nullptr);
+    if (result != VK_SUCCESS || !count)
+    {
+        FreeLibrary(module);
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+    std::vector<VkPhysicalDevice> devices(count);
+    result = enumerate(getInfo->vulkanInstance, &count, devices.data());
+    if (result != VK_SUCCESS || !count)
+    {
+        FreeLibrary(module);
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+    *physicalDevice = VK_NULL_HANDLE;
+    for (VkPhysicalDevice candidate : devices)
+    {
+        VkPhysicalDeviceProperties properties{};
+        getProperties(candidate, &properties);
+        if (properties.apiVersion >= VK_API_VERSION_1_1 &&
+            properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
+        {
+            *physicalDevice = candidate;
+            break;
+        }
+    }
+    FreeLibrary(module);
+    if (!*physicalDevice) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    if (std::find(instance->vulkanInstances.begin(), instance->vulkanInstances.end(),
+                  getInfo->vulkanInstance) == instance->vulkanInstances.end())
+        instance->vulkanInstances.push_back(getInfo->vulkanInstance);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetVulkanGraphicsRequirements2KHR(
+    XrInstance instance, XrSystemId systemId,
+    XrGraphicsRequirementsVulkan2KHR* requirements)
+{
+    if (!instance || !instance->vulkanEnabled)
+        return XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (systemId != kSystemId || !requirements ||
+        requirements->type != XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN_KHR)
+        return XR_ERROR_VALIDATION_FAILURE;
+    requirements->minApiVersionSupported = XR_MAKE_VERSION(1, 1, 0);
+    requirements->maxApiVersionSupported = XR_MAKE_VERSION(1, 1, 0);
+    return XR_SUCCESS;
+}
+
 XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
                                     const XrSessionCreateInfo* info,
                                     XrSession* output)
 {
     if (!instance || !info || !output || info->type != XR_TYPE_SESSION_CREATE_INFO ||
         info->systemId != kSystemId) return XR_ERROR_VALIDATION_FAILURE;
-    if (!instance->d3d11Enabled) return XR_ERROR_EXTENSION_NOT_PRESENT;
-    const auto* binding = static_cast<const XrGraphicsBindingD3D11KHR*>(info->next);
-    if (!binding || binding->type != XR_TYPE_GRAPHICS_BINDING_D3D11_KHR ||
-        !binding->device) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
-    LUID requiredAdapter{};
-    if (!get_primary_adapter_luid(requiredAdapter) ||
-        !device_uses_adapter_luid(binding->device, requiredAdapter))
-        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    if (!info->next) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
     if (!map_frame_output()) return XR_ERROR_RUNTIME_FAILURE;
 
     auto session = std::make_unique<XrSession_T>();
     session->instance = instance;
-    session->device = binding->device;
-    session->device->AddRef();
-    session->device->GetImmediateContext(&session->context);
-    if (!session->context)
-    {
-        session->device->Release();
-        session->device = nullptr;
+    const auto* bindingHeader = static_cast<const XrBaseInStructure*>(info->next);
+    while (bindingHeader &&
+           bindingHeader->type != XR_TYPE_GRAPHICS_BINDING_D3D11_KHR &&
+           bindingHeader->type != XR_TYPE_GRAPHICS_BINDING_D3D12_KHR &&
+           bindingHeader->type != XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR)
+        bindingHeader = bindingHeader->next;
+    if (!bindingHeader) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    LUID requiredAdapter{};
+    if ((bindingHeader->type == XR_TYPE_GRAPHICS_BINDING_D3D11_KHR ||
+         bindingHeader->type == XR_TYPE_GRAPHICS_BINDING_D3D12_KHR) &&
+        !get_primary_adapter_luid(requiredAdapter))
         return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+
+    if (bindingHeader->type == XR_TYPE_GRAPHICS_BINDING_D3D11_KHR &&
+        instance->d3d11Enabled)
+    {
+        const auto* binding =
+            reinterpret_cast<const XrGraphicsBindingD3D11KHR*>(bindingHeader);
+        if (!binding->device ||
+            !device_uses_adapter_luid(binding->device, requiredAdapter))
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        session->graphicsApi = GraphicsApi::D3D11;
+        session->device = binding->device;
+        session->device->AddRef();
+        session->device->QueryInterface(
+            IID_IDXGIVkInteropDevice1,
+            reinterpret_cast<void**>(&session->vkInterop));
+        if (session->vkInterop)
+        {
+            session->vkInterop->GetVulkanHandles(
+                &session->vkInstance, &session->vkPhysicalDevice, &session->vkDevice);
+            session->vkInterop->GetSubmissionQueue1(
+                &session->vkQueue, &session->vkQueueIndex, &session->vkQueueFamily);
+        }
+        session->device->GetImmediateContext(&session->context);
+        if (!session->context)
+        {
+            if (session->vkInterop) session->vkInterop->Release();
+            session->device->Release();
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        }
     }
+    else if (bindingHeader->type == XR_TYPE_GRAPHICS_BINDING_D3D12_KHR &&
+             instance->d3d12Enabled)
+    {
+        const auto* binding =
+            reinterpret_cast<const XrGraphicsBindingD3D12KHR*>(bindingHeader);
+        if (!binding->device || !binding->queue ||
+            binding->queue->GetDesc().Type != D3D12_COMMAND_LIST_TYPE_DIRECT ||
+            binding->device->GetAdapterLuid().LowPart != requiredAdapter.LowPart ||
+            binding->device->GetAdapterLuid().HighPart != requiredAdapter.HighPart)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        ID3D12Device* queueDevice = nullptr;
+        if (FAILED(binding->queue->GetDevice(
+                IID_PPV_ARGS(&queueDevice))) || queueDevice != binding->device)
+        {
+            if (queueDevice) queueDevice->Release();
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        }
+        queueDevice->Release();
+        session->graphicsApi = GraphicsApi::D3D12;
+        session->device12 = binding->device;
+        session->queue12 = binding->queue;
+        session->device12->AddRef();
+        session->queue12->AddRef();
+    }
+    else if (bindingHeader->type == XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR &&
+             instance->vulkanEnabled)
+    {
+        const auto* binding =
+            reinterpret_cast<const XrGraphicsBindingVulkan2KHR*>(bindingHeader);
+        if (!binding->instance || !binding->physicalDevice || !binding->device)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        session->graphicsApi = GraphicsApi::Vulkan;
+        session->vkInstance = binding->instance;
+        session->vkPhysicalDevice = binding->physicalDevice;
+        session->vkDevice = binding->device;
+        if (!load_gpu_bridge(session.get()))
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        auto enumeratePhysicalDevices =
+            get_instance_proc<PFN_vkEnumeratePhysicalDevices>(
+                session.get(), "vkEnumeratePhysicalDevices");
+        auto getPhysicalProperties =
+            get_instance_proc<PFN_vkGetPhysicalDeviceProperties>(
+                session.get(), "vkGetPhysicalDeviceProperties");
+        if (!enumeratePhysicalDevices || !getPhysicalProperties)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        uint32_t physicalCount = 0;
+        if (enumeratePhysicalDevices(session->vkInstance, &physicalCount, nullptr) != VK_SUCCESS ||
+            !physicalCount)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        std::vector<VkPhysicalDevice> physicalDevices(physicalCount);
+        if (enumeratePhysicalDevices(session->vkInstance, &physicalCount,
+                                     physicalDevices.data()) != VK_SUCCESS)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        VkPhysicalDevice selectedPhysical = VK_NULL_HANDLE;
+        for (VkPhysicalDevice candidate : physicalDevices)
+        {
+            VkPhysicalDeviceProperties properties{};
+            getPhysicalProperties(candidate, &properties);
+            if (properties.apiVersion >= VK_API_VERSION_1_1 &&
+                properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
+            {
+                selectedPhysical = candidate;
+                break;
+            }
+        }
+        if (!selectedPhysical || selectedPhysical != session->vkPhysicalDevice)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+
+        auto getQueueProperties =
+            get_instance_proc<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(
+                session.get(), "vkGetPhysicalDeviceQueueFamilyProperties");
+        auto getQueue = get_device_proc<PFN_vkGetDeviceQueue>(
+            session.get(), "vkGetDeviceQueue");
+        if (!getQueueProperties || !getQueue)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        uint32_t queueCount = 0;
+        getQueueProperties(session->vkPhysicalDevice, &queueCount, nullptr);
+        if (!queueCount || binding->queueFamilyIndex >= queueCount)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        std::vector<VkQueueFamilyProperties> queueProperties(queueCount);
+        getQueueProperties(session->vkPhysicalDevice, &queueCount,
+                           queueProperties.data());
+        const auto& family = queueProperties[binding->queueFamilyIndex];
+        if (!(family.queueFlags & VK_QUEUE_GRAPHICS_BIT) ||
+            binding->queueIndex >= family.queueCount)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        session->vkQueueFamily = binding->queueFamilyIndex;
+        session->vkQueueIndex = binding->queueIndex;
+        getQueue(session->vkDevice, session->vkQueueFamily,
+                 session->vkQueueIndex, &session->vkQueue);
+        if (!session->vkQueue) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+
+        ApcvrGpuBridgeRequest query{};
+        query.operation = APCVR_GPU_BRIDGE_QUERY;
+        query.device = opaque_vulkan_handle(session->vkDevice);
+        session->vulkanGpuInteropAvailable =
+            call_gpu_bridge(session.get(), query) == 0 &&
+            (query.capabilities & (APCVR_GPU_BRIDGE_CAP_AHARDWAREBUFFER_VULKAN |
+                                   APCVR_GPU_BRIDGE_CAP_SYNC_FD |
+                                   APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE)) ==
+                (APCVR_GPU_BRIDGE_CAP_AHARDWAREBUFFER_VULKAN |
+                 APCVR_GPU_BRIDGE_CAP_SYNC_FD |
+                 APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE);
+    }
+    else
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+
     XrSession handle = session.release();
     instance->sessions.push_back(handle);
     handle->state = XR_SESSION_STATE_READY;
@@ -817,12 +1786,16 @@ XrResult XRAPI_CALL xrDestroySession(XrSession session)
 {
     if (!session) return XR_ERROR_HANDLE_INVALID;
     if (session->running) return XR_ERROR_SESSION_RUNNING;
+    release_gpu_resources(session);
     for (auto* swapchain : session->swapchains) release_swapchain(swapchain);
     for (auto* swapchain : session->swapchains) delete swapchain;
     session->swapchains.clear();
     session->actionSets.clear();
+    unload_gpu_bridge(session);
     if (session->context) session->context->Release();
     if (session->device) session->device->Release();
+    if (session->queue12) session->queue12->Release();
+    if (session->device12) session->device12->Release();
     auto& sessions = session->instance->sessions;
     sessions.erase(std::remove(sessions.begin(), sessions.end(), session), sessions.end());
     {
@@ -929,7 +1902,7 @@ XrResult XRAPI_CALL xrEndFrame(XrSession session, const XrFrameEndInfo* info)
     if (!session || !session->running) return XR_ERROR_SESSION_NOT_RUNNING;
     if (!info || info->type != XR_TYPE_FRAME_END_INFO ||
         !session->frameBegun) return XR_ERROR_CALL_ORDER_INVALID;
-    session->context->Flush();
+    if (session->context) session->context->Flush();
     bool projectionSubmitted = false;
     bool framePublished = true;
     if (info->layerCount && info->layers)
@@ -939,8 +1912,16 @@ XrResult XRAPI_CALL xrEndFrame(XrSession session, const XrFrameEndInfo* info)
             if (info->layers[i] && info->layers[i]->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION)
             {
                 projectionSubmitted = true;
-                framePublished = publish_projection(session,
-                    reinterpret_cast<const XrCompositionLayerProjection*>(info->layers[i]));
+                const auto* projection =
+                    reinterpret_cast<const XrCompositionLayerProjection*>(info->layers[i]);
+                if (session->graphicsApi == GraphicsApi::D3D11)
+                    framePublished = publish_projection_gpu(session, projection);
+                else if (session->graphicsApi == GraphicsApi::Vulkan)
+                    framePublished = publish_projection_gpu_vulkan(session, projection);
+                else
+                    framePublished = false;
+                if (!framePublished)
+                    framePublished = publish_projection(session, projection);
                 break;
             }
         }
@@ -1086,7 +2067,10 @@ XrResult XRAPI_CALL xrCreateSwapchain(
 {
     if (!session || !info || !output || info->type != XR_TYPE_SWAPCHAIN_CREATE_INFO)
         return XR_ERROR_VALIDATION_FAILURE;
-    if (info->format != DXGI_FORMAT_R8G8B8A8_UNORM)
+    if ((session->graphicsApi == GraphicsApi::Vulkan &&
+         info->format != VK_FORMAT_R8G8B8A8_UNORM) ||
+        (session->graphicsApi != GraphicsApi::Vulkan &&
+         info->format != DXGI_FORMAT_R8G8B8A8_UNORM))
         return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
     if (info->width < 2 || info->width > kMaxEyeDimension ||
         info->height < 2 || info->height > kMaxEyeDimension)
@@ -1104,26 +2088,168 @@ XrResult XRAPI_CALL xrCreateSwapchain(
     swapchain->width = info->width;
     swapchain->height = info->height;
     swapchain->arraySize = info->arraySize;
-    swapchain->format = static_cast<DXGI_FORMAT>(info->format);
+    if (session->graphicsApi != GraphicsApi::Vulkan)
+        swapchain->format = static_cast<DXGI_FORMAT>(info->format);
 
-    D3D11_TEXTURE2D_DESC desc{};
-    desc.Width = info->width;
-    desc.Height = info->height;
-    desc.MipLevels = info->mipCount;
-    desc.ArraySize = info->arraySize;
-    desc.Format = swapchain->format;
-    desc.SampleDesc.Count = info->sampleCount;
-    desc.Usage = D3D11_USAGE_DEFAULT;
-    desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    for (uint32_t i = 0; i < 3; ++i)
+    if (!(info->usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT))
+        return XR_ERROR_VALIDATION_FAILURE;
+
+    if (session->graphicsApi == GraphicsApi::Vulkan)
     {
-        ID3D11Texture2D* image = nullptr;
-        if (FAILED(session->device->CreateTexture2D(&desc, nullptr, &image)))
-        {
-            release_swapchain(swapchain.get());
+        if (!(info->usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT))
+            return XR_ERROR_VALIDATION_FAILURE;
+        auto createImage = get_device_proc<PFN_vkCreateImage>(
+            session, "vkCreateImage");
+        auto getRequirements = get_device_proc<PFN_vkGetImageMemoryRequirements>(
+            session, "vkGetImageMemoryRequirements");
+        auto allocateMemory = get_device_proc<PFN_vkAllocateMemory>(
+            session, "vkAllocateMemory");
+        auto bindMemory = get_device_proc<PFN_vkBindImageMemory>(
+            session, "vkBindImageMemory");
+        auto getMemoryProperties =
+            get_instance_proc<PFN_vkGetPhysicalDeviceMemoryProperties>(
+                session, "vkGetPhysicalDeviceMemoryProperties");
+        if (!createImage || !getRequirements || !allocateMemory ||
+            !bindMemory || !getMemoryProperties)
             return XR_ERROR_RUNTIME_FAILURE;
+
+        VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                  VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        if (info->usageFlags & XR_SWAPCHAIN_USAGE_SAMPLED_BIT)
+            usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (info->usageFlags & XR_SWAPCHAIN_USAGE_UNORDERED_ACCESS_BIT)
+            usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        if (info->usageFlags & XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT)
+            usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+
+        VkPhysicalDeviceMemoryProperties memoryProperties{};
+        getMemoryProperties(session->vkPhysicalDevice, &memoryProperties);
+        for (uint32_t i = 0; i < 3; ++i)
+        {
+            VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            imageInfo.imageType = VK_IMAGE_TYPE_2D;
+            if (info->usageFlags & XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT)
+                imageInfo.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+            imageInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+            imageInfo.extent = {info->width, info->height, 1};
+            imageInfo.mipLevels = info->mipCount;
+            imageInfo.arrayLayers = info->arraySize;
+            imageInfo.samples = static_cast<VkSampleCountFlagBits>(info->sampleCount);
+            imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+            imageInfo.usage = usage;
+            imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+            imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+            VkImage image = VK_NULL_HANDLE;
+            if (createImage(session->vkDevice, &imageInfo, nullptr, &image) != VK_SUCCESS)
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            swapchain->vkImages.push_back(image);
+
+            VkMemoryRequirements requirements{};
+            getRequirements(session->vkDevice, image, &requirements);
+            uint32_t memoryType = UINT32_MAX;
+            for (uint32_t m = 0; m < memoryProperties.memoryTypeCount; ++m)
+            {
+                if ((requirements.memoryTypeBits & (1u << m)) &&
+                    (memoryProperties.memoryTypes[m].propertyFlags &
+                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+                {
+                    memoryType = m;
+                    break;
+                }
+            }
+            if (memoryType == UINT32_MAX)
+            {
+                for (uint32_t m = 0; m < memoryProperties.memoryTypeCount; ++m)
+                    if (requirements.memoryTypeBits & (1u << m)) {
+                        memoryType = m;
+                        break;
+                    }
+            }
+            if (memoryType == UINT32_MAX)
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+            allocation.allocationSize = requirements.size;
+            allocation.memoryTypeIndex = memoryType;
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+            if (allocateMemory(session->vkDevice, &allocation, nullptr, &memory) != VK_SUCCESS)
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            swapchain->vkMemory.push_back(memory);
+            if (bindMemory(session->vkDevice, image, memory, 0) != VK_SUCCESS)
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            swapchain->vkImageInitialized.push_back(false);
         }
-        swapchain->images.push_back(image);
+    }
+    else if (session->graphicsApi == GraphicsApi::D3D12)
+    {
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        desc.Width = info->width;
+        desc.Height = info->height;
+        desc.DepthOrArraySize = static_cast<UINT16>(info->arraySize);
+        desc.MipLevels = static_cast<UINT16>(info->mipCount);
+        desc.Format = static_cast<DXGI_FORMAT>(info->format);
+        desc.SampleDesc.Count = info->sampleCount;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        if (!(info->usageFlags & XR_SWAPCHAIN_USAGE_SAMPLED_BIT))
+            desc.Flags |= D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
+        if (info->usageFlags & XR_SWAPCHAIN_USAGE_UNORDERED_ACCESS_BIT)
+            desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        heap.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
+        heap.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
+        heap.CreationNodeMask = 1;
+        heap.VisibleNodeMask = 1;
+        for (uint32_t i = 0; i < 3; ++i)
+        {
+            ID3D12Resource* image = nullptr;
+            if (FAILED(session->device12->CreateCommittedResource(
+                    &heap, D3D12_HEAP_FLAG_NONE, &desc,
+                    D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr,
+                    IID_PPV_ARGS(&image))))
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            swapchain->images12.push_back(image);
+        }
+    }
+    else
+    {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = info->width;
+        desc.Height = info->height;
+        desc.MipLevels = info->mipCount;
+        desc.ArraySize = info->arraySize;
+        desc.Format = swapchain->format;
+        desc.SampleDesc.Count = info->sampleCount;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        for (uint32_t i = 0; i < 3; ++i)
+        {
+            ID3D11Texture2D* image = nullptr;
+            if (FAILED(session->device->CreateTexture2D(&desc, nullptr, &image)))
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            swapchain->images.push_back(image);
+        }
     }
     XrSwapchain handle = swapchain.release();
     session->swapchains.push_back(handle);
@@ -1145,8 +2271,10 @@ XrResult XRAPI_CALL xrEnumerateSwapchainFormats(
     XrSession session, uint32_t capacity, uint32_t* count, int64_t* formats)
 {
     if (!session) return XR_ERROR_HANDLE_INVALID;
-    return enumerate_values(capacity, count, formats,
-        std::vector<int64_t>{static_cast<int64_t>(DXGI_FORMAT_R8G8B8A8_UNORM)});
+    const int64_t format = session->graphicsApi == GraphicsApi::Vulkan
+        ? static_cast<int64_t>(VK_FORMAT_R8G8B8A8_UNORM)
+        : static_cast<int64_t>(DXGI_FORMAT_R8G8B8A8_UNORM);
+    return enumerate_values(capacity, count, formats, std::vector<int64_t>{format});
 }
 
 XrResult XRAPI_CALL xrEnumerateSwapchainImages(
@@ -1154,18 +2282,121 @@ XrResult XRAPI_CALL xrEnumerateSwapchainImages(
     XrSwapchainImageBaseHeader* images)
 {
     if (!swapchain || !count) return XR_ERROR_VALIDATION_FAILURE;
-    *count = static_cast<uint32_t>(swapchain->images.size());
+    const uint32_t imageCount =
+        swapchain->session->graphicsApi == GraphicsApi::Vulkan
+            ? static_cast<uint32_t>(swapchain->vkImages.size())
+            : swapchain->session->graphicsApi == GraphicsApi::D3D12
+                ? static_cast<uint32_t>(swapchain->images12.size())
+                : static_cast<uint32_t>(swapchain->images.size());
+    *count = imageCount;
     if (!capacity) return XR_SUCCESS;
-    if (capacity < swapchain->images.size()) return XR_ERROR_SIZE_INSUFFICIENT;
+    if (capacity < imageCount) return XR_ERROR_SIZE_INSUFFICIENT;
     if (!images) return XR_ERROR_VALIDATION_FAILURE;
-    auto* d3dImages = reinterpret_cast<XrSwapchainImageD3D11KHR*>(images);
-    for (uint32_t i = 0; i < *count; ++i)
+    if (swapchain->session->graphicsApi == GraphicsApi::Vulkan)
     {
-        if (d3dImages[i].type != XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR)
-            return XR_ERROR_VALIDATION_FAILURE;
-        d3dImages[i].texture = swapchain->images[i];
+        auto* vkImages = reinterpret_cast<XrSwapchainImageVulkan2KHR*>(images);
+        for (uint32_t i = 0; i < imageCount; ++i)
+        {
+            if (vkImages[i].type != XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR)
+                return XR_ERROR_VALIDATION_FAILURE;
+            vkImages[i].image = swapchain->vkImages[i];
+        }
+    }
+    else if (swapchain->session->graphicsApi == GraphicsApi::D3D12)
+    {
+        auto* d3dImages = reinterpret_cast<XrSwapchainImageD3D12KHR*>(images);
+        for (uint32_t i = 0; i < imageCount; ++i)
+        {
+            if (d3dImages[i].type != XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR)
+                return XR_ERROR_VALIDATION_FAILURE;
+            d3dImages[i].texture = swapchain->images12[i];
+        }
+    }
+    else
+    {
+        auto* d3dImages = reinterpret_cast<XrSwapchainImageD3D11KHR*>(images);
+        for (uint32_t i = 0; i < imageCount; ++i)
+        {
+            if (d3dImages[i].type != XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR)
+                return XR_ERROR_VALIDATION_FAILURE;
+            d3dImages[i].texture = swapchain->images[i];
+        }
     }
     return XR_SUCCESS;
+}
+
+bool initialize_vk_swapchain_image(XrSwapchain swapchain, uint32_t imageIndex)
+{
+    if (!swapchain || !swapchain->session ||
+        swapchain->session->graphicsApi != GraphicsApi::Vulkan ||
+        imageIndex >= swapchain->vkImages.size() ||
+        imageIndex >= swapchain->vkImageInitialized.size())
+        return false;
+    if (swapchain->vkImageInitialized[imageIndex]) return true;
+
+    XrSession session = swapchain->session;
+    auto createPool = get_device_proc<PFN_vkCreateCommandPool>(session, "vkCreateCommandPool");
+    auto destroyPool = get_device_proc<PFN_vkDestroyCommandPool>(session, "vkDestroyCommandPool");
+    auto allocate = get_device_proc<PFN_vkAllocateCommandBuffers>(session, "vkAllocateCommandBuffers");
+    auto begin = get_device_proc<PFN_vkBeginCommandBuffer>(session, "vkBeginCommandBuffer");
+    auto end = get_device_proc<PFN_vkEndCommandBuffer>(session, "vkEndCommandBuffer");
+    auto barrier = get_device_proc<PFN_vkCmdPipelineBarrier>(session, "vkCmdPipelineBarrier");
+    auto submit = get_device_proc<PFN_vkQueueSubmit>(session, "vkQueueSubmit");
+    auto waitIdle = get_device_proc<PFN_vkQueueWaitIdle>(session, "vkQueueWaitIdle");
+    if (!createPool || !destroyPool || !allocate || !begin || !end ||
+        !barrier || !submit || !waitIdle)
+        return false;
+
+    VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    poolInfo.queueFamilyIndex = session->vkQueueFamily;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    if (createPool(session->vkDevice, &poolInfo, nullptr, &pool) != VK_SUCCESS)
+        return false;
+
+    VkCommandBufferAllocateInfo allocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    allocation.commandPool = pool;
+    allocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocation.commandBufferCount = 1;
+    VkCommandBuffer command = VK_NULL_HANDLE;
+    bool success = false;
+    if (allocate(session->vkDevice, &allocation, &command) == VK_SUCCESS)
+    {
+        VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (begin(command, &beginInfo) == VK_SUCCESS)
+        {
+            VkImageMemoryBarrier imageBarrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            imageBarrier.srcAccessMask = 0;
+            imageBarrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+                                         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            imageBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            imageBarrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            imageBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            imageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            imageBarrier.image = swapchain->vkImages[imageIndex];
+            imageBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            imageBarrier.subresourceRange.baseMipLevel = 0;
+            imageBarrier.subresourceRange.levelCount = 1;
+            imageBarrier.subresourceRange.baseArrayLayer = 0;
+            imageBarrier.subresourceRange.layerCount = swapchain->arraySize;
+            barrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0,
+                    0, nullptr, 0, nullptr, 1, &imageBarrier);
+            if (end(command) == VK_SUCCESS)
+            {
+                VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                submitInfo.commandBufferCount = 1;
+                submitInfo.pCommandBuffers = &command;
+                if (submit(session->vkQueue, 1, &submitInfo, VK_NULL_HANDLE) == VK_SUCCESS &&
+                    waitIdle(session->vkQueue) == VK_SUCCESS)
+                    success = true;
+            }
+        }
+    }
+    destroyPool(session->vkDevice, pool, nullptr);
+    if (success) swapchain->vkImageInitialized[imageIndex] = true;
+    return success;
 }
 
 XrResult XRAPI_CALL xrAcquireSwapchainImage(
@@ -1174,8 +2405,19 @@ XrResult XRAPI_CALL xrAcquireSwapchainImage(
     if (!swapchain || !info || !index || info->type != XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO)
         return XR_ERROR_VALIDATION_FAILURE;
     if (swapchain->acquiredImage != UINT32_MAX) return XR_ERROR_CALL_ORDER_INVALID;
+    const uint32_t imageCount =
+        swapchain->session->graphicsApi == GraphicsApi::Vulkan
+            ? static_cast<uint32_t>(swapchain->vkImages.size())
+            : swapchain->session->graphicsApi == GraphicsApi::D3D12
+                ? static_cast<uint32_t>(swapchain->images12.size())
+                : static_cast<uint32_t>(swapchain->images.size());
+    if (!imageCount) return XR_ERROR_RUNTIME_FAILURE;
+    const uint32_t nextImage = swapchain->nextImage++ % imageCount;
+    if (swapchain->session->graphicsApi == GraphicsApi::Vulkan &&
+        !initialize_vk_swapchain_image(swapchain, nextImage))
+        return XR_ERROR_RUNTIME_FAILURE;
     swapchain->lastReleasedImage = UINT32_MAX;
-    swapchain->acquiredImage = swapchain->nextImage++ % static_cast<uint32_t>(swapchain->images.size());
+    swapchain->acquiredImage = nextImage;
     *index = swapchain->acquiredImage;
     return XR_SUCCESS;
 }
@@ -1559,6 +2801,11 @@ const std::unordered_map<std::string, PFN_xrVoidFunction> g_functions = {
     XR_ENTRY(xrApplyHapticFeedback),
     XR_ENTRY(xrStopHapticFeedback),
     XR_ENTRY(xrGetD3D11GraphicsRequirementsKHR),
+    XR_ENTRY(xrGetD3D12GraphicsRequirementsKHR),
+    XR_ENTRY(xrCreateVulkanInstanceKHR),
+    XR_ENTRY(xrCreateVulkanDeviceKHR),
+    XR_ENTRY(xrGetVulkanGraphicsDevice2KHR),
+    XR_ENTRY(xrGetVulkanGraphicsRequirements2KHR),
     XR_ENTRY(xrResultToString),
     XR_ENTRY(xrStructureTypeToString)
 };
