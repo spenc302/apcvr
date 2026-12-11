@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "wine/debug.h"
 #include "apcvr_wine_gpu_broker.h"
@@ -30,6 +31,14 @@ static pthread_mutex_t broker_lock = PTHREAD_MUTEX_INITIALIZER;
 static void *broker_library;
 static ApcvrGpuBrokerClient *broker_client;
 static unsigned int broker_users;
+
+struct apcvr_frame_target {
+    uint64_t buffer_id;
+    VkDevice device;
+    ApcvrVulkanHardwareBuffer *imported;
+    struct apcvr_frame_target *next;
+};
+static struct apcvr_frame_target *frame_targets;
 
 static connect_fn broker_connect;
 static disconnect_fn broker_disconnect;
@@ -241,6 +250,146 @@ int apcvr_wine_gpu_broker_wait_buffer(uint64_t buffer_id)
     pthread_mutex_lock(&broker_lock);
     result = broker_client && broker_wait
         ? broker_wait(broker_client, buffer_id) : -ENOTCONN;
+    pthread_mutex_unlock(&broker_lock);
+    return result;
+}
+
+int apcvr_wine_gpu_broker_ready(void)
+{
+    int ready;
+    pthread_mutex_lock(&broker_lock);
+    ready = broker_client != NULL;
+    pthread_mutex_unlock(&broker_lock);
+    return ready;
+}
+
+int apcvr_wine_gpu_broker_allocate_target(
+    VkPhysicalDevice physical_device, VkDevice device,
+    uint32_t eye_width, uint32_t height,
+    uint64_t *buffer_id, VkImage *out_image)
+{
+    struct apcvr_frame_target *target;
+    AHardwareBuffer *hardware_buffer = NULL;
+    uint64_t allocated_id = 0;
+    VkImage image = VK_NULL_HANDLE;
+    int result;
+
+    if (!physical_device || !device || !eye_width || !height ||
+        eye_width > UINT32_MAX / 2 || !buffer_id || !out_image)
+        return -EINVAL;
+
+    target = calloc(1, sizeof(*target));
+    if (!target) return -ENOMEM;
+
+    pthread_mutex_lock(&broker_lock);
+    if (!broker_client || !broker_allocate || !broker_import_vulkan ||
+        !broker_vulkan_image || !broker_destroy_vulkan || !broker_release)
+    {
+        result = -ENOTCONN;
+        goto done;
+    }
+
+    result = broker_allocate(broker_client, eye_width * 2, height,
+                             &allocated_id, &hardware_buffer);
+    if (result) goto done;
+
+    target->imported = broker_import_vulkan(
+        physical_device, device, hardware_buffer,
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT);
+    AHardwareBuffer_release(hardware_buffer);
+    hardware_buffer = NULL;
+    if (!target->imported)
+    {
+        broker_release(broker_client, allocated_id);
+        result = -ENOTSUP;
+        goto done;
+    }
+
+    image = broker_vulkan_image(target->imported);
+    if (image == VK_NULL_HANDLE)
+    {
+        broker_destroy_vulkan(device, target->imported);
+        target->imported = NULL;
+        broker_release(broker_client, allocated_id);
+        result = -EIO;
+        goto done;
+    }
+
+    target->buffer_id = allocated_id;
+    target->device = device;
+    target->next = frame_targets;
+    frame_targets = target;
+    *buffer_id = allocated_id;
+    *out_image = image;
+    target = NULL;
+    result = 0;
+
+done:
+    if (hardware_buffer) AHardwareBuffer_release(hardware_buffer);
+    pthread_mutex_unlock(&broker_lock);
+    free(target);
+    return result;
+}
+
+int apcvr_wine_gpu_broker_publish_semaphore(
+    uint64_t buffer_id, uint64_t frame_id,
+    VkDevice device, VkSemaphore semaphore)
+{
+    struct apcvr_frame_target *target;
+    int fence_fd = -1;
+    VkResult vk_result;
+    int result = -ENOENT;
+
+    if (!buffer_id || !device || !semaphore) return -EINVAL;
+    pthread_mutex_lock(&broker_lock);
+    for (target = frame_targets; target; target = target->next)
+        if (target->buffer_id == buffer_id) break;
+    if (!target || target->device != device || !broker_client ||
+        !broker_export_sync_fd || !broker_publish)
+        goto done;
+
+    vk_result = broker_export_sync_fd(device, semaphore, &fence_fd);
+    if (vk_result != VK_SUCCESS)
+    {
+        result = -EIO;
+        goto done;
+    }
+    result = broker_publish(broker_client, buffer_id, frame_id, fence_fd);
+    close(fence_fd);
+done:
+    pthread_mutex_unlock(&broker_lock);
+    return result;
+}
+
+int apcvr_wine_gpu_broker_release_target(uint64_t buffer_id)
+{
+    struct apcvr_frame_target **cursor, *target;
+    int result;
+
+    if (!buffer_id) return -EINVAL;
+    pthread_mutex_lock(&broker_lock);
+    for (cursor = &frame_targets; *cursor; cursor = &(*cursor)->next)
+        if ((*cursor)->buffer_id == buffer_id) break;
+    target = *cursor;
+    if (!target || !broker_client)
+    {
+        result = -ENOENT;
+        goto done;
+    }
+
+    result = broker_wait(broker_client, buffer_id);
+    if (result) goto done;
+
+    if (broker_destroy_vulkan && target->imported)
+        broker_destroy_vulkan(target->device, target->imported);
+    target->imported = NULL;
+    result = broker_release(broker_client, buffer_id);
+    if (!result)
+    {
+        *cursor = target->next;
+        free(target);
+    }
+done:
     pthread_mutex_unlock(&broker_lock);
     return result;
 }
