@@ -652,6 +652,160 @@ bool create_exportable_producer_semaphore(XrSession session, GpuFrameSlot& slot)
 
 #include "gpu_frame_producer.inc"
 
+bool copy_eye_d3d12(
+    XrSwapchain swapchain, uint32_t arrayIndex, const XrRect2Di& rect,
+    uint8_t* destination, uint32_t destinationWidth,
+    uint32_t destinationHeight, uint32_t xOffset)
+{
+    if (!swapchain || !swapchain->session ||
+        swapchain->session->graphicsApi != GraphicsApi::D3D12 ||
+        arrayIndex >= swapchain->arraySize ||
+        swapchain->lastReleasedImage >= swapchain->images12.size() ||
+        !destination || rect.offset.x < 0 || rect.offset.y < 0 ||
+        rect.extent.width <= 0 || rect.extent.height <= 0)
+        return false;
+
+    const uint32_t width = static_cast<uint32_t>(rect.extent.width);
+    const uint32_t height = static_cast<uint32_t>(rect.extent.height);
+    if (destinationHeight != height || xOffset + width > destinationWidth)
+        return false;
+
+    ID3D12Resource* source = swapchain->images12[swapchain->lastReleasedImage];
+    const D3D12_RESOURCE_DESC sourceDesc = source->GetDesc();
+    if (sourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+        sourceDesc.Format != DXGI_FORMAT_R8G8B8A8_UNORM ||
+        sourceDesc.SampleDesc.Count != 1 ||
+        static_cast<uint64_t>(rect.offset.x) + width > sourceDesc.Width ||
+        static_cast<uint64_t>(rect.offset.y) + height > sourceDesc.Height)
+        return false;
+
+    const UINT subresource = D3D12CalcSubresource(
+        0, arrayIndex, 0, sourceDesc.MipLevels, sourceDesc.DepthOrArraySize);
+    D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+    UINT rows = 0;
+    UINT64 rowBytes = 0;
+    UINT64 totalBytes = 0;
+    swapchain->session->device12->GetCopyableFootprints(
+        &sourceDesc, subresource, 1, 0, &footprint, &rows, &rowBytes, &totalBytes);
+    if (!totalBytes || rows < sourceDesc.Height ||
+        footprint.Footprint.RowPitch < sourceDesc.Width * 4 ||
+        rowBytes < sourceDesc.Width * 4)
+        return false;
+
+    D3D12_HEAP_PROPERTIES readbackHeap{};
+    readbackHeap.Type = D3D12_HEAP_TYPE_READBACK;
+    readbackHeap.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
+    readbackHeap.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
+    readbackHeap.CreationNodeMask = 1;
+    readbackHeap.VisibleNodeMask = 1;
+    D3D12_RESOURCE_DESC readbackDesc{};
+    readbackDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+    readbackDesc.Width = totalBytes;
+    readbackDesc.Height = 1;
+    readbackDesc.DepthOrArraySize = 1;
+    readbackDesc.MipLevels = 1;
+    readbackDesc.SampleDesc.Count = 1;
+    readbackDesc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+
+    ID3D12Resource* readback = nullptr;
+    ID3D12CommandAllocator* allocator = nullptr;
+    ID3D12GraphicsCommandList* commands = nullptr;
+    ID3D12Fence* fence = nullptr;
+    HANDLE completionEvent = nullptr;
+    bool success = false;
+
+    if (FAILED(swapchain->session->device12->CreateCommittedResource(
+            &readbackHeap, D3D12_HEAP_FLAG_NONE, &readbackDesc,
+            D3D12_RESOURCE_STATE_COPY_DEST, nullptr,
+            IID_PPV_ARGS(&readback))))
+        goto cleanup;
+    if (FAILED(swapchain->session->device12->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))))
+        goto cleanup;
+    if (FAILED(swapchain->session->device12->CreateCommandList(
+            0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator, nullptr,
+            IID_PPV_ARGS(&commands))))
+        goto cleanup;
+
+    {
+        D3D12_RESOURCE_BARRIER toCopy{};
+        toCopy.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        toCopy.Transition.pResource = source;
+        toCopy.Transition.Subresource = subresource;
+        toCopy.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        toCopy.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        commands->ResourceBarrier(1, &toCopy);
+
+        D3D12_TEXTURE_COPY_LOCATION sourceLocation{};
+        sourceLocation.pResource = source;
+        sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        sourceLocation.SubresourceIndex = subresource;
+        D3D12_TEXTURE_COPY_LOCATION destinationLocation{};
+        destinationLocation.pResource = readback;
+        destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        destinationLocation.PlacedFootprint = footprint;
+        commands->CopyTextureRegion(
+            &destinationLocation, 0, 0, 0, &sourceLocation, nullptr);
+
+        D3D12_RESOURCE_BARRIER toRender{};
+        toRender.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        toRender.Transition.pResource = source;
+        toRender.Transition.Subresource = subresource;
+        toRender.Transition.StateBefore = D3D12_RESOURCE_STATE_COPY_SOURCE;
+        toRender.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        commands->ResourceBarrier(1, &toRender);
+    }
+
+    if (FAILED(commands->Close())) goto cleanup;
+    if (FAILED(swapchain->session->device12->CreateFence(
+            0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
+        goto cleanup;
+    completionEvent = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+    if (!completionEvent) goto cleanup;
+
+    {
+        ID3D12CommandList* submitted[] = {commands};
+        swapchain->session->queue12->ExecuteCommandLists(1, submitted);
+        if (FAILED(swapchain->session->queue12->Signal(fence, 1)) ||
+            FAILED(fence->SetEventOnCompletion(1, completionEvent)))
+            goto cleanup;
+        if (WaitForSingleObject(completionEvent, INFINITE) != WAIT_OBJECT_0)
+            goto cleanup;
+    }
+
+    {
+        D3D12_RANGE readRange{0, static_cast<SIZE_T>(totalBytes)};
+        void* mapped = nullptr;
+        if (SUCCEEDED(readback->Map(0, &readRange, &mapped)) && mapped)
+        {
+            const auto* bytes = static_cast<const uint8_t*>(mapped);
+            const size_t rowPitch = footprint.Footprint.RowPitch;
+            for (uint32_t y = 0; y < height; ++y)
+            {
+                const uint8_t* sourceRow = bytes + footprint.Offset +
+                    (static_cast<size_t>(rect.offset.y) + y) * rowPitch +
+                    static_cast<size_t>(rect.offset.x) * 4;
+                uint8_t* destinationRow = destination +
+                    static_cast<size_t>(y) * destinationWidth * 4 +
+                    static_cast<size_t>(xOffset) * 4;
+                std::memcpy(destinationRow, sourceRow,
+                            static_cast<size_t>(width) * 4);
+            }
+            D3D12_RANGE writtenRange{0, 0};
+            readback->Unmap(0, &writtenRange);
+            success = true;
+        }
+    }
+
+cleanup:
+    if (completionEvent) CloseHandle(completionEvent);
+    if (fence) fence->Release();
+    if (commands) commands->Release();
+    if (allocator) allocator->Release();
+    if (readback) readback->Release();
+    return success;
+}
+
 bool publish_projection(XrSession session, const XrCompositionLayerProjection* projection)
 {
     if (!session || !projection || projection->viewCount < 2 || !projection->views ||
@@ -680,10 +834,12 @@ bool publish_projection(XrSession session, const XrCompositionLayerProjection* p
     uint8_t* pixels = g_frameMemory + sizeof(SharedFrameHeader);
     InterlockedIncrement(&header->sequence); /* odd: write in progress */
     std::memset(pixels, 0, bytes);
-    if (!copy_eye(left.subImage.swapchain, left.subImage.imageArrayIndex,
-                  left.subImage.imageRect, pixels, width, height, 0) ||
-        !copy_eye(right.subImage.swapchain, right.subImage.imageArrayIndex,
-                  right.subImage.imageRect, pixels, width, height, eyeWidth))
+    const auto copyEye = session->graphicsApi == GraphicsApi::D3D12
+        ? copy_eye_d3d12 : copy_eye;
+    if (!copyEye(left.subImage.swapchain, left.subImage.imageArrayIndex,
+                 left.subImage.imageRect, pixels, width, height, 0) ||
+        !copyEye(right.subImage.swapchain, right.subImage.imageArrayIndex,
+                 right.subImage.imageRect, pixels, width, height, eyeWidth))
     {
         InterlockedIncrement(&header->sequence);
         return false;
