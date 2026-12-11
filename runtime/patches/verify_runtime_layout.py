@@ -160,7 +160,7 @@ for label, fragment in (
     ("wine_broker_source", "apcvr_wine_gpu_broker_try_wait_buffer"),
     ("wine_broker_source", "apcvr_wine_gpu_broker_release_device_targets"),
     ("wine_broker_header", "apcvr_wine_gpu_broker_release_device_targets"),
-    ("wine_gpu_broker_patch", "device->obj.host.device"),
+    ("wine_broker_patch", "device->obj.host.device"),
     ("wine_gpu_bridge_patch", "APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE"),
     ("wine_gpu_bridge_patch", "APCVR_GPU_BRIDGE_TRY_WAIT"),
     ("wine_gpu_bridge_patch", "UNIX_CALL(apcvr_gpu_broker_call"),
