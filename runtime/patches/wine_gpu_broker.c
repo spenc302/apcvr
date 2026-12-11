@@ -22,6 +22,7 @@ typedef int (*allocate_fn)(
     ApcvrGpuBrokerClient *, uint32_t, uint32_t, uint64_t *, AHardwareBuffer **);
 typedef int (*publish_fn)(ApcvrGpuBrokerClient *, uint64_t, uint64_t, int);
 typedef int (*wait_fn)(ApcvrGpuBrokerClient *, uint64_t);
+typedef int (*try_wait_fn)(ApcvrGpuBrokerClient *, uint64_t);
 typedef int (*release_fn)(ApcvrGpuBrokerClient *, uint64_t);
 typedef ApcvrVulkanHardwareBuffer *(*import_vulkan_fn)(
     VkPhysicalDevice, VkDevice, AHardwareBuffer *, VkImageUsageFlags);
@@ -50,6 +51,7 @@ static disconnect_fn broker_disconnect;
 static allocate_fn broker_allocate;
 static publish_fn broker_publish;
 static wait_fn broker_wait;
+static try_wait_fn broker_try_wait;
 static release_fn broker_release;
 static import_vulkan_fn broker_import_vulkan;
 static vulkan_image_fn broker_vulkan_image;
@@ -68,7 +70,7 @@ static import_sync_fd_fn broker_import_sync_fd;
 #define CLEAR_BROKER_SYMBOLS() do { \
     broker_connect = NULL; broker_disconnect = NULL; \
     broker_allocate = NULL; broker_publish = NULL; \
-    broker_wait = NULL; broker_release = NULL; \
+    broker_wait = NULL; broker_try_wait = NULL; broker_release = NULL; \
     broker_import_vulkan = NULL; broker_vulkan_image = NULL; \
     broker_destroy_vulkan = NULL; broker_create_sync_semaphore = NULL; \
     broker_export_sync_fd = NULL; broker_import_sync_fd = NULL; \
@@ -107,6 +109,7 @@ int apcvr_wine_gpu_broker_init(void)
     LOAD_BROKER_SYMBOL(broker_allocate, "apcvr_gpu_broker_allocate_rgba8");
     LOAD_BROKER_SYMBOL(broker_publish, "apcvr_gpu_broker_publish_frame");
     LOAD_BROKER_SYMBOL(broker_wait, "apcvr_gpu_broker_wait_buffer");
+    LOAD_BROKER_SYMBOL(broker_try_wait, "apcvr_gpu_broker_try_wait_buffer");
     LOAD_BROKER_SYMBOL(broker_release, "apcvr_gpu_broker_release_buffer");
     LOAD_BROKER_SYMBOL(broker_import_vulkan,
         "apcvr_import_hardware_buffer_to_vulkan");
