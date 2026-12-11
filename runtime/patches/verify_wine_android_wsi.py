@@ -126,8 +126,11 @@ require("wine_gpu_bridge_spec", [
 require("openxr_provider", [
     "IID_IDXGIVkInteropDevice1", "GetVulkanHandles",
     "GetSubmissionQueue1", "publish_projection_gpu", "APCVR_GPU_BRIDGE_ALLOCATE_RGBA8",
-    "publish_projection(session, projection)", "XR_KHR_D3D12_ENABLE_EXTENSION_NAME",
-    "xrGetD3D12GraphicsRequirementsKHR", "copy_eye_d3d12",
+    "publish_projection(session, projection)", "XR_KHR_D3D12_ENABLE_EXTENSION_NAME", "XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME",
+    "xrGetD3D12GraphicsRequirementsKHR", "xrCreateVulkanInstanceKHR",
+    "xrCreateVulkanDeviceKHR", "xrGetVulkanGraphicsDevice2KHR",
+    "xrGetVulkanGraphicsRequirements2KHR", "copy_eye_d3d12", "copy_eye_vulkan",
+    "publish_projection_gpu_vulkan",
     "release_gpu_resources(session)",
 ], "OpenXR D3D11 session Vulkan interop and fallback")
 require("openxr_gpu_producer", [
@@ -192,4 +195,4 @@ if "ANativeWindow" in src["bridge"]:
     raise SystemExit("Host JNI bridge must not export a process-local ANativeWindow to Wine.")
 
 print("Wine Vulkan broker ABI exposes AHardwareBuffer imports and Vulkan sync-file semaphore helpers.")
-print("The D3D11 DXVK eye-image producer is source-integrated; D3D12/Vulkan bindings and device validation remain outstanding.")
+print("D3D11 GPU-direct, D3D12 readback, and Vulkan 2 GPU-direct OpenXR source paths are integrated; device validation remains outstanding.")
