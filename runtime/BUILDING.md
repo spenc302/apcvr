@@ -68,10 +68,13 @@ machine type, and stages the DLL plus runtime manifest under
 requires this stage and includes the provider and SDK license.
 
 The runtime manifest is copied into the Wine prefix beside the DLL and
-registered as the active Windows OpenXR runtime. The first implementation
-advertises `XR_KHR_D3D11_enable`, creates D3D11 stereo swapchains, and uses
-CPU readback into a shared RGBA frame file consumed by the Android EGL
-encoder renderer. D3D12/Vulkan bindings and GPU interop are not implemented.
+registered as the active Windows OpenXR runtime. The provider advertises `XR_KHR_D3D11_enable` and creates D3D11 stereo
+swapchains. Its GPU-direct path queries DXVK interop for the released Vulkan
+eye images, records a side-by-side copy into broker-owned AHardwareBuffer
+images, and publishes an exportable sync-file fence through Wine's PE-to-Unix
+bridge. The APCX CPU readback path remains available when interop, format,
+external-memory, or synchronization requirements are not met. D3D12/Vulkan
+OpenXR graphics bindings remain unimplemented.
 No provider build or runtime validation has been performed yet.
 
 ## Glibc reference build (not the Android target)
