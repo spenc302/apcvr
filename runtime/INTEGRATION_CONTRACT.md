@@ -50,7 +50,8 @@ environment.
 ## Graphics and headset path
 
 The current game-facing Windows OpenXR provider is an ARM64EC DLL and
-advertises `XR_KHR_D3D11_enable`. The current production path remains:
+advertises `XR_KHR_D3D11_enable`, `XR_KHR_D3D12_enable`, and
+`XR_KHR_vulkan_enable2`. These are experimental source paths, not device-validated production support:
 
 1. Game D3D11 calls enter the Wine-loaded ARM64EC graphics DLLs.
 2. The phone-side OpenXR provider creates D3D11 stereo swapchains.
@@ -60,20 +61,21 @@ advertises `XR_KHR_D3D11_enable`. The current production path remains:
 5. Encoded video is transported to the Quest client, which composes the two
    halves into its eye swapchains.
 
-This is the source design, not a claim of successful device execution. The
-provider remains D3D11-only. It now attempts a GPU-direct D3D11-to-Vulkan copy
-through DXVK interop and the Wine broker bridge, with CPU readback retained as
-the compatibility fallback.
+This is the source design, not a claim of successful device execution. D3D11
+attempts a GPU-direct DXVK-to-Vulkan copy through the Wine broker bridge, with
+APCX CPU readback fallback. D3D12 creates D3D12 swapchain resources and uses a
+queue-fenced CPU readback path. Vulkan 2 creates Vulkan swapchain images and
+uses a Vulkan queue copy into the broker AHardwareBuffer ring, with a staging
+readback fallback.
 
 ## OpenXR swapchain producer boundary (source inspection)
 
-The provider currently creates three D3D11 textures per OpenXR swapchain in
-`xrCreateSwapchain`, returns those textures through
-`xrEnumerateSwapchainImages`, records the released image index in
-`xrReleaseSwapchainImage`, and consumes the projection sub-images in
-`xrEndFrame`. Its existing `copy_eye` path creates D3D11 staging textures,
-maps them for CPU reads, and writes the side-by-side APCX frame. This remains
-the compatibility path.
+The provider creates three swapchain images per graphics binding: D3D11
+textures, D3D12 render-target resources, or Vulkan images with device-local
+memory. It returns the matching OpenXR image structure and records the released
+image index. D3D11 retains its staging-texture APCX fallback; D3D12 uses a
+queue-fenced readback buffer; Vulkan uses a host-visible staging buffer. These
+are compatibility paths when GPU-direct publication is unavailable.
 
 The GPU producer operates on those exact released OpenXR eye textures, not on
 a desktop/window mirror. The provider queries DXVK's Vulkan interop surface
@@ -200,7 +202,7 @@ holds the lifetime lock while invoking the resolved function, so instance
 shutdown cannot disconnect the client or unload the ELF library underneath an
 in-flight graphics call. This protects the adapter boundary. The D3D11 DXVK producer is now source
 integrated through the PE-to-Unix bridge; it still requires compilation and
-target-device validation. D3D12 has a CPU readback producer, while Vulkan OpenXR binding is not implemented.
+target-device validation. D3D12 uses CPU readback; Vulkan 2 has a GPU-direct producer with CPU staging fallback.
 
 ## Remaining graphics work
 
@@ -228,9 +230,9 @@ build-test ready:
 7. Retain APCX as a compatibility fallback. No literal zero-copy claim is
    made: the GPU copy and host encoder composition remain.
 
-The provider advertises D3D11 and D3D12 OpenXR bindings. Vulkan OpenXR binding is not advertised. This is intentional: reporting an extension without implementing
-its complete graphics binding would cause applications to select an unusable
-path.
+The provider now advertises D3D11, D3D12, and Vulkan 2 bindings at source level.
+They remain experimental until compilation and target-device validation confirm
+the exact ABI, queue synchronization, and frame delivery behavior.
 
 ## Build-time enforcement
 
