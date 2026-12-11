@@ -112,7 +112,7 @@ replace_once(
 replace_once(
     "dlls/winevulkan/vulkan.c",
     "#include <time.h>\n",
-    "#include <time.h>\n#include <errno.h>\n",
+    "#include <time.h>\n#include <errno.h>\n#include <stddef.h>\n",
 )
 replace_once(
     "dlls/winevulkan/vulkan.c",
