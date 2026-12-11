@@ -589,7 +589,8 @@ T vulkan_handle_from_opaque(uint64_t value)
 
 bool load_gpu_bridge(XrSession session)
 {
-    if (session->gpuBridgeCall && session->vkGetDeviceProcAddr) return true;
+    if (session->gpuBridgeCall && session->vkGetInstanceProcAddr &&
+        session->vkGetDeviceProcAddr) return true;
     if (session->gpuBridgeLoadAttempted) return false;
     session->gpuBridgeLoadAttempted = true;
     /* Both entry points must come from Wine's builtin Vulkan PE module.
