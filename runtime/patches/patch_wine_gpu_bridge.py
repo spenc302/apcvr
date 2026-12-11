@@ -147,13 +147,13 @@ replace_once(
             (VkPhysicalDevice)(uintptr_t)params->physical_device,
             (VkDevice)(uintptr_t)params->device,
             params->width, params->height, &params->buffer_id, &output_image);
-        params->output_image = (uint64_t)output_image;
+        params->output_image = (uint64_t)(uintptr_t)output_image;
     }
     else if (params->operation == APCVR_GPU_BRIDGE_PUBLISH)
         params->result = apcvr_wine_gpu_broker_publish_semaphore(
             params->buffer_id, params->frame_id,
             (VkDevice)(uintptr_t)params->device,
-            (VkSemaphore)params->producer_semaphore);
+            (VkSemaphore)(uintptr_t)params->producer_semaphore);
     else if (params->operation == APCVR_GPU_BRIDGE_WAIT)
         params->result = apcvr_wine_gpu_broker_wait_buffer(params->buffer_id);
     else if (params->operation == APCVR_GPU_BRIDGE_RELEASE)
