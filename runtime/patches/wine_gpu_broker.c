@@ -415,6 +415,16 @@ done:
     return result;
 }
 
+int apcvr_wine_gpu_broker_try_wait_buffer(uint64_t buffer_id)
+{
+    int result;
+    pthread_mutex_lock(&broker_lock);
+    result = broker_client && broker_try_wait
+        ? broker_try_wait(broker_client, buffer_id) : -ENOTCONN;
+    pthread_mutex_unlock(&broker_lock);
+    return result;
+}
+
 int apcvr_wine_gpu_broker_release_target(uint64_t buffer_id)
 {
     struct apcvr_frame_target **cursor, *target;
