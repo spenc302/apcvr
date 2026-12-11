@@ -73,8 +73,10 @@ registered as the active Windows OpenXR runtime. The provider advertises `XR_KHR
 swapchains. Its GPU-direct path queries DXVK interop for the released Vulkan
 eye images, records a side-by-side copy into broker-owned AHardwareBuffer
 images, and publishes an exportable sync-file fence through Wine's PE-to-Unix
-bridge. The APCX CPU readback path remains available when interop, format,
-external-memory, or synchronization requirements are not met. D3D12/Vulkan
+bridge. Consumer-fence polling is nonblocking in the XR frame loop; a busy
+ring slot immediately falls back to APCX CPU readback. The APCX path also
+remains available when interop, format, external-memory, or synchronization
+requirements are not met. D3D12/Vulkan
 OpenXR graphics bindings remain unimplemented.
 No provider build or runtime validation has been performed yet.
 
