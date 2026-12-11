@@ -112,6 +112,7 @@ struct XrSession_T {
     HMODULE wineVulkanModule = nullptr;
     HMODULE vulkanLoaderModule = nullptr;
     ApcvrGpuBridgeCall gpuBridgeCall = nullptr;
+    bool gpuBridgeLoadAttempted = false;
     PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr = nullptr;
     std::array<GpuFrameSlot, 3> gpuSlots{};
     uint64_t gpuFrameId = 0;
