@@ -141,6 +141,7 @@ require("wine_broker_header", [
     "apcvr_wine_gpu_broker_create_sync_fd_semaphore",
     "apcvr_wine_gpu_broker_export_sync_fd",
     "apcvr_wine_gpu_broker_import_sync_fd",
+    "apcvr_wine_gpu_broker_device_supports_external",
 ], "Wine broker access API")
 require("public_vulkan_header", [
     "apcvr_import_hardware_buffer_to_vulkan",
