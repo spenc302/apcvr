@@ -1,11 +1,13 @@
 #define XR_USE_PLATFORM_WIN32
 #define XR_USE_GRAPHICS_API_D3D11
+#define XR_USE_GRAPHICS_API_D3D12
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <d3d11.h>
+#include <d3d12.h>
 #include <dxgi.h>
 #include <dxgi1_2.h>
 #include <vulkan/vulkan.h>
@@ -38,6 +40,7 @@ extern "C" XrResult XRAPI_CALL xrGetInstanceProcAddr(
     XrInstance instance, const char* name, PFN_xrVoidFunction* function);
 
 #pragma comment(lib, "d3d11.lib")
+#pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "ws2_32.lib")
 
@@ -90,8 +93,11 @@ struct XrSwapchain_T;
 struct XrActionSet_T;
 struct XrAction_T;
 
+enum class GraphicsApi { D3D11, D3D12 };
+
 struct XrInstance_T {
     bool d3d11Enabled = false;
+    bool d3d12Enabled = false;
     std::vector<XrSession> sessions;
     std::unordered_map<std::string, XrPath> paths;
     std::unordered_map<XrPath, std::string> pathNames;
@@ -100,7 +106,10 @@ struct XrInstance_T {
 
 struct XrSession_T {
     XrInstance instance = XR_NULL_HANDLE;
+    GraphicsApi graphicsApi = GraphicsApi::D3D11;
     ID3D11Device* device = nullptr;
+    ID3D12Device* device12 = nullptr;
+    ID3D12CommandQueue* queue12 = nullptr;
     ID3D11DeviceContext* context = nullptr;
     IDXGIVkInteropDevice1* vkInterop = nullptr;
     VkInstance vkInstance = VK_NULL_HANDLE;
@@ -141,6 +150,7 @@ struct XrSwapchain_T {
     DXGI_FORMAT format = DXGI_FORMAT_R8G8B8A8_UNORM;
     std::vector<ID3D11Texture2D*> images;
     std::vector<ID3D11Texture2D*> stagingImages;
+    std::vector<ID3D12Resource*> images12;
     uint32_t nextImage = 0;
     uint32_t acquiredImage = UINT32_MAX;
     uint32_t lastReleasedImage = UINT32_MAX;
@@ -706,7 +716,8 @@ XrResult XRAPI_CALL xrEnumerateInstanceExtensionProperties(
     if (layerName && layerName[0] != '\0')
         return XR_ERROR_API_LAYER_NOT_PRESENT;
     const std::vector<std::pair<const char*, uint32_t>> extensions = {
-        {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_D3D11_enable_SPEC_VERSION}
+        {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_D3D11_enable_SPEC_VERSION},
+        {XR_KHR_D3D12_ENABLE_EXTENSION_NAME, XR_KHR_D3D12_enable_SPEC_VERSION}
     };
     if (!count) return XR_ERROR_VALIDATION_FAILURE;
     *count = static_cast<uint32_t>(extensions.size());
@@ -739,6 +750,8 @@ XrResult XRAPI_CALL xrCreateInstance(const XrInstanceCreateInfo* info, XrInstanc
         if (!name) return XR_ERROR_VALIDATION_FAILURE;
         if (!std::strcmp(name, XR_KHR_D3D11_ENABLE_EXTENSION_NAME))
             instance->d3d11Enabled = true;
+        else if (!std::strcmp(name, XR_KHR_D3D12_ENABLE_EXTENSION_NAME))
+            instance->d3d12Enabled = true;
         else
             return XR_ERROR_EXTENSION_NOT_PRESENT;
     }
@@ -920,48 +933,84 @@ XrResult XRAPI_CALL xrGetD3D11GraphicsRequirementsKHR(
     return XR_SUCCESS;
 }
 
+XrResult XRAPI_CALL xrGetD3D12GraphicsRequirementsKHR(
+    XrInstance instance, XrSystemId systemId,
+    XrGraphicsRequirementsD3D12KHR* requirements)
+{
+    if (!instance || !instance->d3d12Enabled) return XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (systemId != kSystemId || !requirements ||
+        requirements->type != XR_TYPE_GRAPHICS_REQUIREMENTS_D3D12_KHR)
+        return XR_ERROR_VALIDATION_FAILURE;
+    requirements->minFeatureLevel = D3D_FEATURE_LEVEL_11_0;
+    if (!get_primary_adapter_luid(requirements->adapterLuid))
+        return XR_ERROR_RUNTIME_FAILURE;
+    return XR_SUCCESS;
+}
+
 XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
                                     const XrSessionCreateInfo* info,
                                     XrSession* output)
 {
     if (!instance || !info || !output || info->type != XR_TYPE_SESSION_CREATE_INFO ||
         info->systemId != kSystemId) return XR_ERROR_VALIDATION_FAILURE;
-    if (!instance->d3d11Enabled) return XR_ERROR_EXTENSION_NOT_PRESENT;
-    const auto* binding = static_cast<const XrGraphicsBindingD3D11KHR*>(info->next);
-    if (!binding || binding->type != XR_TYPE_GRAPHICS_BINDING_D3D11_KHR ||
-        !binding->device) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
-    LUID requiredAdapter{};
-    if (!get_primary_adapter_luid(requiredAdapter) ||
-        !device_uses_adapter_luid(binding->device, requiredAdapter))
-        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    if (!info->next) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
     if (!map_frame_output()) return XR_ERROR_RUNTIME_FAILURE;
 
     auto session = std::make_unique<XrSession_T>();
     session->instance = instance;
-    session->device = binding->device;
-    session->device->AddRef();
-    session->device->QueryInterface(
-        IID_IDXGIVkInteropDevice1,
-        reinterpret_cast<void**>(&session->vkInterop));
-    if (session->vkInterop)
+    const auto* bindingHeader = static_cast<const XrBaseInStructure*>(info->next);
+    LUID requiredAdapter{};
+    if (!get_primary_adapter_luid(requiredAdapter))
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+
+    if (bindingHeader->type == XR_TYPE_GRAPHICS_BINDING_D3D11_KHR &&
+        instance->d3d11Enabled)
     {
-        session->vkInterop->GetVulkanHandles(
-            &session->vkInstance, &session->vkPhysicalDevice, &session->vkDevice);
-        session->vkInterop->GetSubmissionQueue1(
-            &session->vkQueue, &session->vkQueueIndex, &session->vkQueueFamily);
-    }
-    session->device->GetImmediateContext(&session->context);
-    if (!session->context)
-    {
+        const auto* binding =
+            reinterpret_cast<const XrGraphicsBindingD3D11KHR*>(bindingHeader);
+        if (!binding->device ||
+            !device_uses_adapter_luid(binding->device, requiredAdapter))
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        session->graphicsApi = GraphicsApi::D3D11;
+        session->device = binding->device;
+        session->device->AddRef();
+        session->device->QueryInterface(
+            IID_IDXGIVkInteropDevice1,
+            reinterpret_cast<void**>(&session->vkInterop));
         if (session->vkInterop)
         {
-            session->vkInterop->Release();
-            session->vkInterop = nullptr;
+            session->vkInterop->GetVulkanHandles(
+                &session->vkInstance, &session->vkPhysicalDevice, &session->vkDevice);
+            session->vkInterop->GetSubmissionQueue1(
+                &session->vkQueue, &session->vkQueueIndex, &session->vkQueueFamily);
         }
-        session->device->Release();
-        session->device = nullptr;
-        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        session->device->GetImmediateContext(&session->context);
+        if (!session->context)
+        {
+            if (session->vkInterop) session->vkInterop->Release();
+            session->device->Release();
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        }
     }
+    else if (bindingHeader->type == XR_TYPE_GRAPHICS_BINDING_D3D12_KHR &&
+             instance->d3d12Enabled)
+    {
+        const auto* binding =
+            reinterpret_cast<const XrGraphicsBindingD3D12KHR*>(bindingHeader);
+        if (!binding->device || !binding->queue ||
+            binding->queue->GetDesc().Type != D3D12_COMMAND_LIST_TYPE_DIRECT ||
+            binding->device->GetAdapterLuid().LowPart != requiredAdapter.LowPart ||
+            binding->device->GetAdapterLuid().HighPart != requiredAdapter.HighPart)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        session->graphicsApi = GraphicsApi::D3D12;
+        session->device12 = binding->device;
+        session->queue12 = binding->queue;
+        session->device12->AddRef();
+        session->queue12->AddRef();
+    }
+    else
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+
     XrSession handle = session.release();
     instance->sessions.push_back(handle);
     handle->state = XR_SESSION_STATE_READY;
@@ -981,6 +1030,8 @@ XrResult XRAPI_CALL xrDestroySession(XrSession session)
     release_gpu_resources(session);
     if (session->context) session->context->Release();
     if (session->device) session->device->Release();
+    if (session->queue12) session->queue12->Release();
+    if (session->device12) session->device12->Release();
     auto& sessions = session->instance->sessions;
     sessions.erase(std::remove(sessions.begin(), sessions.end(), session), sessions.end());
     {
