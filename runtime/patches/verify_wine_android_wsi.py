@@ -129,7 +129,7 @@ require("openxr_gpu_producer", [
     "GetVulkanImageInfo", "VK_IMAGE_USAGE_TRANSFER_SRC_BIT",
     "VK_QUEUE_FAMILY_FOREIGN_EXT", "vkCmdCopyImage",
     "VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL",
-    "APCVR_GPU_BRIDGE_PUBLISH", "APCVR_GPU_BRIDGE_WAIT",
+    "APCVR_GPU_BRIDGE_PUBLISH", "APCVR_GPU_BRIDGE_TRY_WAIT",
 ], "DXVK stereo GPU frame producer")
 require("dxvk_interop_header", [
     "IDXGIVkInteropSurface", "IDXGIVkInteropDevice1",
