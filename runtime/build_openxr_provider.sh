@@ -35,6 +35,7 @@ OPENXR_URL="$(read_lock_value sources openxr_sdk url)"
 OPENXR_COMMIT="$(read_lock_value sources openxr_sdk commit)"
 VULKAN_HEADERS_URL="$(read_lock_value sources vulkan_headers url)"
 VULKAN_HEADERS_COMMIT="$(read_lock_value sources vulkan_headers commit)"
+DXVK_COMMIT="$(read_lock_value sources dxvk commit)"
 
 mkdir -p "$WORK"
 rm -rf "$STAGE"
@@ -61,6 +62,7 @@ git -C "$VULKAN_HEADERS" reset --hard "$VULKAN_HEADERS_COMMIT"
 git -C "$VULKAN_HEADERS" clean -fdx
 test "$(git -C "$VULKAN_HEADERS" rev-parse HEAD)" = "$VULKAN_HEADERS_COMMIT"
 test -f "$VULKAN_HEADERS/include/vulkan/vulkan.h"
+grep -F "$DXVK_COMMIT" "$RUNTIME/openxr_provider/dxvk_vulkan_interop.h" >/dev/null
 
 rm -rf "$BUILD"
 cmake -S "$RUNTIME/openxr_provider" -B "$BUILD" -G Ninja \
@@ -93,7 +95,7 @@ install -m 0644 "$RUNTIME/openxr_provider/licenses/vulkan-headers-LICENSE.md" \
   "$STAGE/licenses/vulkan-headers-LICENSE.md"
 printf '%s\n' "$OPENXR_COMMIT" > "$STAGE/openxr-sdk-commit.txt"
 printf '%s\n' "$VULKAN_HEADERS_COMMIT" > "$STAGE/vulkan-headers-commit.txt"
-printf '%s\n' "d50d07972917e91e8dbcf1cd526c4c7fe06fbc3c" > "$STAGE/dxvk-interop-commit.txt"
+printf '%s\n' "$DXVK_COMMIT" > "$STAGE/dxvk-interop-commit.txt"
 
 cat <<EOF
 APCVR Windows OpenXR provider staged at:
