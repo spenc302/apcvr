@@ -155,6 +155,8 @@ void apcvr_wine_gpu_broker_shutdown(void)
     }
     else if (!broker_users)
     {
+        broker_gpu_device = VK_NULL_HANDLE;
+        broker_gpu_extensions_enabled = 0;
         if (broker_client && broker_disconnect)
             broker_disconnect(broker_client);
         broker_client = NULL;
