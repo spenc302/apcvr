@@ -129,13 +129,13 @@ manifest={
   "openxr_runtime": {
     "dll": "lib/apcvr-dlls/openxr_apcvr.dll",
     "manifest": "lib/apcvr-dlls/openxr_apcvr.json",
-    "graphics_binding": ["XR_KHR_D3D11_enable", "XR_KHR_D3D12_enable"],
+    "graphics_binding": ["XR_KHR_D3D11_enable", "XR_KHR_D3D12_enable", "XR_KHR_vulkan_enable2"],
     "frame_transport": "GPU-direct AHardwareBuffer ring with APCX CPU fallback"
   },
   "notes": [
     "This bundle contains build outputs only; it does not certify game compatibility.",
     "The phone-side OpenXR provider supports D3D11 GPU-direct attempts with APCX fallback and a D3D12 queue-fenced APCX readback path.",
-    "Vulkan OpenXR binding, GPU producer build validation, and device-side performance validation remain outstanding.",
+    "D3D12 uses CPU readback; Vulkan 2 attempts GPU-direct AHardwareBuffer transfer with staging fallback. All graphics paths require compilation and device validation.",
     "Android Vulkan presentation and Quest transport still require device-side validation."
   ]
 }
