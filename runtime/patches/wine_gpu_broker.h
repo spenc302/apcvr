@@ -23,6 +23,7 @@ int apcvr_wine_gpu_broker_publish_frame(
 int apcvr_wine_gpu_broker_wait_buffer(uint64_t buffer_id);
 int apcvr_wine_gpu_broker_release_buffer(uint64_t buffer_id);
 int apcvr_wine_gpu_broker_ready(void);
+int apcvr_wine_gpu_broker_device_supports_external(VkDevice device);
 int apcvr_wine_gpu_broker_allocate_target(
     VkPhysicalDevice physical_device, VkDevice device,
     uint32_t eye_width, uint32_t height,
