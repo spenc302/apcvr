@@ -12,8 +12,9 @@ extern "C" {
  * ALLOCATE_RGBA8 takes per-eye width/height and returns a side-by-side
  * AHardwareBuffer-backed VkImage plus an opaque broker ID. PUBLISH requires
  * the caller to have submitted work that signals producer_semaphore; the
- * Unix side exports the sync-file FD and transfers it to the broker. WAIT
- * observes consumer completion, and RELEASE is valid only after WAIT.
+ * Unix side exports the sync-file FD and transfers it to the broker. TRY_WAIT
+ * polls consumer completion without blocking the XR frame loop. WAIT is a
+ * bounded cleanup wait, and RELEASE is valid only after WAIT.
  * QUERY reports adapter capabilities, not a guarantee that a particular
  * Vulkan device/driver accepts the required external-memory extensions.
  */
