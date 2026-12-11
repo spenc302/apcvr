@@ -35,6 +35,9 @@ files = {
     "wine_gpu_bridge_spec": wine / "dlls/winevulkan/winevulkan.spec",
     "android_vulkan_source": root / "app/src/main/cpp/android_gpu_buffer_vulkan.cpp",
     "android_vulkan_header": root / "app/src/main/cpp/android_gpu_buffer_vulkan.h",
+    "openxr_provider": root / "runtime/openxr_provider/provider.cpp",
+    "openxr_gpu_producer": root / "runtime/openxr_provider/gpu_frame_producer.inc",
+    "dxvk_interop_header": root / "runtime/openxr_provider/dxvk_vulkan_interop.h",
 }
 for name, path in files.items():
     if not path.is_file():
@@ -101,6 +104,9 @@ require("wine_gpu_bridge_export", [
 ], "ARM64EC PE export")
 require("wine_gpu_bridge_unix", [
     "NTSTATUS apcvr_gpu_broker_call", "apcvr_wine_gpu_broker_allocate_target",
+    "vulkan_physical_device_from_handle", "vulkan_device_from_handle",
+    "vulkan_semaphore_from_handle", "host.physical_device", "host.device",
+    "host.semaphore",
     "apcvr_wine_gpu_broker_publish_semaphore", "APCVR_GPU_BRIDGE_QUERY",
 ], "Wine Unix-side bridge dispatcher")
 require("wine_gpu_bridge_thunks", [
@@ -112,6 +118,24 @@ require("wine_gpu_bridge_table", [
 require("wine_gpu_bridge_spec", [
     "@ stdcall apcvrGpuBrokerCall(ptr)",
 ], "Wine PE export table")
+
+require("openxr_provider", [
+    "IID_IDXGIVkInteropDevice1", "GetVulkanHandles",
+    "GetSubmissionQueue1", "publish_projection_gpu",
+    "publish_projection(session, projection)",
+    "release_gpu_resources(session)",
+], "OpenXR D3D11 session Vulkan interop and fallback")
+require("openxr_gpu_producer", [
+    "GetVulkanImageInfo", "VK_IMAGE_USAGE_TRANSFER_SRC_BIT",
+    "VK_QUEUE_FAMILY_FOREIGN_EXT", "vkCmdCopyImage",
+    "VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL",
+    "APCVR_GPU_BRIDGE_ALLOCATE_RGBA8", "APCVR_GPU_BRIDGE_PUBLISH",
+    "APCVR_GPU_BRIDGE_WAIT",
+], "DXVK stereo GPU frame producer")
+require("dxvk_interop_header", [
+    "IDXGIVkInteropSurface", "IDXGIVkInteropDevice1",
+    "GetVulkanImageInfo", "LockSubmissionQueue",
+], "DXVK interop COM ABI")
 require("wine_broker_header", [
     "apcvr_wine_gpu_broker_allocate_rgba8", "apcvr_wine_gpu_broker_publish_frame",
     "apcvr_wine_gpu_broker_import_vulkan", "apcvr_wine_gpu_broker_create_device",
