@@ -126,7 +126,8 @@ require("wine_gpu_bridge_spec", [
 require("openxr_provider", [
     "IID_IDXGIVkInteropDevice1", "GetVulkanHandles",
     "GetSubmissionQueue1", "publish_projection_gpu", "APCVR_GPU_BRIDGE_ALLOCATE_RGBA8",
-    "publish_projection(session, projection)",
+    "publish_projection(session, projection)", "XR_KHR_D3D12_ENABLE_EXTENSION_NAME",
+    "xrGetD3D12GraphicsRequirementsKHR", "copy_eye_d3d12",
     "release_gpu_resources(session)",
 ], "OpenXR D3D11 session Vulkan interop and fallback")
 require("openxr_gpu_producer", [
