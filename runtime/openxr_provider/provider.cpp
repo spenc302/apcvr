@@ -1992,6 +1992,7 @@ const std::unordered_map<std::string, PFN_xrVoidFunction> g_functions = {
     XR_ENTRY(xrApplyHapticFeedback),
     XR_ENTRY(xrStopHapticFeedback),
     XR_ENTRY(xrGetD3D11GraphicsRequirementsKHR),
+    XR_ENTRY(xrGetD3D12GraphicsRequirementsKHR),
     XR_ENTRY(xrResultToString),
     XR_ENTRY(xrStructureTypeToString)
 };
