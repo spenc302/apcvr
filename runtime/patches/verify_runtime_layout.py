@@ -130,6 +130,7 @@ for label, fragment in (
     ("wine_broker_source", "#pragma makedep unix"),
     ("wine_broker_source", "apcvr_wine_gpu_broker_allocate_target"),
     ("wine_broker_source", "apcvr_wine_gpu_broker_publish_semaphore"),
+    ("wine_broker_source", "VK_EXT_queue_family_foreign"),
     ("wine_gpu_bridge_patch", "UNIX_CALL(apcvr_gpu_broker_call"),
     ("wine_gpu_bridge_patch", "unix_apcvr_gpu_broker_call"),
     ("gpu_bridge_header", "APCVR_GPU_BRIDGE_VERSION"),
