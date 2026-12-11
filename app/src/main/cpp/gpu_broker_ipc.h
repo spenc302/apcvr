@@ -11,7 +11,7 @@ extern "C" {
 // APCVR local graphics broker wire protocol. The socket is private to the
 // Android application UID (filesystem mode 0600). All integers are little-endian.
 constexpr uint32_t APCVR_GPU_IPC_MAGIC = 0x42475041u; // "APGB"
-constexpr uint16_t APCVR_GPU_IPC_VERSION = 1;
+constexpr uint16_t APCVR_GPU_IPC_VERSION = 2;
 
 enum ApcvrGpuIpcType : uint16_t {
     APCVR_GPU_IPC_HELLO = 1,
