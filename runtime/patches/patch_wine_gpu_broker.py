@@ -86,14 +86,14 @@ replace_once(
 )
 replace_once(
     "dlls/winevulkan/vulkan_thunks.c",
-    "    vk_funcs->p_vkDestroyInstance(params->instance, params->pAllocator);\n    return STATUS_SUCCESS;",
-    "    vk_funcs->p_vkDestroyInstance(params->instance, params->pAllocator);\n"
+    "    wine_vkDestroyInstance(params->instance, params->pAllocator);\n    return STATUS_SUCCESS;",
+    "    wine_vkDestroyInstance(params->instance, params->pAllocator);\n"
     "    apcvr_wine_gpu_broker_shutdown();\n    return STATUS_SUCCESS;",
 )
 replace_once(
     "dlls/winevulkan/vulkan_thunks.c",
-    "    vk_funcs->p_vkDestroyInstance((VkInstance)UlongToPtr(params->instance), (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator));\n    return STATUS_SUCCESS;",
-    "    vk_funcs->p_vkDestroyInstance((VkInstance)UlongToPtr(params->instance), (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator));\n"
+    "    wine_vkDestroyInstance((VkInstance)UlongToPtr(params->instance), (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator));\n    return STATUS_SUCCESS;",
+    "    wine_vkDestroyInstance((VkInstance)UlongToPtr(params->instance), (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator));\n"
     "    apcvr_wine_gpu_broker_shutdown();\n    return STATUS_SUCCESS;",
 )
 
