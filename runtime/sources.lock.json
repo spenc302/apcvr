@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "status": "provisional-build-pins",
-  "note": "The glibc Wine source pin is retained for reference builds. The preferred Android host is the separately pinned GameNative Wine branch with Android/Bionic patches; this build path is experimental and not yet validated in APCVR. The OpenXR runtime provider uses the pinned Khronos OpenXR SDK headers.",
+  "note": "The glibc Wine source pin is retained for reference builds. The preferred Android host is the separately pinned GameNative Wine branch with Android/Bionic patches; this build path is experimental and not yet validated in APCVR. The D3D11 OpenXR provider uses pinned OpenXR SDK and Vulkan-Headers commits plus the pinned DXVK 3.2 interop ABI.",
   "sources": {
     "fex": {
       "url": "https://github.com/FEX-Emu/FEX.git",
