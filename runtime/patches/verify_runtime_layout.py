@@ -120,6 +120,7 @@ for label, fragment in (
     ("openxr_interop_header", "IDXGIVkInteropDevice1"),
     ("openxr_cmake", "VULKAN_HEADERS_ROOT"),
     ("openxr_build", "VULKAN_HEADERS_COMMIT"),
+    ("openxr_build", "DXVK_COMMIT"),
     ("openxr_build", "dxvk-LICENSE"),
     ("openxr_build", "vulkan-headers-LICENSE.md"),
     ("bundle", '"$OPENXR/licenses/dxvk-LICENSE"'),
