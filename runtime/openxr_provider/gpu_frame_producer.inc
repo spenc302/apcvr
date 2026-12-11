@@ -210,16 +210,25 @@ bool publish_projection_gpu(XrSession session,
     publish.frame_id = ++session->gpuFrameId;
     publish.device = opaque_vulkan_handle(session->vkDevice);
     publish.producer_semaphore = opaque_vulkan_handle(slot.producerSemaphore);
+    /* Treat a lost reply as an uncertain publish: the Unix server may
+     * already have queued the frame. Keep the slot marked busy until WAIT
+     * proves that it is reusable. */
+    slot.published = true;
     if (call_gpu_bridge(session, publish) != 0) {
         if (waitIdle) waitIdle(session->vkQueue);
-        auto destroySemaphore = get_device_proc<PFN_vkDestroySemaphore>(
-            session, "vkDestroySemaphore");
-        if (destroySemaphore)
-            destroySemaphore(session->vkDevice, slot.producerSemaphore, nullptr);
-        slot.producerSemaphore = VK_NULL_HANDLE;
+        ApcvrGpuBridgeRequest wait{};
+        wait.operation = APCVR_GPU_BRIDGE_WAIT;
+        wait.buffer_id = slot.bufferId;
+        if (call_gpu_bridge(session, wait) == 0) {
+            slot.published = false;
+            auto destroySemaphore = get_device_proc<PFN_vkDestroySemaphore>(
+                session, "vkDestroySemaphore");
+            if (destroySemaphore)
+                destroySemaphore(session->vkDevice, slot.producerSemaphore, nullptr);
+            slot.producerSemaphore = VK_NULL_HANDLE;
+        }
         return false;
     }
-    slot.published = true;
     return true;
 }
 
