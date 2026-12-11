@@ -1615,6 +1615,8 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
         session->vkInstance = binding->instance;
         session->vkPhysicalDevice = binding->physicalDevice;
         session->vkDevice = binding->device;
+        if (!load_gpu_bridge(session.get()))
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
         auto enumeratePhysicalDevices =
             get_instance_proc<PFN_vkEnumeratePhysicalDevices>(
                 session.get(), "vkEnumeratePhysicalDevices");
@@ -1643,8 +1645,6 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
             }
         }
         if (selectedPhysical != session->vkPhysicalDevice)
-            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
-        if (!load_gpu_bridge(session.get()))
             return XR_ERROR_GRAPHICS_DEVICE_INVALID;
 
         auto getQueueProperties =
