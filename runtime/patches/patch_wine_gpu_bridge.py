@@ -69,7 +69,7 @@ NTSTATUS WINAPI apcvrGpuBrokerCall(ApcvrGpuBridgeRequest *request)
 )
 replace_once(
     "dlls/winevulkan/loader_thunks.h",
-    "    unix_vkWriteSamplerDescriptorsEXT,\n    unix_count,",
+    "    unix_vkWriteMicromapsPropertiesEXT,\n    unix_count,",
     "    unix_vkWriteSamplerDescriptorsEXT,\n    unix_apcvr_gpu_broker_call,\n    unix_count,",
 )
 replace_once(
