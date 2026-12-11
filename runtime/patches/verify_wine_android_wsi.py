@@ -107,6 +107,7 @@ require("wine_gpu_bridge_export", [
 ], "ARM64EC PE export")
 require("wine_gpu_bridge_unix", [
     "NTSTATUS apcvr_gpu_broker_call", "apcvr_wine_gpu_broker_allocate_target",
+    "offsetof(struct apcvr_gpu_broker_call_params, physical_device)", "params->reserved[3]",
     "vulkan_physical_device_from_handle", "vulkan_device_from_handle",
     "vulkan_semaphore_from_handle", "host.physical_device", "host.device",
     "host.semaphore",
