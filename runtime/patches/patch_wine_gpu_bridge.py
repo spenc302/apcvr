@@ -179,10 +179,15 @@ replace_once(
             device = vulkan_device_from_handle((VkDevice)(UINT_PTR)params->device);
             semaphore = vulkan_semaphore_from_handle(
                 (VkSemaphore)(UINT_PTR)params->producer_semaphore);
-            /* VkSemaphore is wrapped too; export its host-side handle. */
-            params->result = apcvr_wine_gpu_broker_publish_semaphore(
-                params->buffer_id, params->frame_id,
-                device->host.device, semaphore->host.semaphore);
+            if (!device || !semaphore)
+                params->result = -EINVAL;
+            else
+            {
+                /* VkSemaphore is wrapped too; export its host-side handle. */
+                params->result = apcvr_wine_gpu_broker_publish_semaphore(
+                    params->buffer_id, params->frame_id,
+                    device->host.device, semaphore->host.semaphore);
+            }
         }
     }
     else if (params->operation == APCVR_GPU_BRIDGE_WAIT)
