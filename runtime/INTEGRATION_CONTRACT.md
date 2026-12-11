@@ -114,7 +114,9 @@ It allocates a three-slot ring of broker-owned AHardwareBuffer-backed Vulkan
 images, records two eye-image copies on DXVK's graphics queue, acquires and
 releases the target image through `VK_QUEUE_FAMILY_FOREIGN_EXT`, signals an
 exportable sync-file semaphore, and publishes the frame through the Unix
-adapter. It waits for the consumer-completion fence before reusing each slot.
+adapter. It polls the consumer-completion fence without blocking the XR frame
+loop; busy slots are skipped in favor of APCX fallback. The bounded 250 ms
+wait is reserved for session teardown and explicit cleanup.
 The Wine Unix dispatcher translates Wine's PE-side physical-device, device,
 and semaphore wrappers into native host Vulkan handles; VkImage remains an
 unwrapped handle in the pinned Wine revision.
