@@ -26,6 +26,13 @@ files = {
     "wine_vulkan_public_header": wine / "dlls/winevulkan/apcvr_gpu_vulkan.h",
     "public_broker_header": root / "runtime/include/apcvr_gpu_broker.h",
     "public_vulkan_header": root / "runtime/include/apcvr_gpu_vulkan.h",
+    "public_gpu_bridge_header": root / "runtime/include/apcvr_gpu_bridge.h",
+    "wine_gpu_bridge_patch": root / "runtime/patches/patch_wine_gpu_bridge.py",
+    "wine_gpu_bridge_export": wine / "dlls/winevulkan/loader.c",
+    "wine_gpu_bridge_unix": wine / "dlls/winevulkan/vulkan.c",
+    "wine_gpu_bridge_thunks": wine / "dlls/winevulkan/loader_thunks.h",
+    "wine_gpu_bridge_table": wine / "dlls/winevulkan/vulkan_thunks.c",
+    "wine_gpu_bridge_spec": wine / "dlls/winevulkan/winevulkan.spec",
     "android_vulkan_source": root / "app/src/main/cpp/android_gpu_buffer_vulkan.cpp",
     "android_vulkan_header": root / "app/src/main/cpp/android_gpu_buffer_vulkan.h",
 }
@@ -79,6 +86,32 @@ require("wine_broker", [
     "VK_ANDROID_external_memory_android_hardware_buffer",
     "VK_KHR_external_semaphore_fd", "APCVR_GPU_BROKER_SOCKET",
 ], "Wine Unix-side broker client")
+require("wine_gpu_bridge_patch", [
+    "apcvrGpuBrokerCall", "unix_apcvr_gpu_broker_call",
+    "APCVR_GPU_BRIDGE_ALLOCATE_RGBA8", "APCVR_GPU_BRIDGE_PUBLISH",
+    "APCVR_GPU_BRIDGE_WAIT", "APCVR_GPU_BRIDGE_RELEASE",
+], "Wine PE-to-Unix bridge patch")
+require("public_gpu_bridge_header", [
+    "APCVR_GPU_BRIDGE_VERSION", "ApcvrGpuBridgeRequest",
+    "physical_device", "left_image", "right_image", "producer_semaphore",
+    "output_image", "queue_family", "left_layout", "right_layout",
+], "versioned PE/Unix bridge ABI")
+require("wine_gpu_bridge_export", [
+    "NTSTATUS WINAPI apcvrGpuBrokerCall", "UNIX_CALL(apcvr_gpu_broker_call",
+], "ARM64EC PE export")
+require("wine_gpu_bridge_unix", [
+    "NTSTATUS apcvr_gpu_broker_call", "apcvr_wine_gpu_broker_allocate_target",
+    "apcvr_wine_gpu_broker_publish_semaphore", "APCVR_GPU_BRIDGE_QUERY",
+], "Wine Unix-side bridge dispatcher")
+require("wine_gpu_bridge_thunks", [
+    "unix_apcvr_gpu_broker_call", "struct apcvr_gpu_broker_call_params",
+], "Wine unixlib call ID and fixed-width request")
+require("wine_gpu_bridge_table", [
+    "apcvr_gpu_broker_call,",
+], "Wine Unix call table registration")
+require("wine_gpu_bridge_spec", [
+    "@ stdcall apcvrGpuBrokerCall(ptr)",
+], "Wine PE export table")
 require("wine_broker_header", [
     "apcvr_wine_gpu_broker_allocate_rgba8", "apcvr_wine_gpu_broker_publish_frame",
     "apcvr_wine_gpu_broker_import_vulkan", "apcvr_wine_gpu_broker_create_device",
