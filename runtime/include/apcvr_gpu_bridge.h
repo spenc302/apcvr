@@ -8,6 +8,15 @@ extern "C" {
 
 #define APCVR_GPU_BRIDGE_VERSION 1u
 
+/*
+ * ALLOCATE_RGBA8 takes per-eye width/height and returns a side-by-side
+ * AHardwareBuffer-backed VkImage plus an opaque broker ID. PUBLISH requires
+ * the caller to have submitted work that signals producer_semaphore; the
+ * Unix side exports the sync-file FD and transfers it to the broker. WAIT
+ * observes consumer completion, and RELEASE is valid only after WAIT.
+ * QUERY reports adapter capabilities, not a guarantee that a particular
+ * Vulkan device/driver accepts the required external-memory extensions.
+ */
 enum ApcvrGpuBridgeOperation {
     APCVR_GPU_BRIDGE_QUERY = 1,
     APCVR_GPU_BRIDGE_ALLOCATE_RGBA8 = 2,
@@ -51,6 +60,14 @@ typedef struct ApcvrGpuBridgeRequest {
     uint32_t height;
     uint32_t reserved[4];
 } ApcvrGpuBridgeRequest;
+
+#if defined(__cplusplus)
+static_assert(sizeof(ApcvrGpuBridgeRequest) == 136,
+              "APCVR PE/Unix GPU bridge ABI layout changed");
+#else
+_Static_assert(sizeof(ApcvrGpuBridgeRequest) == 136,
+               "APCVR PE/Unix GPU bridge ABI layout changed");
+#endif
 
 #ifdef __cplusplus
 }
