@@ -32,6 +32,11 @@
       "url": "https://github.com/KhronosGroup/OpenXR-SDK.git",
       "ref": "main",
       "commit": "24a1f2b92d212501a2b1b8d30ffd53abf55fcfa8"
+    },
+    "vulkan_headers": {
+      "url": "https://github.com/KhronosGroup/Vulkan-Headers.git",
+      "ref": "main",
+      "commit": "27673755cc88467e5d201001df7152475275a97f"
     }
   },
   "toolchain": {
