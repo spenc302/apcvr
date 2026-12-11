@@ -461,18 +461,30 @@ void release_gpu_resources(XrSession session)
         session, "vkDestroySemaphore");
     auto destroyPool = get_device_proc<PFN_vkDestroyCommandPool>(
         session, "vkDestroyCommandPool");
+    /* DXVK owns the D3D11 submission queue and exposes an explicit lock.
+     * The Vulkan binding does not permit arbitrary queue access from session
+     * teardown, so published Vulkan slots are retired through the broker's
+     * producer/consumer fence chain instead of vkQueueWaitIdle here. */
     auto waitIdle = get_device_proc<PFN_vkQueueWaitIdle>(session, "vkQueueWaitIdle");
-    if (waitIdle && session->vkQueue) {
-        if (session->vkInterop) session->vkInterop->LockSubmissionQueue();
-        waitIdle(session->vkQueue);
-        if (session->vkInterop) session->vkInterop->ReleaseSubmissionQueue();
+    if (session->graphicsApi == GraphicsApi::D3D11 &&
+        waitIdle && session->vkQueue && session->vkInterop) {
+        session->vkInterop->LockSubmissionQueue();
+        (void)waitIdle(session->vkQueue);
+        session->vkInterop->ReleaseSubmissionQueue();
     }
     for (auto& slot : session->gpuSlots) {
+        bool targetReleased = slot.bufferId == 0;
         if (slot.bufferId && session->gpuBridgeCall) {
             ApcvrGpuBridgeRequest request{};
             request.operation = APCVR_GPU_BRIDGE_RELEASE;
             request.buffer_id = slot.bufferId;
-            (void)call_gpu_bridge(session, request);
+            targetReleased = call_gpu_bridge(session, request) == 0;
+        }
+        if (!targetReleased && slot.published) {
+            /* The consumer may still be using this target. Do not destroy
+             * Vulkan objects that could still be referenced by queued work. */
+            slot = {};
+            continue;
         }
         if (slot.producerSemaphore && destroySemaphore)
             destroySemaphore(session->vkDevice, slot.producerSemaphore, nullptr);
