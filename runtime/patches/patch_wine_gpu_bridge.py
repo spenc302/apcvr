@@ -229,19 +229,19 @@ replace_once(
     return STATUS_SUCCESS;
 }
 
-NTSTATUS wow64_init_vulkan(void *arg)
+void wine_vkDestroyDevice(VkDevice client_device, const VkAllocationCallbacks *allocator)
 """,
 )
 replace_once(
     "dlls/winevulkan/vulkan_thunks.c",
     "    (void *)thunk64_vkWriteMicromapsPropertiesEXT,\n};",
-    "    (void *)thunk64_vkWriteSamplerDescriptorsEXT,\n"
+    "    (void *)thunk64_vkWriteMicromapsPropertiesEXT,\n"
     "    apcvr_gpu_broker_call,\n};",
 )
 replace_once(
     "dlls/winevulkan/vulkan_thunks.c",
     "    (void *)thunk32_vkWriteMicromapsPropertiesEXT,\n};",
-    "    (void *)thunk32_vkWriteSamplerDescriptorsEXT,\n"
+    "    (void *)thunk32_vkWriteMicromapsPropertiesEXT,\n"
     "    apcvr_gpu_broker_call,\n};",
 )
 print("Installed the versioned APCVR PE export and Wine ARM64EC PE-to-Unix dispatch.")
