@@ -60,24 +60,17 @@ replace_once(
 )
 replace_once(
     "dlls/winevulkan/vulkan.c",
+    "        res = instance->p_vkCreateDevice(physical_device->host.physical_device, &create_info_host,\n"
+    "                                               NULL /* allocator */, &host_device);\n",
+    "        res = apcvr_wine_gpu_broker_create_device(\n"
+    "            instance->p_vkCreateDevice, physical_device->host.physical_device,\n"
+    "            &create_info_host, NULL /* allocator */, &host_device);\n",
+)
+replace_once(
+    "dlls/winevulkan/vulkan.c",
     "    device->obj.p_vkDestroyDevice(device->obj.host.device, NULL /* pAllocator */);\n",
     "    apcvr_wine_gpu_broker_release_device_targets(device->obj.host.device);\n"
     "    device->obj.p_vkDestroyDevice(device->obj.host.device, NULL /* pAllocator */);\n",
-)
-replace_once(
-    "dlls/winevulkan/vulkan_thunks.c",
-    "    params->result = vk_funcs->p_vkCreateDevice(params->physicalDevice, &pCreateInfo_host, params->pAllocator, params->pDevice);\n",
-    "    params->result = apcvr_wine_gpu_broker_create_device(\n"
-    "        vk_funcs->p_vkCreateDevice, params->physicalDevice, &pCreateInfo_host,\n"
-    "        params->pAllocator, params->pDevice);\n",
-)
-replace_once(
-    "dlls/winevulkan/vulkan_thunks.c",
-    "    params->result = vk_funcs->p_vkCreateDevice((VkPhysicalDevice)UlongToPtr(params->physicalDevice), &pCreateInfo_host, (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator), &pDevice_host);\n",
-    "    params->result = apcvr_wine_gpu_broker_create_device(\n"
-    "        vk_funcs->p_vkCreateDevice, (VkPhysicalDevice)UlongToPtr(params->physicalDevice),\n"
-    "        &pCreateInfo_host, (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator),\n"
-    "        &pDevice_host);\n",
 )
 replace_once(
     "dlls/winevulkan/vulkan_thunks.c",
