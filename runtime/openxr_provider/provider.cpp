@@ -100,6 +100,7 @@ struct XrInstance_T {
     bool d3d11Enabled = false;
     bool d3d12Enabled = false;
     bool vulkanEnabled = false;
+    std::vector<VkInstance> vulkanInstances;
     std::vector<XrSession> sessions;
     std::unordered_map<std::string, XrPath> paths;
     std::unordered_map<XrPath, std::string> pathNames;
@@ -1360,6 +1361,8 @@ XrResult XRAPI_CALL xrCreateVulkanInstanceKHR(
     if (!create) return XR_ERROR_INITIALIZATION_FAILED;
     *vulkanResult = create(createInfo->vulkanCreateInfo,
                            createInfo->vulkanAllocator, vulkanInstance);
+    if (*vulkanResult == VK_SUCCESS && *vulkanInstance)
+        instance->vulkanInstances.push_back(*vulkanInstance);
     return XR_SUCCESS;
 }
 
@@ -1372,13 +1375,83 @@ XrResult XRAPI_CALL xrCreateVulkanDeviceKHR(
     if (!createInfo || createInfo->type != XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR ||
         createInfo->systemId != kSystemId || !createInfo->pfnGetInstanceProcAddr ||
         !createInfo->vulkanPhysicalDevice || !createInfo->vulkanCreateInfo ||
-        !vulkanDevice || !vulkanResult || createInfo->createFlags != 0)
+        !vulkanDevice || !vulkanResult || createInfo->createFlags != 0 ||
+        (createInfo->vulkanCreateInfo->enabledExtensionCount &&
+         !createInfo->vulkanCreateInfo->ppEnabledExtensionNames))
         return XR_ERROR_VALIDATION_FAILURE;
+
+    VkInstance matchingInstance = VK_NULL_HANDLE;
+    for (VkInstance candidate : instance->vulkanInstances)
+    {
+        auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
+            createInfo->pfnGetInstanceProcAddr(candidate, "vkEnumeratePhysicalDevices"));
+        if (!enumerate) continue;
+        uint32_t count = 0;
+        if (enumerate(candidate, &count, nullptr) != VK_SUCCESS || !count) continue;
+        std::vector<VkPhysicalDevice> devices(count);
+        if (enumerate(candidate, &count, devices.data()) != VK_SUCCESS) continue;
+        if (std::find(devices.begin(), devices.end(),
+                      createInfo->vulkanPhysicalDevice) != devices.end())
+        {
+            matchingInstance = candidate;
+            break;
+        }
+    }
+    if (!matchingInstance) return XR_ERROR_HANDLE_INVALID;
+
+    auto enumerateExtensions =
+        reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(
+            createInfo->pfnGetInstanceProcAddr(
+                matchingInstance, "vkEnumerateDeviceExtensionProperties"));
     auto create = reinterpret_cast<PFN_vkCreateDevice>(
-        createInfo->pfnGetInstanceProcAddr(VK_NULL_HANDLE, "vkCreateDevice"));
-    if (!create) return XR_ERROR_INITIALIZATION_FAILED;
-    *vulkanResult = create(createInfo->vulkanPhysicalDevice,
-                           createInfo->vulkanCreateInfo,
+        createInfo->pfnGetInstanceProcAddr(matchingInstance, "vkCreateDevice"));
+    if (!enumerateExtensions || !create)
+        return XR_ERROR_INITIALIZATION_FAILED;
+
+    uint32_t extensionCount = 0;
+    VkResult queryResult = enumerateExtensions(
+        createInfo->vulkanPhysicalDevice, nullptr, &extensionCount, nullptr);
+    if (queryResult != VK_SUCCESS) return XR_ERROR_RUNTIME_FAILURE;
+    std::vector<VkExtensionProperties> available(extensionCount);
+    if (extensionCount &&
+        enumerateExtensions(createInfo->vulkanPhysicalDevice, nullptr,
+                            &extensionCount, available.data()) != VK_SUCCESS)
+        return XR_ERROR_RUNTIME_FAILURE;
+
+    std::vector<const char*> enabled;
+    enabled.reserve(createInfo->vulkanCreateInfo->enabledExtensionCount + 8);
+    for (uint32_t i = 0; i < createInfo->vulkanCreateInfo->enabledExtensionCount; ++i)
+        enabled.push_back(createInfo->vulkanCreateInfo->ppEnabledExtensionNames[i]);
+
+    const char* requiredExtensions[] = {
+        VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME,
+        VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
+        VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,
+        VK_KHR_GET_MEMORY_REQUIREMENTS_2_EXTENSION_NAME,
+        VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME,
+        VK_KHR_EXTERNAL_SEMAPHORE_FD_EXTENSION_NAME,
+        VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME,
+        VK_KHR_SAMPLER_YCBCR_CONVERSION_EXTENSION_NAME
+    };
+    for (const char* required : requiredExtensions)
+    {
+        const bool alreadyEnabled = std::find_if(
+            enabled.begin(), enabled.end(),
+            [required](const char* name) { return name && !std::strcmp(name, required); })
+            != enabled.end();
+        if (alreadyEnabled) continue;
+        const bool supported = std::any_of(
+            available.begin(), available.end(),
+            [required](const VkExtensionProperties& property) {
+                return !std::strcmp(property.extensionName, required);
+            });
+        if (supported) enabled.push_back(required);
+    }
+
+    VkDeviceCreateInfo deviceInfo = *createInfo->vulkanCreateInfo;
+    deviceInfo.enabledExtensionCount = static_cast<uint32_t>(enabled.size());
+    deviceInfo.ppEnabledExtensionNames = enabled.empty() ? nullptr : enabled.data();
+    *vulkanResult = create(createInfo->vulkanPhysicalDevice, &deviceInfo,
                            createInfo->vulkanAllocator, vulkanDevice);
     return XR_SUCCESS;
 }
@@ -1437,6 +1510,9 @@ XrResult XRAPI_CALL xrGetVulkanGraphicsDevice2KHR(
         }
     }
     FreeLibrary(module);
+    if (std::find(instance->vulkanInstances.begin(), instance->vulkanInstances.end(),
+                  getInfo->vulkanInstance) == instance->vulkanInstances.end())
+        instance->vulkanInstances.push_back(getInfo->vulkanInstance);
     return XR_SUCCESS;
 }
 
