@@ -124,6 +124,7 @@ struct XrSession_T {
     HMODULE wineVulkanModule = nullptr;
     ApcvrGpuBridgeCall gpuBridgeCall = nullptr;
     bool gpuBridgeLoadAttempted = false;
+    bool vulkanGpuInteropAvailable = false;
     PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr = nullptr;
     PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr = nullptr;
     std::array<GpuFrameSlot, 3> gpuSlots{};
@@ -1691,14 +1692,14 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
         ApcvrGpuBridgeRequest query{};
         query.operation = APCVR_GPU_BRIDGE_QUERY;
         query.device = opaque_vulkan_handle(session->vkDevice);
-        if (call_gpu_bridge(session.get(), query) != 0 ||
+        session->vulkanGpuInteropAvailable =
+            call_gpu_bridge(session.get(), query) == 0 &&
             (query.capabilities & (APCVR_GPU_BRIDGE_CAP_AHARDWAREBUFFER_VULKAN |
                                    APCVR_GPU_BRIDGE_CAP_SYNC_FD |
-                                   APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE)) !=
+                                   APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE)) ==
                 (APCVR_GPU_BRIDGE_CAP_AHARDWAREBUFFER_VULKAN |
                  APCVR_GPU_BRIDGE_CAP_SYNC_FD |
-                 APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE))
-            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+                 APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE);
     }
     else
         return XR_ERROR_GRAPHICS_DEVICE_INVALID;
