@@ -104,6 +104,12 @@ require("provider", [
 ], "D3D11, D3D12 and Vulkan OpenXR bindings")
 require("manifest", ['"library_path": "openxr_apcvr.dll"', '"api_version": "1.0"'], "OpenXR runtime manifest")
 
+teardown = src["provider"].index("release_gpu_resources(session);")
+swapchain_release = src["provider"].index("release_swapchain(swapchain);", teardown)
+unload_bridge = src["provider"].index("unload_gpu_bridge(session);", swapchain_release)
+if not teardown < swapchain_release < unload_bridge:
+    raise SystemExit("OpenXR teardown must retire GPU frames before destroying swapchains and unloading Wine Vulkan")
+
 if "ANativeWindow" in src["provider"] or "MediaCodec" in src["provider"]:
     raise SystemExit("OpenXR provider must not access the host-process MediaCodec/ANativeWindow.")
 if "attachNativeWindow" in src["encoder"] or "nativeSetEncoderSurface" in src["bridge"]:
