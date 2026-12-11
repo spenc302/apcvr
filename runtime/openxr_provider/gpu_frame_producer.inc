@@ -129,6 +129,9 @@ bool publish_projection_gpu(XrSession session,
     if (!same && rl != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
         session->vkInterop->TransitionSurfaceLayout(
             rs, &rrange, rl, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    /* DXVK records these transitions in its immediate context. Flush them
+     * before submitting our command buffer on the shared graphics queue. */
+    session->vkInterop->FlushRenderingCommands();
 
     bool submitted = false;
     if (reset(slot.commandBuffer, 0) == VK_SUCCESS) {
@@ -199,6 +202,9 @@ bool publish_projection_gpu(XrSession session,
     if (!same && rl != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
         session->vkInterop->TransitionSurfaceLayout(
             rs, &rrange, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, rl);
+    /* Ensure DXVK's restored layouts are submitted before returning control
+     * to the game and allowing its next D3D11 command batch to run. */
+    session->vkInterop->FlushRenderingCommands();
     ls->Release();
     rs->Release();
     if (!submitted) return false;
