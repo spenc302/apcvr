@@ -70,7 +70,7 @@ NTSTATUS WINAPI apcvrGpuBrokerCall(ApcvrGpuBridgeRequest *request)
 replace_once(
     "dlls/winevulkan/loader_thunks.h",
     "    unix_vkWriteMicromapsPropertiesEXT,\n    unix_count,",
-    "    unix_vkWriteSamplerDescriptorsEXT,\n    unix_apcvr_gpu_broker_call,\n    unix_count,",
+    "    unix_vkWriteMicromapsPropertiesEXT,\n    unix_apcvr_gpu_broker_call,\n    unix_count,",
 )
 replace_once(
     "dlls/winevulkan/loader_thunks.h",
@@ -116,12 +116,12 @@ replace_once(
 )
 replace_once(
     "dlls/winevulkan/vulkan.c",
-    '#include "vulkan_private.h"\n',
+    '#include "vulkan_private.h"\n#include "apcvr_wine_gpu_broker.h"\n',
     '#include "vulkan_private.h"\n#include "apcvr_gpu_bridge.h"\n#include "apcvr_wine_gpu_broker.h"\n',
 )
 replace_once(
     "dlls/winevulkan/vulkan.c",
-    "NTSTATUS wow64_init_vulkan(void *arg)\n",
+    "void wine_vkDestroyDevice(VkDevice client_device, const VkAllocationCallbacks *allocator)\n",
     """NTSTATUS apcvr_gpu_broker_call(void *arg)
 {
     struct apcvr_gpu_broker_call_params *params = arg;
@@ -234,13 +234,13 @@ NTSTATUS wow64_init_vulkan(void *arg)
 )
 replace_once(
     "dlls/winevulkan/vulkan_thunks.c",
-    "    (void *)thunk64_vkWriteSamplerDescriptorsEXT,\n};",
+    "    (void *)thunk64_vkWriteMicromapsPropertiesEXT,\n};",
     "    (void *)thunk64_vkWriteSamplerDescriptorsEXT,\n"
     "    apcvr_gpu_broker_call,\n};",
 )
 replace_once(
     "dlls/winevulkan/vulkan_thunks.c",
-    "    (void *)thunk32_vkWriteSamplerDescriptorsEXT,\n};",
+    "    (void *)thunk32_vkWriteMicromapsPropertiesEXT,\n};",
     "    (void *)thunk32_vkWriteSamplerDescriptorsEXT,\n"
     "    apcvr_gpu_broker_call,\n};",
 )
