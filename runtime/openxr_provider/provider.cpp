@@ -911,7 +911,8 @@ XrResult XRAPI_CALL xrEnumerateInstanceExtensionProperties(
         return XR_ERROR_API_LAYER_NOT_PRESENT;
     const std::vector<std::pair<const char*, uint32_t>> extensions = {
         {XR_KHR_D3D11_ENABLE_EXTENSION_NAME, XR_KHR_D3D11_enable_SPEC_VERSION},
-        {XR_KHR_D3D12_ENABLE_EXTENSION_NAME, XR_KHR_D3D12_enable_SPEC_VERSION}
+        {XR_KHR_D3D12_ENABLE_EXTENSION_NAME, XR_KHR_D3D12_enable_SPEC_VERSION},
+        {XR_KHR_VULKAN_ENABLE2_EXTENSION_NAME, XR_KHR_vulkan_enable2_SPEC_VERSION}
     };
     if (!count) return XR_ERROR_VALIDATION_FAILURE;
     *count = static_cast<uint32_t>(extensions.size());
@@ -1140,6 +1141,116 @@ XrResult XRAPI_CALL xrGetD3D12GraphicsRequirementsKHR(
     requirements->minFeatureLevel = D3D_FEATURE_LEVEL_11_0;
     if (!get_primary_adapter_luid(requirements->adapterLuid))
         return XR_ERROR_RUNTIME_FAILURE;
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrCreateVulkanInstanceKHR(
+    XrInstance instance, const XrVulkanInstanceCreateInfoKHR* createInfo,
+    VkInstance* vulkanInstance, VkResult* vulkanResult)
+{
+    if (!instance || !instance->vulkanEnabled)
+        return XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (!createInfo || createInfo->type != XR_TYPE_VULKAN_INSTANCE_CREATE_INFO_KHR ||
+        createInfo->systemId != kSystemId || !createInfo->pfnGetInstanceProcAddr ||
+        !createInfo->vulkanCreateInfo || !vulkanInstance || !vulkanResult ||
+        createInfo->createFlags != 0)
+        return XR_ERROR_VALIDATION_FAILURE;
+    auto create = reinterpret_cast<PFN_vkCreateInstance>(
+        createInfo->pfnGetInstanceProcAddr(VK_NULL_HANDLE, "vkCreateInstance"));
+    if (!create) return XR_ERROR_INITIALIZATION_FAILED;
+    *vulkanResult = create(createInfo->vulkanCreateInfo,
+                           createInfo->vulkanAllocator, vulkanInstance);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrCreateVulkanDeviceKHR(
+    XrInstance instance, const XrVulkanDeviceCreateInfoKHR* createInfo,
+    VkDevice* vulkanDevice, VkResult* vulkanResult)
+{
+    if (!instance || !instance->vulkanEnabled)
+        return XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (!createInfo || createInfo->type != XR_TYPE_VULKAN_DEVICE_CREATE_INFO_KHR ||
+        createInfo->systemId != kSystemId || !createInfo->pfnGetInstanceProcAddr ||
+        !createInfo->vulkanPhysicalDevice || !createInfo->vulkanCreateInfo ||
+        !vulkanDevice || !vulkanResult || createInfo->createFlags != 0)
+        return XR_ERROR_VALIDATION_FAILURE;
+    auto create = reinterpret_cast<PFN_vkCreateDevice>(
+        createInfo->pfnGetInstanceProcAddr(VK_NULL_HANDLE, "vkCreateDevice"));
+    if (!create) return XR_ERROR_INITIALIZATION_FAILED;
+    *vulkanResult = create(createInfo->vulkanPhysicalDevice,
+                           createInfo->vulkanCreateInfo,
+                           createInfo->vulkanAllocator, vulkanDevice);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetVulkanGraphicsDevice2KHR(
+    XrInstance instance, const XrVulkanGraphicsDeviceGetInfoKHR* getInfo,
+    VkPhysicalDevice* physicalDevice)
+{
+    if (!instance || !instance->vulkanEnabled)
+        return XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (!getInfo || getInfo->type != XR_TYPE_VULKAN_GRAPHICS_DEVICE_GET_INFO_KHR ||
+        getInfo->systemId != kSystemId || !getInfo->vulkanInstance || !physicalDevice)
+        return XR_ERROR_VALIDATION_FAILURE;
+
+    HMODULE module = LoadLibraryA("winevulkan.dll");
+    if (!module) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    auto getProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+        GetProcAddress(module, "vkGetInstanceProcAddr"));
+    if (!getProc)
+    {
+        FreeLibrary(module);
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+    auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(
+        getProc(getInfo->vulkanInstance, "vkEnumeratePhysicalDevices"));
+    auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+        getProc(getInfo->vulkanInstance, "vkGetPhysicalDeviceProperties"));
+    if (!enumerate || !getProperties)
+    {
+        FreeLibrary(module);
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+    uint32_t count = 0;
+    VkResult result = enumerate(getInfo->vulkanInstance, &count, nullptr);
+    if (result != VK_SUCCESS || !count)
+    {
+        FreeLibrary(module);
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+    std::vector<VkPhysicalDevice> devices(count);
+    result = enumerate(getInfo->vulkanInstance, &count, devices.data());
+    if (result != VK_SUCCESS || !count)
+    {
+        FreeLibrary(module);
+        return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+    }
+    *physicalDevice = devices[0];
+    for (VkPhysicalDevice candidate : devices)
+    {
+        VkPhysicalDeviceProperties properties{};
+        getProperties(candidate, &properties);
+        if (properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
+        {
+            *physicalDevice = candidate;
+            break;
+        }
+    }
+    FreeLibrary(module);
+    return XR_SUCCESS;
+}
+
+XrResult XRAPI_CALL xrGetVulkanGraphicsRequirements2KHR(
+    XrInstance instance, XrSystemId systemId,
+    XrGraphicsRequirementsVulkan2KHR* requirements)
+{
+    if (!instance || !instance->vulkanEnabled)
+        return XR_ERROR_EXTENSION_NOT_PRESENT;
+    if (systemId != kSystemId || !requirements ||
+        requirements->type != XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN_KHR)
+        return XR_ERROR_VALIDATION_FAILURE;
+    requirements->minApiVersionSupported = XR_MAKE_VERSION(1, 1, 0);
+    requirements->maxApiVersionSupported = XR_MAKE_VERSION(1, 3, 0);
     return XR_SUCCESS;
 }
 
@@ -2081,6 +2192,10 @@ const std::unordered_map<std::string, PFN_xrVoidFunction> g_functions = {
     XR_ENTRY(xrStopHapticFeedback),
     XR_ENTRY(xrGetD3D11GraphicsRequirementsKHR),
     XR_ENTRY(xrGetD3D12GraphicsRequirementsKHR),
+    XR_ENTRY(xrCreateVulkanInstanceKHR),
+    XR_ENTRY(xrCreateVulkanDeviceKHR),
+    XR_ENTRY(xrGetVulkanGraphicsDevice2KHR),
+    XR_ENTRY(xrGetVulkanGraphicsRequirements2KHR),
     XR_ENTRY(xrResultToString),
     XR_ENTRY(xrStructureTypeToString)
 };
