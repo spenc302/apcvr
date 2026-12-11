@@ -6,6 +6,7 @@ RUNTIME="$ROOT/runtime"
 WORK="${APCVR_OPENXR_WORK:-$RUNTIME/work/openxr-provider}"
 STAGE="${APCVR_OPENXR_STAGE:-$RUNTIME/stage/openxr-apcvr}"
 SOURCE="$WORK/OpenXR-SDK"
+VULKAN_HEADERS="$WORK/Vulkan-Headers"
 BUILD="$WORK/build"
 LOCK="$RUNTIME/sources.lock.json"
 
@@ -32,6 +33,8 @@ PY
 }
 OPENXR_URL="$(read_lock_value sources openxr_sdk url)"
 OPENXR_COMMIT="$(read_lock_value sources openxr_sdk commit)"
+VULKAN_HEADERS_URL="$(read_lock_value sources vulkan_headers url)"
+VULKAN_HEADERS_COMMIT="$(read_lock_value sources vulkan_headers commit)"
 
 mkdir -p "$WORK"
 rm -rf "$STAGE"
@@ -49,13 +52,24 @@ test -f "$SOURCE/include/openxr/openxr_platform.h"
 test -f "$SOURCE/include/openxr/openxr_loader_negotiation.h"
 python3 "$RUNTIME/patches/verify_openxr_presentation_contract.py" "$ROOT"
 
+if [[ ! -d "$VULKAN_HEADERS/.git" ]]; then
+  git clone --filter=blob:none "$VULKAN_HEADERS_URL" "$VULKAN_HEADERS"
+fi
+git -C "$VULKAN_HEADERS" fetch --depth=1 origin "$VULKAN_HEADERS_COMMIT"
+git -C "$VULKAN_HEADERS" checkout --detach "$VULKAN_HEADERS_COMMIT"
+git -C "$VULKAN_HEADERS" reset --hard "$VULKAN_HEADERS_COMMIT"
+git -C "$VULKAN_HEADERS" clean -fdx
+test "$(git -C "$VULKAN_HEADERS" rev-parse HEAD)" = "$VULKAN_HEADERS_COMMIT"
+test -f "$VULKAN_HEADERS/include/vulkan/vulkan.h"
+
 rm -rf "$BUILD"
 cmake -S "$RUNTIME/openxr_provider" -B "$BUILD" -G Ninja \
   -DCMAKE_SYSTEM_NAME=Windows \
   -DCMAKE_SYSTEM_PROCESSOR=ARM64EC \
   -DCMAKE_CXX_COMPILER=arm64ec-w64-mingw32-clang++ \
   -DCMAKE_CXX_COMPILER_TARGET=arm64ec-w64-mingw32 \
-  -DOPENXR_SDK_ROOT="$SOURCE"
+  -DOPENXR_SDK_ROOT="$SOURCE" \\
+  -DVULKAN_HEADERS_ROOT="$VULKAN_HEADERS/include"
 
 cmake --build "$BUILD" --parallel
 DLL="$BUILD/openxr_apcvr.dll"
