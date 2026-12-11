@@ -174,15 +174,14 @@ VkResult apcvr_wine_gpu_broker_create_device(
     const VkDeviceCreateInfo *create_info,
     const VkAllocationCallbacks *allocator, VkDevice *out_device)
 {
+    /* The runtime requires Vulkan 1.1. The KHR external-memory,
+     * external-semaphore, dedicated-allocation, memory-requirements2 and
+     * sampler-YCbCr dependencies are core in 1.1; only these three
+     * extension names still need explicit enablement. */
     static const char *const broker_extensions[] = {
         "VK_ANDROID_external_memory_android_hardware_buffer",
         "VK_KHR_external_semaphore_fd",
-        "VK_KHR_external_semaphore",
-        "VK_KHR_external_memory",
         "VK_EXT_queue_family_foreign",
-        "VK_KHR_dedicated_allocation",
-        "VK_KHR_get_memory_requirements2",
-        "VK_KHR_sampler_ycbcr_conversion",
     };
     const uint32_t extension_count =
         sizeof(broker_extensions) / sizeof(broker_extensions[0]);
