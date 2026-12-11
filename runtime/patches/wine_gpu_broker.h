@@ -14,6 +14,7 @@ VkResult apcvr_wine_gpu_broker_create_device(
     const VkDeviceCreateInfo* create_info,
     const VkAllocationCallbacks* allocator, VkDevice* out_device);
 void apcvr_wine_gpu_broker_shutdown(void);
+void apcvr_wine_gpu_broker_release_device_targets(VkDevice client_device);
 
 int apcvr_wine_gpu_broker_allocate_rgba8(
     uint32_t width, uint32_t height, uint64_t* buffer_id,
