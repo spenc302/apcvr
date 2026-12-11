@@ -1695,7 +1695,7 @@ XrResult XRAPI_CALL xrEndFrame(XrSession session, const XrFrameEndInfo* info)
     if (!session || !session->running) return XR_ERROR_SESSION_NOT_RUNNING;
     if (!info || info->type != XR_TYPE_FRAME_END_INFO ||
         !session->frameBegun) return XR_ERROR_CALL_ORDER_INVALID;
-    session->context->Flush();
+    if (session->context) session->context->Flush();
     bool projectionSubmitted = false;
     bool framePublished = true;
     if (info->layerCount && info->layers)
@@ -1707,7 +1707,12 @@ XrResult XRAPI_CALL xrEndFrame(XrSession session, const XrFrameEndInfo* info)
                 projectionSubmitted = true;
                 const auto* projection =
                     reinterpret_cast<const XrCompositionLayerProjection*>(info->layers[i]);
-                framePublished = publish_projection_gpu(session, projection);
+                if (session->graphicsApi == GraphicsApi::D3D11)
+                    framePublished = publish_projection_gpu(session, projection);
+                else if (session->graphicsApi == GraphicsApi::Vulkan)
+                    framePublished = publish_projection_gpu_vulkan(session, projection);
+                else
+                    framePublished = false;
                 if (!framePublished)
                     framePublished = publish_projection(session, projection);
                 break;
