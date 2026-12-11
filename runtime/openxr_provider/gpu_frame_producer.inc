@@ -253,7 +253,8 @@ bool publish_projection_gpu_vulkan(
     XrSession session, const XrCompositionLayerProjection* projection)
 {
     if (!session || session->graphicsApi != GraphicsApi::Vulkan ||
-        !session->vkDevice || !session->vkQueue || !projection ||
+        !session->vulkanGpuInteropAvailable || !session->vkDevice ||
+        !session->vkQueue || !projection ||
         projection->viewCount < 2 || !projection->views ||
         !load_gpu_bridge(session))
         return false;
