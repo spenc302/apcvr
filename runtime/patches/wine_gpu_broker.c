@@ -35,6 +35,8 @@ static pthread_mutex_t broker_lock = PTHREAD_MUTEX_INITIALIZER;
 static void *broker_library;
 static ApcvrGpuBrokerClient *broker_client;
 static unsigned int broker_users;
+static VkDevice broker_gpu_device;
+static int broker_gpu_extensions_enabled;
 
 struct apcvr_frame_target {
     uint64_t buffer_id;
@@ -193,12 +195,32 @@ VkResult apcvr_wine_gpu_broker_create_device(
     pthread_mutex_unlock(&broker_lock);
     if (!broker_ready ||
         (create_info->enabledExtensionCount && !create_info->ppEnabledExtensionNames))
-        return next(physical_device, create_info, allocator, out_device);
+    {
+        result = next(physical_device, create_info, allocator, out_device);
+        if (result == VK_SUCCESS)
+        {
+            pthread_mutex_lock(&broker_lock);
+            broker_gpu_device = *out_device;
+            broker_gpu_extensions_enabled = 0;
+            pthread_mutex_unlock(&broker_lock);
+        }
+        return result;
+    }
 
     count = create_info->enabledExtensionCount;
     names = malloc((count + extension_count) * sizeof(*names));
     if (!names)
-        return next(physical_device, create_info, allocator, out_device);
+    {
+        result = next(physical_device, create_info, allocator, out_device);
+        if (result == VK_SUCCESS)
+        {
+            pthread_mutex_lock(&broker_lock);
+            broker_gpu_device = *out_device;
+            broker_gpu_extensions_enabled = 0;
+            pthread_mutex_unlock(&broker_lock);
+        }
+        return result;
+    }
 
     for (i = 0; i < count; ++i)
         names[i] = create_info->ppEnabledExtensionNames[i];
@@ -219,14 +241,26 @@ VkResult apcvr_wine_gpu_broker_create_device(
 
     if (result == VK_SUCCESS)
     {
-        TRACE("Enabled Android AHardwareBuffer and sync-file interop on the host device\n");
+        pthread_mutex_lock(&broker_lock);
+        broker_gpu_device = *out_device;
+        broker_gpu_extensions_enabled = 1;
+        pthread_mutex_unlock(&broker_lock);
+        TRACE("Enabled Android AHardwareBuffer, foreign ownership and sync-file interop on the host device\n");
         return result;
     }
 
     *out_device = VK_NULL_HANDLE;
     WARN("Host Vulkan rejected broker interop extensions (%d); retrying without them\n",
          result);
-    return next(physical_device, create_info, allocator, out_device);
+    result = next(physical_device, create_info, allocator, out_device);
+    if (result == VK_SUCCESS)
+    {
+        pthread_mutex_lock(&broker_lock);
+        broker_gpu_device = *out_device;
+        broker_gpu_extensions_enabled = 0;
+        pthread_mutex_unlock(&broker_lock);
+    }
+    return result;
 }
 
 int apcvr_wine_gpu_broker_allocate_rgba8(
@@ -273,6 +307,16 @@ int apcvr_wine_gpu_broker_ready(void)
     return ready;
 }
 
+int apcvr_wine_gpu_broker_device_supports_external(VkDevice device)
+{
+    int supported;
+    pthread_mutex_lock(&broker_lock);
+    supported = device && device == broker_gpu_device &&
+        broker_gpu_extensions_enabled;
+    pthread_mutex_unlock(&broker_lock);
+    return supported;
+}
+
 int apcvr_wine_gpu_broker_allocate_target(
     VkPhysicalDevice physical_device, VkDevice device,
     uint32_t eye_width, uint32_t height,
@@ -287,6 +331,8 @@ int apcvr_wine_gpu_broker_allocate_target(
     if (!physical_device || !device || !eye_width || !height ||
         eye_width > UINT32_MAX / 2 || !buffer_id || !out_image)
         return -EINVAL;
+    if (!apcvr_wine_gpu_broker_device_supports_external(device))
+        return -ENOTSUP;
 
     target = calloc(1, sizeof(*target));
     if (!target) return -ENOMEM;
