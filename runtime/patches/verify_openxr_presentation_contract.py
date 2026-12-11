@@ -110,5 +110,5 @@ if producer_source.count("FlushRenderingCommands()") < 3:
 if "const uint64_t frameId = ++session->gpuFrameId" not in producer_source:
     raise SystemExit("GPU ring must advance even when a slot is busy")
 
-print("OpenXR D3D11 GPU-direct producer and CPU APCX fallback source contracts are present.")
+print("OpenXR D3D11, D3D12, and Vulkan 2 graphics binding source contracts are present.")
 print("D3D12 uses a fenced readback fallback; Vulkan has a Vulkan 2 GPU-direct producer and staging fallback.")
