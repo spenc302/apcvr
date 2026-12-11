@@ -448,6 +448,27 @@ bool send_haptic(XrAction action, XrPath subaction, float amplitude, uint32_t du
         sizeof(target)) == sizeof(packet);
 }
 
+bool wait_and_destroy_slot_fence(
+    XrSession session, GpuFrameSlot& slot, uint64_t timeoutNanoseconds)
+{
+    if (!slot.completionFence) return true;
+    if (!session || !session->vkDevice || !session->vkGetDeviceProcAddr)
+        return false;
+    auto waitForFences = reinterpret_cast<PFN_vkWaitForFences>(
+        session->vkGetDeviceProcAddr(session->vkDevice, "vkWaitForFences"));
+    auto destroyFence = reinterpret_cast<PFN_vkDestroyFence>(
+        session->vkGetDeviceProcAddr(session->vkDevice, "vkDestroyFence"));
+    if (!waitForFences || !destroyFence ||
+        waitForFences(session->vkDevice, 1, &slot.completionFence,
+                      VK_TRUE, timeoutNanoseconds) != VK_SUCCESS)
+        return false;
+    destroyFence(session->vkDevice, slot.completionFence, nullptr);
+    slot.completionFence = VK_NULL_HANDLE;
+    slot.sourceLeft = XR_NULL_HANDLE;
+    slot.sourceRight = XR_NULL_HANDLE;
+    return true;
+}
+
 bool wait_for_swapchain_gpu_usage(XrSwapchain swapchain)
 {
     if (!swapchain || !swapchain->session) return true;
@@ -462,17 +483,11 @@ bool wait_for_swapchain_gpu_usage(XrSwapchain swapchain)
         if (!slot.completionFence ||
             (slot.sourceLeft != swapchain && slot.sourceRight != swapchain))
             continue;
-        if (!waitForFences || !destroyFence ||
-            waitForFences(session->vkDevice, 1, &slot.completionFence,
-                          VK_TRUE, UINT64_MAX) != VK_SUCCESS)
+        if (!wait_and_destroy_slot_fence(session, slot, UINT64_MAX))
         {
             session->unsafeSwapchainTeardown = true;
             return false;
         }
-        destroyFence(session->vkDevice, slot.completionFence, nullptr);
-        slot.completionFence = VK_NULL_HANDLE;
-        slot.sourceLeft = XR_NULL_HANDLE;
-        slot.sourceRight = XR_NULL_HANDLE;
     }
     return true;
 }
