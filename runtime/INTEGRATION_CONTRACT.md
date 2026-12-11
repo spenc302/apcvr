@@ -167,13 +167,14 @@ The broker protocol uses a private Unix-domain socket at
 Android UID. Both native launcher paths start and stop this service with the
 Wine session and pass its location as `APCVR_GPU_BROKER_SOCKET`.
 
-The version-1 control protocol supports a hello/capability handshake,
+The version-2 control protocol supports a hello/capability handshake,
 RGBA8 AHardwareBuffer allocation, cross-client import by broker ID, and
 per-client buffer release. It also supports a three-entry pending-frame queue
 with producer-completion fence handoff, host frame acquisition,
 consumer-completion fence return, and bounded producer back-pressure before a
-buffer can be reused. The producer wait returns `-EAGAIN` rather than stalling
-a game indefinitely when the consumer is absent or behind.
+buffer can be reused. The XR frame path uses a nonblocking `TRY_WAIT_BUFFER`
+poll and falls back to APCX immediately when a slot is busy; the 250 ms wait
+is reserved for teardown and explicit cleanup.
 
 The host-side `QuestStereoFrameRenderer` prefers acquired broker
 AHardwareBuffers, waits on the producer fence in EGL, imports each buffer as a
