@@ -101,6 +101,9 @@ bool publish_projection_gpu(XrSession session,
         if (call_gpu_bridge(session, wait) != 0) {
             ls->Release(); rs->Release(); return false;
         }
+        if (!wait_and_destroy_slot_fence(session, slot, 0)) {
+            ls->Release(); rs->Release(); return false;
+        }
         slot.published = false;
         auto destroySemaphore = get_device_proc<PFN_vkDestroySemaphore>(
             session, "vkDestroySemaphore");
@@ -216,6 +219,69 @@ bool publish_projection_gpu(XrSession session,
     rs->Release();
     if (!submitted) return false;
 
+    /* DXVK restores the source image layouts after our copy submission.
+     * Queue an empty fence submission after those restore commands so
+     * swapchain destruction cannot race the trailing DXVK work. */
+    auto createFence = get_device_proc<PFN_vkCreateFence>(session, "vkCreateFence");
+    auto destroyFence = get_device_proc<PFN_vkDestroyFence>(session, "vkDestroyFence");
+    if (!createFence || !destroyFence) {
+        if (waitIdle) {
+            session->vkInterop->LockSubmissionQueue();
+            const VkResult idleResult = waitIdle(session->vkQueue);
+            session->vkInterop->ReleaseSubmissionQueue();
+            if (idleResult == VK_SUCCESS) {
+                slot.completionFence = VK_NULL_HANDLE;
+            } else {
+                session->unsafeSwapchainTeardown = true;
+                return false;
+            }
+        } else {
+            session->unsafeSwapchainTeardown = true;
+            return false;
+        }
+    } else {
+        VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        VkFence completionFence = VK_NULL_HANDLE;
+        if (createFence(session->vkDevice, &fenceInfo, nullptr,
+                        &completionFence) != VK_SUCCESS) {
+            if (!waitIdle) {
+                session->unsafeSwapchainTeardown = true;
+                return false;
+            }
+            session->vkInterop->LockSubmissionQueue();
+            const VkResult idleResult = waitIdle(session->vkQueue);
+            session->vkInterop->ReleaseSubmissionQueue();
+            if (idleResult != VK_SUCCESS) {
+                session->unsafeSwapchainTeardown = true;
+                return false;
+            }
+        } else {
+            VkSubmitInfo fenceSubmit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+            session->vkInterop->LockSubmissionQueue();
+            const VkResult fenceResult = submit(
+                session->vkQueue, 1, &fenceSubmit, completionFence);
+            session->vkInterop->ReleaseSubmissionQueue();
+            if (fenceResult == VK_SUCCESS) {
+                slot.completionFence = completionFence;
+                slot.sourceLeft = left.subImage.swapchain;
+                slot.sourceRight = right.subImage.swapchain;
+            } else {
+                destroyFence(session->vkDevice, completionFence, nullptr);
+                if (!waitIdle) {
+                    session->unsafeSwapchainTeardown = true;
+                    return false;
+                }
+                session->vkInterop->LockSubmissionQueue();
+                const VkResult idleResult = waitIdle(session->vkQueue);
+                session->vkInterop->ReleaseSubmissionQueue();
+                if (idleResult != VK_SUCCESS) {
+                    session->unsafeSwapchainTeardown = true;
+                    return false;
+                }
+            }
+        }
+    }
+
     slot.initialized = true;
     ApcvrGpuBridgeRequest publish{};
     publish.operation = APCVR_GPU_BRIDGE_PUBLISH;
@@ -228,11 +294,14 @@ bool publish_projection_gpu(XrSession session,
      * proves that it is reusable. */
     slot.published = true;
     if (call_gpu_bridge(session, publish) != 0) {
+        bool queueIdle = false;
         if (waitIdle) {
             session->vkInterop->LockSubmissionQueue();
-            waitIdle(session->vkQueue);
+            queueIdle = waitIdle(session->vkQueue) == VK_SUCCESS;
             session->vkInterop->ReleaseSubmissionQueue();
         }
+        if (queueIdle && !wait_and_destroy_slot_fence(session, slot, 0))
+            session->unsafeSwapchainTeardown = true;
         ApcvrGpuBridgeRequest wait{};
         wait.operation = APCVR_GPU_BRIDGE_TRY_WAIT;
         wait.buffer_id = slot.bufferId;
