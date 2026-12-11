@@ -94,6 +94,10 @@ bool publish_projection_gpu(XrSession session,
     const uint64_t frameId = ++session->gpuFrameId;
     GpuFrameSlot& slot =
         session->gpuSlots[(frameId - 1) % session->gpuSlots.size()];
+    if (!slot.published && slot.completionFence &&
+        !wait_and_destroy_slot_fence(session, slot, 0)) {
+        ls->Release(); rs->Release(); return false;
+    }
     if (slot.published) {
         ApcvrGpuBridgeRequest wait{};
         wait.operation = APCVR_GPU_BRIDGE_TRY_WAIT;
@@ -217,7 +221,6 @@ bool publish_projection_gpu(XrSession session,
     session->vkInterop->FlushRenderingCommands();
     ls->Release();
     rs->Release();
-    if (!submitted) return false;
 
     /* DXVK restores the source image layouts after our copy submission.
      * Queue an empty fence submission after those restore commands so
@@ -282,6 +285,7 @@ bool publish_projection_gpu(XrSession session,
         }
     }
 
+    if (!submitted) return false;
     slot.initialized = true;
     ApcvrGpuBridgeRequest publish{};
     publish.operation = APCVR_GPU_BRIDGE_PUBLISH;
@@ -367,6 +371,9 @@ bool publish_projection_gpu_vulkan(
     const uint64_t frameId = ++session->gpuFrameId;
     GpuFrameSlot& slot =
         session->gpuSlots[(frameId - 1) % session->gpuSlots.size()];
+    if (!slot.published && slot.completionFence &&
+        !wait_and_destroy_slot_fence(session, slot, 0))
+        return false;
     if (slot.published)
     {
         ApcvrGpuBridgeRequest wait{};
