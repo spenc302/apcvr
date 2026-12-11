@@ -1398,7 +1398,7 @@ XrResult XRAPI_CALL xrCreateVulkanDeviceKHR(
         auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
             createInfo->pfnGetInstanceProcAddr(candidate, "vkGetPhysicalDeviceProperties"));
         if (!getProperties) continue;
-        VkPhysicalDevice selected = devices[0];
+        VkPhysicalDevice selected = VK_NULL_HANDLE;
         for (VkPhysicalDevice device : devices)
         {
             VkPhysicalDeviceProperties properties{};
@@ -1410,7 +1410,7 @@ XrResult XRAPI_CALL xrCreateVulkanDeviceKHR(
                 break;
             }
         }
-        if (selected == createInfo->vulkanPhysicalDevice)
+        if (selected && selected == createInfo->vulkanPhysicalDevice)
         {
             matchingInstance = candidate;
             break;
@@ -1517,18 +1517,20 @@ XrResult XRAPI_CALL xrGetVulkanGraphicsDevice2KHR(
         FreeLibrary(module);
         return XR_ERROR_GRAPHICS_DEVICE_INVALID;
     }
-    *physicalDevice = devices[0];
+    *physicalDevice = VK_NULL_HANDLE;
     for (VkPhysicalDevice candidate : devices)
     {
         VkPhysicalDeviceProperties properties{};
         getProperties(candidate, &properties);
-        if (properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
+        if (properties.apiVersion >= VK_API_VERSION_1_1 &&
+            properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
         {
             *physicalDevice = candidate;
             break;
         }
     }
     FreeLibrary(module);
+    if (!*physicalDevice) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
     if (std::find(instance->vulkanInstances.begin(), instance->vulkanInstances.end(),
                   getInfo->vulkanInstance) == instance->vulkanInstances.end())
         instance->vulkanInstances.push_back(getInfo->vulkanInstance);
@@ -1639,18 +1641,19 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
         if (enumeratePhysicalDevices(session->vkInstance, &physicalCount,
                                      physicalDevices.data()) != VK_SUCCESS)
             return XR_ERROR_GRAPHICS_DEVICE_INVALID;
-        VkPhysicalDevice selectedPhysical = physicalDevices[0];
+        VkPhysicalDevice selectedPhysical = VK_NULL_HANDLE;
         for (VkPhysicalDevice candidate : physicalDevices)
         {
             VkPhysicalDeviceProperties properties{};
             getPhysicalProperties(candidate, &properties);
-            if (properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
+            if (properties.apiVersion >= VK_API_VERSION_1_1 &&
+                properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
             {
                 selectedPhysical = candidate;
                 break;
             }
         }
-        if (selectedPhysical != session->vkPhysicalDevice)
+        if (!selectedPhysical || selectedPhysical != session->vkPhysicalDevice)
             return XR_ERROR_GRAPHICS_DEVICE_INVALID;
 
         auto getQueueProperties =
