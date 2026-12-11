@@ -86,9 +86,9 @@ broker image or APCX frame and submits it to the MediaCodec input surface.
 This is an experimental D3D11/D3D12 implementation, not a complete production
 runtime. D3D11 attempts a DXVK GPU-direct copy with APCX fallback; D3D12 currently
 uses a fenced D3D12 readback path into APCX and does not yet have a GPU-direct
-producer. Vulkan OpenXR graphics binding and optional OpenXR extensions remain
-unimplemented. The provider and Android frame consumer have not been compiled
-or device-validated. The ARM64EC provider build is
+producer. Vulkan OpenXR uses the Vulkan 2 binding and a GPU-direct AHardwareBuffer producer
+with staging readback fallback. The provider and Android frame consumer have
+not been compiled or device-validated. The ARM64EC provider build is
 `runtime/build_openxr_provider.sh`; the Colab and manual full-build
 orchestration include it before runtime packaging.
 
@@ -121,7 +121,7 @@ tracking, and haptic return. The Windows game-facing provider has a source-integ
 producer: it queries DXVK interop for the released eye images, copies them on
 the DXVK graphics queue into a broker-owned AHardwareBuffer ring, and publishes
 sync-file fences through the Wine PE-to-Unix bridge. Slot reuse is polled
-without blocking the XR frame loop; busy slots fall back to APCX CPU readback. D3D12/Vulkan OpenXR bindings, source compilation, and
+without blocking the XR frame loop; busy slots fall back to APCX CPU readback. Vulkan OpenXR binding, source compilation, and
 device validation remain outstanding.
 
 ## Runtime ownership rules
@@ -141,7 +141,7 @@ device validation remain outstanding.
 
 No completed Wine/FEX runtime package or Windows-format DXVK/VKD3D package is
 currently produced by this repository. Source implementations exist for the
-Android Wine host, the Windows ARM64EC OpenXR D3D11 provider, the D3D11
+Android Wine host, the Windows ARM64EC OpenXR D3D11/D3D12/Vulkan provider, the D3D11
 swapchain-to-EGL shared-frame bridge, Vulkan-to-encoder native-window handoff,
 and Quest stereo transport. None has been built or device-validated. No build
 or device test is claimed.
