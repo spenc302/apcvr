@@ -131,10 +131,22 @@ replace_once(
     struct vulkan_semaphore *semaphore;
 
     if (!params || params->size != sizeof(*params) ||
-        params->version != APCVR_GPU_BRIDGE_VERSION)
+        params->version != APCVR_GPU_BRIDGE_VERSION ||
+        params->reserved[0] || params->reserved[1] ||
+        params->reserved[2] || params->reserved[3])
         return STATUS_INVALID_PARAMETER;
 
     C_ASSERT(sizeof(*params) == sizeof(ApcvrGpuBridgeRequest));
+    C_ASSERT(offsetof(struct apcvr_gpu_broker_call_params, physical_device) ==
+             offsetof(ApcvrGpuBridgeRequest, physical_device));
+    C_ASSERT(offsetof(struct apcvr_gpu_broker_call_params, output_image) ==
+             offsetof(ApcvrGpuBridgeRequest, output_image));
+    C_ASSERT(offsetof(struct apcvr_gpu_broker_call_params, reserved) ==
+             offsetof(ApcvrGpuBridgeRequest, reserved));
+
+    params->result = -EINVAL;
+    params->capabilities = 0;
+    params->output_image = 0;
     if (!apcvr_wine_gpu_broker_ready())
         params->result = -ENOTCONN;
     else if (params->operation == APCVR_GPU_BRIDGE_QUERY)
@@ -155,7 +167,9 @@ replace_once(
     }
     else if (params->operation == APCVR_GPU_BRIDGE_ALLOCATE_RGBA8)
     {
-        if (!params->physical_device || !params->device)
+        if (!params->physical_device || !params->device ||
+            !params->width || !params->height ||
+            params->width > 4096 || params->height > 4096)
             params->result = -EINVAL;
         else
         {
@@ -181,7 +195,8 @@ replace_once(
     }
     else if (params->operation == APCVR_GPU_BRIDGE_PUBLISH)
     {
-        if (!params->device || !params->producer_semaphore)
+        if (!params->buffer_id || !params->frame_id ||
+            !params->device || !params->producer_semaphore)
             params->result = -EINVAL;
         else
         {
@@ -200,11 +215,14 @@ replace_once(
         }
     }
     else if (params->operation == APCVR_GPU_BRIDGE_TRY_WAIT)
-        params->result = apcvr_wine_gpu_broker_try_wait_buffer(params->buffer_id);
+        params->result = params->buffer_id
+            ? apcvr_wine_gpu_broker_try_wait_buffer(params->buffer_id) : -EINVAL;
     else if (params->operation == APCVR_GPU_BRIDGE_WAIT)
-        params->result = apcvr_wine_gpu_broker_wait_buffer(params->buffer_id);
+        params->result = params->buffer_id
+            ? apcvr_wine_gpu_broker_wait_buffer(params->buffer_id) : -EINVAL;
     else if (params->operation == APCVR_GPU_BRIDGE_RELEASE)
-        params->result = apcvr_wine_gpu_broker_release_target(params->buffer_id);
+        params->result = params->buffer_id
+            ? apcvr_wine_gpu_broker_release_target(params->buffer_id) : -EINVAL;
     else
         params->result = -EINVAL;
 
