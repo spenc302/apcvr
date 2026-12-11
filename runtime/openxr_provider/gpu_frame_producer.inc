@@ -85,8 +85,11 @@ bool publish_projection_gpu(XrSession session,
         ls->Release(); rs->Release(); return false;
     }
 
+    /* Advance on every GPU attempt, not only successful publishes, so a
+     * busy slot never pins the XR loop to the same ring entry. */
+    const uint64_t frameId = ++session->gpuFrameId;
     GpuFrameSlot& slot =
-        session->gpuSlots[session->gpuFrameId % session->gpuSlots.size()];
+        session->gpuSlots[(frameId - 1) % session->gpuSlots.size()];
     if (slot.published) {
         ApcvrGpuBridgeRequest wait{};
         wait.operation = APCVR_GPU_BRIDGE_TRY_WAIT;
@@ -213,7 +216,7 @@ bool publish_projection_gpu(XrSession session,
     ApcvrGpuBridgeRequest publish{};
     publish.operation = APCVR_GPU_BRIDGE_PUBLISH;
     publish.buffer_id = slot.bufferId;
-    publish.frame_id = ++session->gpuFrameId;
+    publish.frame_id = frameId;
     publish.device = opaque_vulkan_handle(session->vkDevice);
     publish.producer_semaphore = opaque_vulkan_handle(slot.producerSemaphore);
     /* Treat a lost reply as an uncertain publish: the Unix server may
