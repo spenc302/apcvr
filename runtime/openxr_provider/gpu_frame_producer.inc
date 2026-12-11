@@ -373,6 +373,7 @@ bool publish_projection_gpu_vulkan(
         wait.operation = APCVR_GPU_BRIDGE_TRY_WAIT;
         wait.buffer_id = slot.bufferId;
         if (call_gpu_bridge(session, wait) != 0) return false;
+        if (!wait_and_destroy_slot_fence(session, slot, 0)) return false;
         slot.published = false;
         auto destroySemaphore = get_device_proc<PFN_vkDestroySemaphore>(
             session, "vkDestroySemaphore");
@@ -391,7 +392,10 @@ bool publish_projection_gpu_vulkan(
     auto copy = get_device_proc<PFN_vkCmdCopyImage>(session, "vkCmdCopyImage");
     auto submit = get_device_proc<PFN_vkQueueSubmit>(session, "vkQueueSubmit");
     auto waitIdle = get_device_proc<PFN_vkQueueWaitIdle>(session, "vkQueueWaitIdle");
-    if (!reset || !begin || !end || !barrier || !copy || !submit)
+    auto createFence = get_device_proc<PFN_vkCreateFence>(session, "vkCreateFence");
+    auto destroyFence = get_device_proc<PFN_vkDestroyFence>(session, "vkDestroyFence");
+    if (!reset || !begin || !end || !barrier || !copy || !submit ||
+        !createFence || !destroyFence)
         return false;
 
     if (reset(slot.commandBuffer, 0) != VK_SUCCESS) return false;
@@ -488,14 +492,24 @@ bool publish_projection_gpu_vulkan(
         0, 0, nullptr, 0, nullptr, releaseCount, releases);
 
     if (end(slot.commandBuffer) != VK_SUCCESS) return false;
+    VkFenceCreateInfo fenceInfo{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    VkFence completionFence = VK_NULL_HANDLE;
+    if (createFence(session->vkDevice, &fenceInfo, nullptr,
+                    &completionFence) != VK_SUCCESS)
+        return false;
     VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
     submitInfo.commandBufferCount = 1;
     submitInfo.pCommandBuffers = &slot.commandBuffer;
     submitInfo.signalSemaphoreCount = 1;
     submitInfo.pSignalSemaphores = &slot.producerSemaphore;
-    if (submit(session->vkQueue, 1, &submitInfo, VK_NULL_HANDLE) != VK_SUCCESS)
+    if (submit(session->vkQueue, 1, &submitInfo, completionFence) != VK_SUCCESS)
+    {
+        destroyFence(session->vkDevice, completionFence, nullptr);
         return false;
-
+    }
+    slot.completionFence = completionFence;
+    slot.sourceLeft = left.subImage.swapchain;
+    slot.sourceRight = right.subImage.swapchain;
     slot.initialized = true;
     slot.published = true;
     ApcvrGpuBridgeRequest publish{};
@@ -506,11 +520,13 @@ bool publish_projection_gpu_vulkan(
     publish.producer_semaphore = opaque_vulkan_handle(slot.producerSemaphore);
     if (call_gpu_bridge(session, publish) != 0)
     {
-        if (waitIdle) (void)waitIdle(session->vkQueue);
+        const bool queueIdle = waitIdle && waitIdle(session->vkQueue) == VK_SUCCESS;
+        if (queueIdle && !wait_and_destroy_slot_fence(session, slot, 0))
+            session->unsafeSwapchainTeardown = true;
         ApcvrGpuBridgeRequest wait{};
         wait.operation = APCVR_GPU_BRIDGE_TRY_WAIT;
         wait.buffer_id = slot.bufferId;
-        if (call_gpu_bridge(session, wait) == 0)
+        if (call_gpu_bridge(session, wait) == 0 && queueIdle)
         {
             slot.published = false;
             auto destroySemaphore = get_device_proc<PFN_vkDestroySemaphore>(
