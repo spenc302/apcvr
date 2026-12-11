@@ -1655,7 +1655,10 @@ XrResult XRAPI_CALL xrCreateSwapchain(
 {
     if (!session || !info || !output || info->type != XR_TYPE_SWAPCHAIN_CREATE_INFO)
         return XR_ERROR_VALIDATION_FAILURE;
-    if (info->format != DXGI_FORMAT_R8G8B8A8_UNORM)
+    if ((session->graphicsApi == GraphicsApi::Vulkan &&
+         info->format != VK_FORMAT_R8G8B8A8_UNORM) ||
+        (session->graphicsApi != GraphicsApi::Vulkan &&
+         info->format != DXGI_FORMAT_R8G8B8A8_UNORM))
         return XR_ERROR_SWAPCHAIN_FORMAT_UNSUPPORTED;
     if (info->width < 2 || info->width > kMaxEyeDimension ||
         info->height < 2 || info->height > kMaxEyeDimension)
@@ -1673,12 +1676,111 @@ XrResult XRAPI_CALL xrCreateSwapchain(
     swapchain->width = info->width;
     swapchain->height = info->height;
     swapchain->arraySize = info->arraySize;
-    swapchain->format = static_cast<DXGI_FORMAT>(info->format);
+    if (session->graphicsApi != GraphicsApi::Vulkan)
+        swapchain->format = static_cast<DXGI_FORMAT>(info->format);
 
     if (!(info->usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT))
         return XR_ERROR_VALIDATION_FAILURE;
 
-    if (session->graphicsApi == GraphicsApi::D3D12)
+    if (session->graphicsApi == GraphicsApi::Vulkan)
+    {
+        if (!(info->usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT))
+            return XR_ERROR_VALIDATION_FAILURE;
+        auto createImage = get_device_proc<PFN_vkCreateImage>(
+            session, "vkCreateImage");
+        auto getRequirements = get_device_proc<PFN_vkGetImageMemoryRequirements>(
+            session, "vkGetImageMemoryRequirements");
+        auto allocateMemory = get_device_proc<PFN_vkAllocateMemory>(
+            session, "vkAllocateMemory");
+        auto bindMemory = get_device_proc<PFN_vkBindImageMemory>(
+            session, "vkBindImageMemory");
+        auto getMemoryProperties =
+            get_instance_proc<PFN_vkGetPhysicalDeviceMemoryProperties>(
+                session, "vkGetPhysicalDeviceMemoryProperties");
+        if (!createImage || !getRequirements || !allocateMemory ||
+            !bindMemory || !getMemoryProperties)
+            return XR_ERROR_RUNTIME_FAILURE;
+
+        VkImageUsageFlags usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                                  VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+        if (info->usageFlags & XR_SWAPCHAIN_USAGE_SAMPLED_BIT)
+            usage |= VK_IMAGE_USAGE_SAMPLED_BIT;
+        if (info->usageFlags & XR_SWAPCHAIN_USAGE_UNORDERED_ACCESS_BIT)
+            usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        if (info->usageFlags & XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT)
+            usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (info->usageFlags & XR_SWAPCHAIN_USAGE_INPUT_ATTACHMENT_BIT)
+            usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
+
+        VkPhysicalDeviceMemoryProperties memoryProperties{};
+        getMemoryProperties(session->vkPhysicalDevice, &memoryProperties);
+        for (uint32_t i = 0; i < 3; ++i)
+        {
+            VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+            imageInfo.imageType = VK_IMAGE_TYPE_2D;
+            imageInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
+            imageInfo.extent = {info->width, info->height, 1};
+            imageInfo.mipLevels = info->mipCount;
+            imageInfo.arrayLayers = info->arraySize;
+            imageInfo.samples = static_cast<VkSampleCountFlagBits>(info->sampleCount);
+            imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+            imageInfo.usage = usage;
+            imageInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+            imageInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+            VkImage image = VK_NULL_HANDLE;
+            if (createImage(session->vkDevice, &imageInfo, nullptr, &image) != VK_SUCCESS)
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            swapchain->vkImages.push_back(image);
+
+            VkMemoryRequirements requirements{};
+            getRequirements(session->vkDevice, image, &requirements);
+            uint32_t memoryType = UINT32_MAX;
+            for (uint32_t m = 0; m < memoryProperties.memoryTypeCount; ++m)
+            {
+                if ((requirements.memoryTypeBits & (1u << m)) &&
+                    (memoryProperties.memoryTypes[m].propertyFlags &
+                     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+                {
+                    memoryType = m;
+                    break;
+                }
+            }
+            if (memoryType == UINT32_MAX)
+            {
+                for (uint32_t m = 0; m < memoryProperties.memoryTypeCount; ++m)
+                    if (requirements.memoryTypeBits & (1u << m)) {
+                        memoryType = m;
+                        break;
+                    }
+            }
+            if (memoryType == UINT32_MAX)
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            VkMemoryAllocateInfo allocation{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+            allocation.allocationSize = requirements.size;
+            allocation.memoryTypeIndex = memoryType;
+            VkDeviceMemory memory = VK_NULL_HANDLE;
+            if (allocateMemory(session->vkDevice, &allocation, nullptr, &memory) != VK_SUCCESS)
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            swapchain->vkMemory.push_back(memory);
+            if (bindMemory(session->vkDevice, image, memory, 0) != VK_SUCCESS)
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            swapchain->vkImageInitialized.push_back(false);
+        }
+    }
+    else if (session->graphicsApi == GraphicsApi::D3D12)
     {
         D3D12_RESOURCE_DESC desc{};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -1757,8 +1859,10 @@ XrResult XRAPI_CALL xrEnumerateSwapchainFormats(
     XrSession session, uint32_t capacity, uint32_t* count, int64_t* formats)
 {
     if (!session) return XR_ERROR_HANDLE_INVALID;
-    return enumerate_values(capacity, count, formats,
-        std::vector<int64_t>{static_cast<int64_t>(DXGI_FORMAT_R8G8B8A8_UNORM)});
+    const int64_t format = session->graphicsApi == GraphicsApi::Vulkan
+        ? static_cast<int64_t>(VK_FORMAT_R8G8B8A8_UNORM)
+        : static_cast<int64_t>(DXGI_FORMAT_R8G8B8A8_UNORM);
+    return enumerate_values(capacity, count, formats, std::vector<int64_t>{format});
 }
 
 XrResult XRAPI_CALL xrEnumerateSwapchainImages(
@@ -1766,14 +1870,27 @@ XrResult XRAPI_CALL xrEnumerateSwapchainImages(
     XrSwapchainImageBaseHeader* images)
 {
     if (!swapchain || !count) return XR_ERROR_VALIDATION_FAILURE;
-    const uint32_t imageCount = swapchain->session->graphicsApi == GraphicsApi::D3D12
-        ? static_cast<uint32_t>(swapchain->images12.size())
-        : static_cast<uint32_t>(swapchain->images.size());
+    const uint32_t imageCount =
+        swapchain->session->graphicsApi == GraphicsApi::Vulkan
+            ? static_cast<uint32_t>(swapchain->vkImages.size())
+            : swapchain->session->graphicsApi == GraphicsApi::D3D12
+                ? static_cast<uint32_t>(swapchain->images12.size())
+                : static_cast<uint32_t>(swapchain->images.size());
     *count = imageCount;
     if (!capacity) return XR_SUCCESS;
     if (capacity < imageCount) return XR_ERROR_SIZE_INSUFFICIENT;
     if (!images) return XR_ERROR_VALIDATION_FAILURE;
-    if (swapchain->session->graphicsApi == GraphicsApi::D3D12)
+    if (swapchain->session->graphicsApi == GraphicsApi::Vulkan)
+    {
+        auto* vkImages = reinterpret_cast<XrSwapchainImageVulkan2KHR*>(images);
+        for (uint32_t i = 0; i < imageCount; ++i)
+        {
+            if (vkImages[i].type != XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR)
+                return XR_ERROR_VALIDATION_FAILURE;
+            vkImages[i].image = swapchain->vkImages[i];
+        }
+    }
+    else if (swapchain->session->graphicsApi == GraphicsApi::D3D12)
     {
         auto* d3dImages = reinterpret_cast<XrSwapchainImageD3D12KHR*>(images);
         for (uint32_t i = 0; i < imageCount; ++i)
@@ -1803,9 +1920,12 @@ XrResult XRAPI_CALL xrAcquireSwapchainImage(
         return XR_ERROR_VALIDATION_FAILURE;
     if (swapchain->acquiredImage != UINT32_MAX) return XR_ERROR_CALL_ORDER_INVALID;
     swapchain->lastReleasedImage = UINT32_MAX;
-    const uint32_t imageCount = swapchain->session->graphicsApi == GraphicsApi::D3D12
-        ? static_cast<uint32_t>(swapchain->images12.size())
-        : static_cast<uint32_t>(swapchain->images.size());
+    const uint32_t imageCount =
+        swapchain->session->graphicsApi == GraphicsApi::Vulkan
+            ? static_cast<uint32_t>(swapchain->vkImages.size())
+            : swapchain->session->graphicsApi == GraphicsApi::D3D12
+                ? static_cast<uint32_t>(swapchain->images12.size())
+                : static_cast<uint32_t>(swapchain->images.size());
     if (!imageCount) return XR_ERROR_RUNTIME_FAILURE;
     swapchain->acquiredImage = swapchain->nextImage++ % imageCount;
     *index = swapchain->acquiredImage;
