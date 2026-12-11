@@ -1,6 +1,13 @@
 cmake_minimum_required(VERSION 3.22)
 project(apcvr_openxr_provider LANGUAGES CXX)
 
+if(NOT DEFINED OPENXR_SDK_ROOT)
+    message(FATAL_ERROR "OPENXR_SDK_ROOT is required")
+endif()
+if(NOT DEFINED VULKAN_HEADERS_ROOT)
+    message(FATAL_ERROR "VULKAN_HEADERS_ROOT is required")
+endif()
+
 add_library(openxr_apcvr SHARED provider.cpp openxr_apcvr.def)
 target_compile_features(openxr_apcvr PRIVATE cxx_std_17)
 target_compile_definitions(openxr_apcvr PRIVATE
