@@ -35,7 +35,6 @@ static pthread_mutex_t broker_lock = PTHREAD_MUTEX_INITIALIZER;
 static void *broker_library;
 static ApcvrGpuBrokerClient *broker_client;
 static unsigned int broker_users;
-static VkDevice broker_gpu_device;
 static int broker_gpu_extensions_enabled;
 
 struct apcvr_frame_target {
@@ -155,7 +154,6 @@ void apcvr_wine_gpu_broker_shutdown(void)
     }
     else if (!broker_users)
     {
-        broker_gpu_device = VK_NULL_HANDLE;
         broker_gpu_extensions_enabled = 0;
         if (broker_client && broker_disconnect)
             broker_disconnect(broker_client);
@@ -202,7 +200,6 @@ VkResult apcvr_wine_gpu_broker_create_device(
         if (result == VK_SUCCESS)
         {
             pthread_mutex_lock(&broker_lock);
-            broker_gpu_device = *out_device;
             broker_gpu_extensions_enabled = 0;
             pthread_mutex_unlock(&broker_lock);
         }
@@ -244,7 +241,6 @@ VkResult apcvr_wine_gpu_broker_create_device(
     if (result == VK_SUCCESS)
     {
         pthread_mutex_lock(&broker_lock);
-        broker_gpu_device = *out_device;
         broker_gpu_extensions_enabled = 1;
         pthread_mutex_unlock(&broker_lock);
         TRACE("Enabled Android AHardwareBuffer, foreign ownership and sync-file interop on the host device\n");
@@ -258,7 +254,6 @@ VkResult apcvr_wine_gpu_broker_create_device(
     if (result == VK_SUCCESS)
     {
         pthread_mutex_lock(&broker_lock);
-        broker_gpu_device = *out_device;
         broker_gpu_extensions_enabled = 0;
         pthread_mutex_unlock(&broker_lock);
     }
@@ -313,8 +308,10 @@ int apcvr_wine_gpu_broker_device_supports_external(VkDevice device)
 {
     int supported;
     pthread_mutex_lock(&broker_lock);
-    supported = device && device == broker_gpu_device &&
-        broker_gpu_extensions_enabled;
+    /* The current provider uses one DXVK Vulkan device per Wine process.
+     * Track whether the most recently created host device accepted the full
+     * broker extension set; never assume FOREIGN ownership is available. */
+    supported = device != VK_NULL_HANDLE && broker_gpu_extensions_enabled;
     pthread_mutex_unlock(&broker_lock);
     return supported;
 }
