@@ -92,7 +92,7 @@ require("wine_broker", [
 require("wine_gpu_bridge_patch", [
     "apcvrGpuBrokerCall", "unix_apcvr_gpu_broker_call",
     "APCVR_GPU_BRIDGE_ALLOCATE_RGBA8", "APCVR_GPU_BRIDGE_PUBLISH",
-    "APCVR_GPU_BRIDGE_WAIT", "APCVR_GPU_BRIDGE_RELEASE", "APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE",
+    "APCVR_GPU_BRIDGE_WAIT", "APCVR_GPU_BRIDGE_TRY_WAIT", "APCVR_GPU_BRIDGE_RELEASE", "APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE",
 ], "Wine PE-to-Unix bridge patch")
 require("public_gpu_bridge_header", [
     "APCVR_GPU_BRIDGE_VERSION", "ApcvrGpuBridgeRequest",
@@ -141,7 +141,7 @@ require("wine_broker_header", [
     "apcvr_wine_gpu_broker_create_sync_fd_semaphore",
     "apcvr_wine_gpu_broker_export_sync_fd",
     "apcvr_wine_gpu_broker_import_sync_fd",
-    "apcvr_wine_gpu_broker_device_supports_external",
+    "apcvr_wine_gpu_broker_device_supports_external", "apcvr_wine_gpu_broker_try_wait_buffer",
 ], "Wine broker access API")
 require("public_vulkan_header", [
     "apcvr_import_hardware_buffer_to_vulkan",
