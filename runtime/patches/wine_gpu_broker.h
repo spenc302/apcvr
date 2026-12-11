@@ -21,6 +21,7 @@ int apcvr_wine_gpu_broker_allocate_rgba8(
 int apcvr_wine_gpu_broker_publish_frame(
     uint64_t buffer_id, uint64_t frame_id, int producer_fence_fd);
 int apcvr_wine_gpu_broker_wait_buffer(uint64_t buffer_id);
+int apcvr_wine_gpu_broker_try_wait_buffer(uint64_t buffer_id);
 int apcvr_wine_gpu_broker_release_buffer(uint64_t buffer_id);
 int apcvr_wine_gpu_broker_ready(void);
 int apcvr_wine_gpu_broker_device_supports_external(VkDevice device);
