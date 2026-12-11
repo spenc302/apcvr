@@ -61,7 +61,7 @@ replace_once(
 replace_once(
     "dlls/winevulkan/vulkan.c",
     "    device->obj.p_vkDestroyDevice(device->obj.host.device, NULL /* pAllocator */);\n",
-    "    apcvr_wine_gpu_broker_release_device_targets(client_device);\n"
+    "    apcvr_wine_gpu_broker_release_device_targets(device->obj.host.device);\n"
     "    device->obj.p_vkDestroyDevice(device->obj.host.device, NULL /* pAllocator */);\n",
 )
 replace_once(
