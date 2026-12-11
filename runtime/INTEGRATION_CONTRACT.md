@@ -105,10 +105,12 @@ release. The Unix adapter retains the imported AHardwareBuffer-backed Vulkan
 image and its broker ID; it does not return an AHardwareBuffer pointer or FD
 to the PE caller.
 
-The Wine device-create adapter enables the complete broker extension set
-(`VK_ANDROID_external_memory_android_hardware_buffer`,
-`VK_KHR_external_semaphore_fd`, and `VK_EXT_queue_family_foreign`, plus their
-required dependencies) as one capability group. If the host driver rejects
+The provider requires Vulkan 1.1. The device-create helper adds supported
+AHardwareBuffer, sync-file semaphore, and foreign-queue extensions. Vulkan 1.1
+core supplies the promoted external-memory, external-semaphore,
+dedicated-allocation, memory-requirements2, and sampler-YCbCr dependencies.
+The Wine adapter enables the three remaining extension names as one
+capability group. If the host driver rejects
 that group, the adapter retries the original game device creation without the
 broker extensions and refuses GPU target allocation. The current capability
 flag assumes one DXVK Vulkan device per Wine process; multi-device tracking is
