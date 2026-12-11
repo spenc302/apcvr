@@ -87,8 +87,6 @@ install -m 0644 "$RUNTIME/openxr_provider/runtime.json" \
 if [[ -f "$SOURCE/LICENSE" ]]; then
   install -m 0644 "$SOURCE/LICENSE" "$STAGE/licenses/openxr-sdk-LICENSE"
 fi
-install -m 0644 "$VULKAN_HEADERS/LICENSE.md" \
-  "$STAGE/licenses/vulkan-headers-LICENSE.md"
 install -m 0644 "$RUNTIME/openxr_provider/licenses/dxvk-LICENSE" \
   "$STAGE/licenses/dxvk-LICENSE"
 install -m 0644 "$RUNTIME/openxr_provider/licenses/vulkan-headers-LICENSE.md" \
