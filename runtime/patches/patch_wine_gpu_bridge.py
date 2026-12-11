@@ -199,6 +199,8 @@ replace_once(
             }
         }
     }
+    else if (params->operation == APCVR_GPU_BRIDGE_TRY_WAIT)
+        params->result = apcvr_wine_gpu_broker_try_wait_buffer(params->buffer_id);
     else if (params->operation == APCVR_GPU_BRIDGE_WAIT)
         params->result = apcvr_wine_gpu_broker_wait_buffer(params->buffer_id);
     else if (params->operation == APCVR_GPU_BRIDGE_RELEASE)
