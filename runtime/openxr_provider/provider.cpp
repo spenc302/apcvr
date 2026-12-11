@@ -955,6 +955,11 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
     session->device->GetImmediateContext(&session->context);
     if (!session->context)
     {
+        if (session->vkInterop)
+        {
+            session->vkInterop->Release();
+            session->vkInterop = nullptr;
+        }
         session->device->Release();
         session->device = nullptr;
         return XR_ERROR_GRAPHICS_DEVICE_INVALID;
