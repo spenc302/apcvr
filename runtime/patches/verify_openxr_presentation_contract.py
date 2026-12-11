@@ -38,8 +38,7 @@ require("gpu_producer", [
     "GetVulkanImageInfo", "GetSubmissionQueue", "LockSubmissionQueue",
     "VK_IMAGE_USAGE_TRANSFER_SRC_BIT", "VK_QUEUE_FAMILY_FOREIGN_EXT",
     "VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL", "vkCmdCopyImage",
-    "APCVR_GPU_BRIDGE_ALLOCATE_RGBA8", "APCVR_GPU_BRIDGE_PUBLISH",
-    "APCVR_GPU_BRIDGE_WAIT", "producerSemaphore",
+    "APCVR_GPU_BRIDGE_PUBLISH", "APCVR_GPU_BRIDGE_WAIT", "producerSemaphore",
 ], "DXVK eye-image GPU producer")
 require("dxvk_interop", [
     "IDXGIVkInteropSurface", "GetVulkanImageInfo",
@@ -58,7 +57,7 @@ require("provider", [
     "eyeWidth * 2", "info->arraySize > 2",
     "left.subImage.swapchain->session != session",
     "right.subImage.swapchain->session != session",
-    "publish_projection(session",
+    "publish_projection(session", "APCVR_GPU_BRIDGE_ALLOCATE_RGBA8",
 ], "OpenXR D3D11 frame producer")
 
 # Native reader: same header size, bounded copy and sequence recheck.
