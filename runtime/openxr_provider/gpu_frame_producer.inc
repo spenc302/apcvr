@@ -264,10 +264,6 @@ void release_gpu_resources(XrSession session)
         session->vkInterop->Release();
         session->vkInterop = nullptr;
     }
-    if (session->vulkanLoaderModule) {
-        FreeLibrary(session->vulkanLoaderModule);
-        session->vulkanLoaderModule = nullptr;
-    }
     if (session->wineVulkanModule) {
         FreeLibrary(session->wineVulkanModule);
         session->wineVulkanModule = nullptr;
