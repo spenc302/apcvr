@@ -8,6 +8,9 @@
 #include <d3d11.h>
 #include <dxgi.h>
 #include <dxgi1_2.h>
+#include <vulkan/vulkan.h>
+#include "apcvr_gpu_bridge.h"
+#include "dxvk_vulkan_interop.h"
 #define XR_NO_PROTOTYPES
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
@@ -25,6 +28,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -66,6 +70,18 @@ static_assert(sizeof(SharedFrameHeader) == 40, "OpenXR frame IPC layout changed"
 } // namespace
 
 /* OpenXR opaque handles are declared in the global namespace by openxr.h. */
+struct GpuFrameSlot {
+    uint64_t bufferId = 0;
+    VkImage outputImage = VK_NULL_HANDLE;
+    VkSemaphore producerSemaphore = VK_NULL_HANDLE;
+    VkCommandPool commandPool = VK_NULL_HANDLE;
+    VkCommandBuffer commandBuffer = VK_NULL_HANDLE;
+    bool initialized = false;
+    bool published = false;
+};
+
+using ApcvrGpuBridgeCall = LONG (WINAPI *)(ApcvrGpuBridgeRequest*);
+
 struct XrInstance_T;
 struct XrSession_T;
 struct XrSpace_T;
@@ -85,6 +101,19 @@ struct XrSession_T {
     XrInstance instance = XR_NULL_HANDLE;
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;
+    IDXGIVkInteropDevice1* vkInterop = nullptr;
+    VkInstance vkInstance = VK_NULL_HANDLE;
+    VkPhysicalDevice vkPhysicalDevice = VK_NULL_HANDLE;
+    VkDevice vkDevice = VK_NULL_HANDLE;
+    VkQueue vkQueue = VK_NULL_HANDLE;
+    uint32_t vkQueueFamily = UINT32_MAX;
+    uint32_t vkQueueIndex = 0;
+    HMODULE wineVulkanModule = nullptr;
+    HMODULE vulkanLoaderModule = nullptr;
+    ApcvrGpuBridgeCall gpuBridgeCall = nullptr;
+    PFN_vkGetDeviceProcAddr vkGetDeviceProcAddr = nullptr;
+    std::array<GpuFrameSlot, 3> gpuSlots{};
+    uint64_t gpuFrameId = 0;
     XrSessionState state = XR_SESSION_STATE_IDLE;
     bool running = false;
     bool frameWaited = false;
