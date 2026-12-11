@@ -54,6 +54,17 @@ replace_once(
     '#include "vulkan_private.h"\n#include "apcvr_wine_gpu_broker.h"\n',
 )
 replace_once(
+    "dlls/winevulkan/vulkan.c",
+    '#include "vulkan_private.h"\n',
+    '#include "vulkan_private.h"\n#include "apcvr_wine_gpu_broker.h"\n',
+)
+replace_once(
+    "dlls/winevulkan/vulkan.c",
+    "    device->obj.p_vkDestroyDevice(device->obj.host.device, NULL /* pAllocator */);\n",
+    "    apcvr_wine_gpu_broker_release_device_targets(client_device);\n"
+    "    device->obj.p_vkDestroyDevice(device->obj.host.device, NULL /* pAllocator */);\n",
+)
+replace_once(
     "dlls/winevulkan/vulkan_thunks.c",
     "    params->result = vk_funcs->p_vkCreateDevice(params->physicalDevice, &pCreateInfo_host, params->pAllocator, params->pDevice);\n",
     "    params->result = apcvr_wine_gpu_broker_create_device(\n"
