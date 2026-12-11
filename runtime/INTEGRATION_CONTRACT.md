@@ -195,8 +195,9 @@ Broker calls and dynamic-library teardown are serialized by the adapter mutex.
 The adapter no longer exports a borrowed raw client pointer: each operation
 holds the lifetime lock while invoking the resolved function, so instance
 shutdown cannot disconnect the client or unload the ELF library underneath an
-in-flight graphics call. This protects the adapter boundary; it does not yet
-provide a complete DXVK producer hook.
+in-flight graphics call. This protects the adapter boundary. The D3D11 DXVK producer is now source
+integrated through the PE-to-Unix bridge; it still requires compilation and
+target-device validation, and no D3D12/Vulkan producer is implemented.
 
 ## Remaining graphics work
 
