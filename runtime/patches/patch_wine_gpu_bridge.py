@@ -126,6 +126,9 @@ replace_once(
 {
     struct apcvr_gpu_broker_call_params *params = arg;
     VkImage output_image = VK_NULL_HANDLE;
+    struct vulkan_physical_device *physical_device;
+    struct vulkan_device *device;
+    struct vulkan_semaphore *semaphore;
 
     if (!params || params->size != sizeof(*params) ||
         params->version != APCVR_GPU_BRIDGE_VERSION)
@@ -136,24 +139,52 @@ replace_once(
         params->result = -ENOTCONN;
     else if (params->operation == APCVR_GPU_BRIDGE_QUERY)
     {
-        params->capabilities = APCVR_GPU_BRIDGE_CAP_BROKER |
-            APCVR_GPU_BRIDGE_CAP_AHARDWAREBUFFER_VULKAN |
-            APCVR_GPU_BRIDGE_CAP_SYNC_FD;
+        /* This is transport availability only. Device importability is
+         * established by ALLOCATE_RGBA8 on the actual DXVK Vulkan device. */
+        params->capabilities = APCVR_GPU_BRIDGE_CAP_BROKER;
         params->result = 0;
     }
     else if (params->operation == APCVR_GPU_BRIDGE_ALLOCATE_RGBA8)
     {
-        params->result = apcvr_wine_gpu_broker_allocate_target(
-            (VkPhysicalDevice)(uintptr_t)params->physical_device,
-            (VkDevice)(uintptr_t)params->device,
-            params->width, params->height, &params->buffer_id, &output_image);
-        params->output_image = (uint64_t)(uintptr_t)output_image;
+        if (!params->physical_device || !params->device)
+            params->result = -EINVAL;
+        else
+        {
+            /* DXVK sees Wine's PE dispatchable handles, not host Vulkan
+             * handles. Translate them through Wine's own client objects. */
+            physical_device = vulkan_physical_device_from_handle(
+                (VkPhysicalDevice)(UINT_PTR)params->physical_device);
+            device = vulkan_device_from_handle((VkDevice)(UINT_PTR)params->device);
+            if (!physical_device || !device ||
+                device->physical_device != physical_device)
+                params->result = -EXDEV;
+            else
+            {
+                params->result = apcvr_wine_gpu_broker_allocate_target(
+                    physical_device->host.physical_device,
+                    device->host.device, params->width, params->height,
+                    &params->buffer_id, &output_image);
+                /* VkImage is not wrapped by this Wine revision, so the
+                 * native non-dispatchable handle is also the PE handle. */
+                params->output_image = (uint64_t)output_image;
+            }
+        }
     }
     else if (params->operation == APCVR_GPU_BRIDGE_PUBLISH)
-        params->result = apcvr_wine_gpu_broker_publish_semaphore(
-            params->buffer_id, params->frame_id,
-            (VkDevice)(uintptr_t)params->device,
-            (VkSemaphore)(uintptr_t)params->producer_semaphore);
+    {
+        if (!params->device || !params->producer_semaphore)
+            params->result = -EINVAL;
+        else
+        {
+            device = vulkan_device_from_handle((VkDevice)(UINT_PTR)params->device);
+            semaphore = vulkan_semaphore_from_handle(
+                (VkSemaphore)(UINT_PTR)params->producer_semaphore);
+            /* VkSemaphore is wrapped too; export its host-side handle. */
+            params->result = apcvr_wine_gpu_broker_publish_semaphore(
+                params->buffer_id, params->frame_id,
+                device->host.device, semaphore->host.semaphore);
+        }
+    }
     else if (params->operation == APCVR_GPU_BRIDGE_WAIT)
         params->result = apcvr_wine_gpu_broker_wait_buffer(params->buffer_id);
     else if (params->operation == APCVR_GPU_BRIDGE_RELEASE)
