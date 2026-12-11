@@ -74,14 +74,14 @@ replace_once(
 )
 replace_once(
     "dlls/winevulkan/vulkan_thunks.c",
-    "    params->result = wine_vkCreateInstance(&pCreateInfo_host, params->pAllocator, params->pInstance);\n",
-    "    params->result = wine_vkCreateInstance(&pCreateInfo_host, params->pAllocator, params->pInstance);\n"
+    "    params->result = wine_vkCreateInstance(&pCreateInfo_host, params->pAllocator, params->pInstance, params->client_ptr);\n",
+    "    params->result = wine_vkCreateInstance(&pCreateInfo_host, params->pAllocator, params->pInstance, params->client_ptr);\n"
     "    if (params->result == VK_SUCCESS) apcvr_wine_gpu_broker_init();\n",
 )
 replace_once(
     "dlls/winevulkan/vulkan_thunks.c",
-    "    params->result = wine_vkCreateInstance(&pCreateInfo_host, (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator), &pInstance_host);\n",
-    "    params->result = wine_vkCreateInstance(&pCreateInfo_host, (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator), &pInstance_host);\n"
+    "    params->result = wine_vkCreateInstance(&pCreateInfo_host, (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator), &pInstance_host, UlongToPtr(params->client_ptr));\n",
+    "    params->result = wine_vkCreateInstance(&pCreateInfo_host, (const VkAllocationCallbacks *)UlongToPtr(params->pAllocator), &pInstance_host, UlongToPtr(params->client_ptr));\n"
     "    if (params->result == VK_SUCCESS) apcvr_wine_gpu_broker_init();\n",
 )
 replace_once(
