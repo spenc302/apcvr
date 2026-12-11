@@ -214,7 +214,6 @@ VkResult apcvr_wine_gpu_broker_create_device(
         if (result == VK_SUCCESS)
         {
             pthread_mutex_lock(&broker_lock);
-            broker_gpu_device = *out_device;
             broker_gpu_extensions_enabled = 0;
             pthread_mutex_unlock(&broker_lock);
         }
