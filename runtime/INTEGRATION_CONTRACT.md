@@ -84,11 +84,24 @@ must leave the APCX path available.
 The provider is a Windows PE ARM64EC module; the broker adapter is an Android
 Bionic ELF module on Wine's Unix side. They cannot share an
 `AHardwareBuffer*`, Unix file descriptor, or ordinary C function call by
-casting pointers or loading the ELF library from the PE module. The remaining
-bridge must therefore be a real Wine PE-to-Unix call path with a defined,
-versioned argument structure and explicit ownership rules. The Unix side must
-perform broker allocation/publication and pass the buffer/fence resources
-through the existing broker protocol.
+casting pointers or loading the ELF library from the PE module.
+
+A first real PE-to-Unix bridge is now installed by
+`patch_wine_gpu_bridge.py` against the pinned GameNative Wine revision. It
+exports `apcvrGpuBrokerCall` from `winevulkan.dll`, then routes the request
+through Wine's `UNIX_CALL` dispatcher and the registered
+`unix_apcvr_gpu_broker_call` entry. The fixed-width, version-1
+`ApcvrGpuBridgeRequest` contains no native pointers or file descriptors.
+Vulkan handles are transported as opaque 64-bit values and interpreted only
+on the Unix side. The current operations cover capability query, RGBA8 target
+allocation/import, producer sync-file publication, consumer wait, and target
+release. The Unix adapter retains the imported AHardwareBuffer-backed Vulkan
+image and its broker ID; it does not return an AHardwareBuffer pointer or FD
+to the PE caller.
+
+This completes the ABI transport and broker-resource control boundary, not the
+game-frame producer. The OpenXR provider does not yet call this export from
+`xrEndFrame`, and the Unix bridge does not yet record the eye-image copy.
 
 The first GPU milestone should copy the actual two released eye images into a
 broker-owned AHardwareBuffer-backed Vulkan image on the same GPU, then publish
