@@ -1921,6 +1921,8 @@ XrResult XRAPI_CALL xrCreateSwapchain(
         {
             VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
             imageInfo.imageType = VK_IMAGE_TYPE_2D;
+            if (info->usageFlags & XR_SWAPCHAIN_USAGE_MUTABLE_FORMAT_BIT)
+                imageInfo.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
             imageInfo.format = VK_FORMAT_R8G8B8A8_UNORM;
             imageInfo.extent = {info->width, info->height, 1};
             imageInfo.mipLevels = info->mipCount;
