@@ -1,5 +1,12 @@
 #pragma once
 
+/* DXVK 3.2 Vulkan interop ABI declarations, adapted from
+ * src/dxgi/dxgi_interfaces.h at d50d07972917e91e8dbcf1cd526c4c7fe06fbc3c.
+ * Copyright (c) 2017 Philip Rebohle; Copyright (c) 2019 Joshua Ashton;
+ * Copyright (c) 2019 Robin Kertels; Copyright (c) 2023 Jeffrey Ellison.
+ * Distributed under the zlib/libpng license; see licenses/dxvk-LICENSE.
+ */
+
 #include <unknwn.h>
 #include <d3d11.h>
 #include <dxgi.h>
