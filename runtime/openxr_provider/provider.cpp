@@ -842,6 +842,204 @@ cleanup:
     return success;
 }
 
+bool copy_eye_vulkan(
+    XrSwapchain swapchain, uint32_t arrayIndex, const XrRect2Di& rect,
+    uint8_t* destination, uint32_t destinationWidth,
+    uint32_t destinationHeight, uint32_t xOffset)
+{
+    if (!swapchain || !swapchain->session ||
+        swapchain->session->graphicsApi != GraphicsApi::Vulkan ||
+        arrayIndex >= swapchain->arraySize ||
+        swapchain->lastReleasedImage >= swapchain->vkImages.size() ||
+        !destination || rect.offset.x < 0 || rect.offset.y < 0 ||
+        rect.extent.width <= 0 || rect.extent.height <= 0)
+        return false;
+    const uint32_t width = static_cast<uint32_t>(rect.extent.width);
+    const uint32_t height = static_cast<uint32_t>(rect.extent.height);
+    if (destinationHeight != height || xOffset + width > destinationWidth ||
+        static_cast<uint64_t>(rect.offset.x) + width > swapchain->width ||
+        static_cast<uint64_t>(rect.offset.y) + height > swapchain->height)
+        return false;
+
+    XrSession session = swapchain->session;
+    VkImage source = swapchain->vkImages[swapchain->lastReleasedImage];
+    const VkDeviceSize bufferBytes =
+        static_cast<VkDeviceSize>(width) * height * 4;
+    auto createBuffer = get_device_proc<PFN_vkCreateBuffer>(session, "vkCreateBuffer");
+    auto destroyBuffer = get_device_proc<PFN_vkDestroyBuffer>(session, "vkDestroyBuffer");
+    auto getBufferRequirements = get_device_proc<PFN_vkGetBufferMemoryRequirements>(
+        session, "vkGetBufferMemoryRequirements");
+    auto allocateMemory = get_device_proc<PFN_vkAllocateMemory>(session, "vkAllocateMemory");
+    auto freeMemory = get_device_proc<PFN_vkFreeMemory>(session, "vkFreeMemory");
+    auto bindBuffer = get_device_proc<PFN_vkBindBufferMemory>(session, "vkBindBufferMemory");
+    auto mapMemory = get_device_proc<PFN_vkMapMemory>(session, "vkMapMemory");
+    auto unmapMemory = get_device_proc<PFN_vkUnmapMemory>(session, "vkUnmapMemory");
+    auto createPool = get_device_proc<PFN_vkCreateCommandPool>(session, "vkCreateCommandPool");
+    auto destroyPool = get_device_proc<PFN_vkDestroyCommandPool>(session, "vkDestroyCommandPool");
+    auto allocateCommands = get_device_proc<PFN_vkAllocateCommandBuffers>(
+        session, "vkAllocateCommandBuffers");
+    auto begin = get_device_proc<PFN_vkBeginCommandBuffer>(session, "vkBeginCommandBuffer");
+    auto end = get_device_proc<PFN_vkEndCommandBuffer>(session, "vkEndCommandBuffer");
+    auto barrier = get_device_proc<PFN_vkCmdPipelineBarrier>(
+        session, "vkCmdPipelineBarrier");
+    auto copy = get_device_proc<PFN_vkCmdCopyImageToBuffer>(
+        session, "vkCmdCopyImageToBuffer");
+    auto submit = get_device_proc<PFN_vkQueueSubmit>(session, "vkQueueSubmit");
+    auto waitIdle = get_device_proc<PFN_vkQueueWaitIdle>(session, "vkQueueWaitIdle");
+    auto getMemoryProperties =
+        get_instance_proc<PFN_vkGetPhysicalDeviceMemoryProperties>(
+            session, "vkGetPhysicalDeviceMemoryProperties");
+    if (!createBuffer || !destroyBuffer || !getBufferRequirements ||
+        !allocateMemory || !freeMemory || !bindBuffer || !mapMemory ||
+        !unmapMemory || !createPool || !destroyPool || !allocateCommands ||
+        !begin || !end || !barrier || !copy || !submit || !waitIdle ||
+        !getMemoryProperties)
+        return false;
+
+    VkBufferCreateInfo bufferInfo{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+    bufferInfo.size = bufferBytes;
+    bufferInfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    VkBuffer buffer = VK_NULL_HANDLE;
+    if (createBuffer(session->vkDevice, &bufferInfo, nullptr, &buffer) != VK_SUCCESS)
+        return false;
+
+    VkMemoryRequirements requirements{};
+    getBufferRequirements(session->vkDevice, buffer, &requirements);
+    VkPhysicalDeviceMemoryProperties properties{};
+    getMemoryProperties(session->vkPhysicalDevice, &properties);
+    uint32_t memoryType = UINT32_MAX;
+    for (uint32_t i = 0; i < properties.memoryTypeCount; ++i)
+    {
+        const VkMemoryPropertyFlags flags = properties.memoryTypes[i].propertyFlags;
+        if ((requirements.memoryTypeBits & (1u << i)) &&
+            (flags & (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                      VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
+                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                 VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
+        {
+            memoryType = i;
+            break;
+        }
+    }
+    if (memoryType == UINT32_MAX)
+    {
+        destroyBuffer(session->vkDevice, buffer, nullptr);
+        return false;
+    }
+
+    VkMemoryAllocateInfo memoryInfo{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+    memoryInfo.allocationSize = requirements.size;
+    memoryInfo.memoryTypeIndex = memoryType;
+    VkDeviceMemory memory = VK_NULL_HANDLE;
+    if (allocateMemory(session->vkDevice, &memoryInfo, nullptr, &memory) != VK_SUCCESS)
+    {
+        destroyBuffer(session->vkDevice, buffer, nullptr);
+        return false;
+    }
+    if (bindBuffer(session->vkDevice, buffer, memory, 0) != VK_SUCCESS)
+    {
+        freeMemory(session->vkDevice, memory, nullptr);
+        destroyBuffer(session->vkDevice, buffer, nullptr);
+        return false;
+    }
+
+    VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    poolInfo.queueFamilyIndex = session->vkQueueFamily;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    if (createPool(session->vkDevice, &poolInfo, nullptr, &pool) != VK_SUCCESS)
+    {
+        freeMemory(session->vkDevice, memory, nullptr);
+        destroyBuffer(session->vkDevice, buffer, nullptr);
+        return false;
+    }
+
+    VkCommandBufferAllocateInfo commandAllocation{
+        VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    commandAllocation.commandPool = pool;
+    commandAllocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    commandAllocation.commandBufferCount = 1;
+    VkCommandBuffer command = VK_NULL_HANDLE;
+    bool success = false;
+    if (allocateCommands(session->vkDevice, &commandAllocation, &command) == VK_SUCCESS)
+    {
+        VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (begin(command, &beginInfo) == VK_SUCCESS)
+        {
+            VkImageMemoryBarrier toCopy{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            toCopy.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            toCopy.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            toCopy.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            toCopy.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            toCopy.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            toCopy.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            toCopy.image = source;
+            toCopy.subresourceRange = {
+                VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, arrayIndex, 1};
+            barrier(command, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                    VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+                    0, nullptr, 0, nullptr, 1, &toCopy);
+
+            VkBufferImageCopy region{};
+            region.imageSubresource = {
+                VK_IMAGE_ASPECT_COLOR_BIT, 0, arrayIndex, 1};
+            region.imageOffset = {rect.offset.x, rect.offset.y, 0};
+            region.imageExtent = {width, height, 1};
+            copy(command, source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 buffer, 1, &region);
+
+            VkImageMemoryBarrier restore{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            restore.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+            restore.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+                                    VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            restore.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            restore.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            restore.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            restore.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            restore.image = source;
+            restore.subresourceRange = toCopy.subresourceRange;
+            barrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0,
+                    0, nullptr, 0, nullptr, 1, &restore);
+
+            if (end(command) == VK_SUCCESS)
+            {
+                VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                submitInfo.commandBufferCount = 1;
+                submitInfo.pCommandBuffers = &command;
+                if (submit(session->vkQueue, 1, &submitInfo, VK_NULL_HANDLE) == VK_SUCCESS &&
+                    waitIdle(session->vkQueue) == VK_SUCCESS)
+                {
+                    void* mapped = nullptr;
+                    if (mapMemory(session->vkDevice, memory, 0, bufferBytes,
+                                  0, &mapped) == VK_SUCCESS && mapped)
+                    {
+                        const auto* sourceBytes = static_cast<const uint8_t*>(mapped);
+                        for (uint32_t y = 0; y < height; ++y)
+                        {
+                            const uint8_t* sourceRow =
+                                sourceBytes + static_cast<size_t>(y) * width * 4;
+                            uint8_t* destinationRow = destination +
+                                static_cast<size_t>(y) * destinationWidth * 4 +
+                                static_cast<size_t>(xOffset) * 4;
+                            std::memcpy(destinationRow, sourceRow,
+                                        static_cast<size_t>(width) * 4);
+                        }
+                        unmapMemory(session->vkDevice, memory);
+                        success = true;
+                    }
+                }
+            }
+        }
+    }
+    destroyPool(session->vkDevice, pool, nullptr);
+    freeMemory(session->vkDevice, memory, nullptr);
+    destroyBuffer(session->vkDevice, buffer, nullptr);
+    return success;
+}
+
 bool publish_projection(XrSession session, const XrCompositionLayerProjection* projection)
 {
     if (!session || !projection || projection->viewCount < 2 || !projection->views ||
@@ -871,7 +1069,9 @@ bool publish_projection(XrSession session, const XrCompositionLayerProjection* p
     InterlockedIncrement(&header->sequence); /* odd: write in progress */
     std::memset(pixels, 0, bytes);
     const auto copyEye = session->graphicsApi == GraphicsApi::D3D12
-        ? copy_eye_d3d12 : copy_eye;
+        ? copy_eye_d3d12
+        : session->graphicsApi == GraphicsApi::Vulkan
+            ? copy_eye_vulkan : copy_eye;
     if (!copyEye(left.subImage.swapchain, left.subImage.imageArrayIndex,
                  left.subImage.imageRect, pixels, width, height, 0) ||
         !copyEye(right.subImage.swapchain, right.subImage.imageArrayIndex,
