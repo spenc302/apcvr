@@ -175,7 +175,7 @@ replace_once(
                     &params->buffer_id, &output_image);
                 /* VkImage is not wrapped by this Wine revision, so the
                  * native non-dispatchable handle is also the PE handle. */
-                params->output_image = (uint64_t)output_image;
+                params->output_image = (uint64_t)(uintptr_t)output_image;
             }
         }
     }
