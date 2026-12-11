@@ -26,6 +26,8 @@ done
 for license in "$WINE/licenses/wine-LICENSE" \
                "$FEX/licenses/fex-LICENSE" \
                "$OPENXR/licenses/openxr-sdk-LICENSE" \
+               "$OPENXR/licenses/dxvk-LICENSE" \
+               "$OPENXR/licenses/vulkan-headers-LICENSE.md" \
                "$STAGE/graphics-licenses/dxvk-LICENSE" \
                "$STAGE/graphics-licenses/vkd3d-proton-LICENSE"; do
   [[ -s "$license" ]] || {
