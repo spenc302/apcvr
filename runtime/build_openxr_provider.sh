@@ -68,7 +68,7 @@ cmake -S "$RUNTIME/openxr_provider" -B "$BUILD" -G Ninja \
   -DCMAKE_SYSTEM_PROCESSOR=ARM64EC \
   -DCMAKE_CXX_COMPILER=arm64ec-w64-mingw32-clang++ \
   -DCMAKE_CXX_COMPILER_TARGET=arm64ec-w64-mingw32 \
-  -DOPENXR_SDK_ROOT="$SOURCE" \\
+  -DOPENXR_SDK_ROOT="$SOURCE" \
   -DVULKAN_HEADERS_ROOT="$VULKAN_HEADERS/include"
 
 cmake --build "$BUILD" --parallel
@@ -94,8 +94,9 @@ APCVR Windows OpenXR provider staged at:
   $STAGE/lib/apcvr-dlls/openxr_apcvr.dll
   $STAGE/lib/apcvr-dlls/openxr_apcvr.json
 
-This is a source implementation for the D3D11 OpenXR path. It uses a
-CPU readback/shared-file bridge to feed the phone encoder; performance,
-loader discovery, game compatibility, and device behavior remain unverified.
-D3D12 and Vulkan graphics bindings are not implemented in this first provider.
+This is a source implementation for the D3D11 OpenXR path. It attempts a
+DXVK interop GPU copy into broker-owned AHardwareBuffers and sync-file
+publication, with the APCX CPU readback/shared-file path as fallback.
+Compilation, loader discovery, game compatibility, and device behavior remain
+unverified. D3D12 and Vulkan OpenXR graphics bindings are not implemented.
 EOF
