@@ -177,4 +177,4 @@ if "ANativeWindow" in src["bridge"]:
     raise SystemExit("Host JNI bridge must not export a process-local ANativeWindow to Wine.")
 
 print("Wine Vulkan broker ABI exposes AHardwareBuffer imports and Vulkan sync-file semaphore helpers.")
-print("The actual DXVK/VKD3D swapchain producer hook remains outstanding.")
+print("The D3D11 DXVK eye-image producer is source-integrated; D3D12/Vulkan bindings and device validation remain outstanding.")
