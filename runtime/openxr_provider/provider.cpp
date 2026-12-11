@@ -1357,6 +1357,9 @@ XrResult XRAPI_CALL xrCreateVulkanInstanceKHR(
         !createInfo->vulkanCreateInfo || !vulkanInstance || !vulkanResult ||
         createInfo->createFlags != 0)
         return XR_ERROR_VALIDATION_FAILURE;
+    if (createInfo->next) return XR_ERROR_FEATURE_UNSUPPORTED;
+    *vulkanInstance = VK_NULL_HANDLE;
+    *vulkanResult = VK_ERROR_INITIALIZATION_FAILED;
     const uint32_t requestedApi = createInfo->vulkanCreateInfo->pApplicationInfo
         ? createInfo->vulkanCreateInfo->pApplicationInfo->apiVersion
         : VK_API_VERSION_1_0;
@@ -1385,6 +1388,9 @@ XrResult XRAPI_CALL xrCreateVulkanDeviceKHR(
         (createInfo->vulkanCreateInfo->enabledExtensionCount &&
          !createInfo->vulkanCreateInfo->ppEnabledExtensionNames))
         return XR_ERROR_VALIDATION_FAILURE;
+    if (createInfo->next) return XR_ERROR_FEATURE_UNSUPPORTED;
+    *vulkanDevice = VK_NULL_HANDLE;
+    *vulkanResult = VK_ERROR_INITIALIZATION_FAILED;
 
     VkInstance matchingInstance = VK_NULL_HANDLE;
     for (VkInstance candidate : instance->vulkanInstances)
@@ -1485,6 +1491,8 @@ XrResult XRAPI_CALL xrGetVulkanGraphicsDevice2KHR(
     if (!getInfo || getInfo->type != XR_TYPE_VULKAN_GRAPHICS_DEVICE_GET_INFO_KHR ||
         getInfo->systemId != kSystemId || !getInfo->vulkanInstance || !physicalDevice)
         return XR_ERROR_VALIDATION_FAILURE;
+    if (getInfo->next) return XR_ERROR_FEATURE_UNSUPPORTED;
+    *physicalDevice = VK_NULL_HANDLE;
 
     HMODULE module = LoadLibraryA("winevulkan.dll");
     if (!module) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
