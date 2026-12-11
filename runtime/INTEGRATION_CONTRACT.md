@@ -53,11 +53,14 @@ The current game-facing Windows OpenXR provider is an ARM64EC DLL and
 advertises `XR_KHR_D3D11_enable`, `XR_KHR_D3D12_enable`, and
 `XR_KHR_vulkan_enable2`. These are experimental source paths, not device-validated production support:
 
-1. Game D3D11 calls enter the Wine-loaded ARM64EC graphics DLLs.
-2. The phone-side OpenXR provider creates D3D11 stereo swapchains.
-3. The provider copies released eye images into the APCX shared-frame file.
-4. The Android EGL renderer consumes the side-by-side frame and submits it to
-   the MediaCodec encoder input.
+1. D3D11 games use DXVK, D3D12 games use VKD3D-Proton, and Vulkan games use
+   Wine's Vulkan loader.
+2. The OpenXR provider creates API-specific stereo swapchains for D3D11,
+   D3D12, or Vulkan 2.
+3. D3D11 and Vulkan attempt a GPU copy into broker-owned AHardwareBuffers;
+   D3D12 and compatibility fallbacks use CPU readback into APCX.
+4. The Android EGL renderer consumes the broker image or APCX side-by-side frame
+   and submits it to the MediaCodec encoder input.
 5. Encoded video is transported to the Quest client, which composes the two
    halves into its eye swapchains.
 
@@ -206,7 +209,7 @@ target-device validation. D3D12 uses CPU readback; Vulkan 2 has a GPU-direct pro
 
 ## Remaining graphics work
 
-The following remain before the D3D11 GPU-direct path can be considered
+The following remain before the combined graphics path can be considered
 build-test ready:
 
 1. Compile the provider and pinned Wine patches, then reconcile any compiler
