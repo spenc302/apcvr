@@ -87,7 +87,7 @@ require("wine_broker", [
     "apcvr_vulkan_create_sync_fd_semaphore",
     "apcvr_vulkan_export_sync_fd", "apcvr_vulkan_import_sync_fd",
     "VK_ANDROID_external_memory_android_hardware_buffer",
-    "VK_KHR_external_semaphore_fd", "APCVR_GPU_BROKER_SOCKET",
+    "VK_KHR_external_semaphore_fd", "VK_EXT_queue_family_foreign", "APCVR_GPU_BROKER_SOCKET",
 ], "Wine Unix-side broker client")
 require("wine_gpu_bridge_patch", [
     "apcvrGpuBrokerCall", "unix_apcvr_gpu_broker_call",
