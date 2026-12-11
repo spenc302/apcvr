@@ -600,19 +600,29 @@ bool ensure_gpu_slot(XrSession session, GpuFrameSlot& slot,
     }
     if (!slot.commandPool)
     {
-        auto createPool = get_device_proc<PFN_vkCreateCommandPool>(session, "vkCreateCommandPool");
-        auto allocateBuffers = get_device_proc<PFN_vkAllocateCommandBuffers>(session, "vkAllocateCommandBuffers");
-        if (!createPool || !allocateBuffers) return false;
+        auto createPool = get_device_proc<PFN_vkCreateCommandPool>(
+            session, "vkCreateCommandPool");
+        if (!createPool) return false;
         VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-        poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+        poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT |
+                         VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
         poolInfo.queueFamilyIndex = session->vkQueueFamily;
-        if (createPool(session->vkDevice, &poolInfo, nullptr, &slot.commandPool) != VK_SUCCESS)
+        if (createPool(session->vkDevice, &poolInfo, nullptr,
+                       &slot.commandPool) != VK_SUCCESS)
             return false;
-        VkCommandBufferAllocateInfo allocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    }
+    if (!slot.commandBuffer)
+    {
+        auto allocateBuffers = get_device_proc<PFN_vkAllocateCommandBuffers>(
+            session, "vkAllocateCommandBuffers");
+        if (!allocateBuffers) return false;
+        VkCommandBufferAllocateInfo allocation{
+            VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
         allocation.commandPool = slot.commandPool;
         allocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         allocation.commandBufferCount = 1;
-        if (allocateBuffers(session->vkDevice, &allocation, &slot.commandBuffer) != VK_SUCCESS)
+        if (allocateBuffers(session->vkDevice, &allocation,
+                            &slot.commandBuffer) != VK_SUCCESS)
             return false;
     }
     return true;
