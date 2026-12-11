@@ -1477,7 +1477,7 @@ XrResult XRAPI_CALL xrCreateSwapchain(
     swapchain->format = static_cast<DXGI_FORMAT>(info->format);
 
     if (!(info->usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT))
-        return XR_ERROR_SWAPCHAIN_USAGE_UNSUPPORTED;
+        return XR_ERROR_VALIDATION_FAILURE;
 
     if (session->graphicsApi == GraphicsApi::D3D12)
     {
