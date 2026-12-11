@@ -200,7 +200,7 @@ holds the lifetime lock while invoking the resolved function, so instance
 shutdown cannot disconnect the client or unload the ELF library underneath an
 in-flight graphics call. This protects the adapter boundary. The D3D11 DXVK producer is now source
 integrated through the PE-to-Unix bridge; it still requires compilation and
-target-device validation, and no D3D12/Vulkan producer is implemented.
+target-device validation. D3D12 has a CPU readback producer, while Vulkan OpenXR binding is not implemented.
 
 ## Remaining graphics work
 
@@ -228,8 +228,7 @@ build-test ready:
 7. Retain APCX as a compatibility fallback. No literal zero-copy claim is
    made: the GPU copy and host encoder composition remain.
 
-No D3D12 or Vulkan OpenXR graphics extension is advertised by the current
-provider. This is intentional: reporting an extension without implementing
+The provider advertises D3D11 and D3D12 OpenXR bindings. Vulkan OpenXR binding is not advertised. This is intentional: reporting an extension without implementing
 its complete graphics binding would cause applications to select an unusable
 path.
 
