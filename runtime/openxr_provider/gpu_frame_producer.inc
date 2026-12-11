@@ -482,8 +482,9 @@ void release_gpu_resources(XrSession session)
             targetReleased = call_gpu_bridge(session, request) == 0;
         }
         if (!targetReleased && slot.published) {
-            /* The consumer may still be using this target. Do not destroy
-             * Vulkan objects that could still be referenced by queued work. */
+            /* The consumer may still be using this target. Preserve the
+             * associated Vulkan swapchain images until vkDestroyDevice. */
+            session->unsafeSwapchainTeardown = true;
             slot = {};
             continue;
         }
@@ -493,6 +494,11 @@ void release_gpu_resources(XrSession session)
             destroyPool(session->vkDevice, slot.commandPool, nullptr);
         slot = {};
     }
+}
+
+void unload_gpu_bridge(XrSession session)
+{
+    if (!session) return;
     if (session->vkInterop) {
         session->vkInterop->Release();
         session->vkInterop = nullptr;
@@ -502,5 +508,6 @@ void release_gpu_resources(XrSession session)
         session->wineVulkanModule = nullptr;
     }
     session->gpuBridgeCall = nullptr;
+    session->vkGetInstanceProcAddr = nullptr;
     session->vkGetDeviceProcAddr = nullptr;
 }
