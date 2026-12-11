@@ -142,6 +142,15 @@ replace_once(
         /* This is transport availability only. Device importability is
          * established by ALLOCATE_RGBA8 on the actual DXVK Vulkan device. */
         params->capabilities = APCVR_GPU_BRIDGE_CAP_BROKER;
+        if (params->device)
+        {
+            device = vulkan_device_from_handle((VkDevice)(UINT_PTR)params->device);
+            if (device && apcvr_wine_gpu_broker_device_supports_external(
+                    device->host.device))
+                params->capabilities |= APCVR_GPU_BRIDGE_CAP_AHARDWAREBUFFER_VULKAN |
+                    APCVR_GPU_BRIDGE_CAP_SYNC_FD |
+                    APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE;
+        }
         params->result = 0;
     }
     else if (params->operation == APCVR_GPU_BRIDGE_ALLOCATE_RGBA8)
