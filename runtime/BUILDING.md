@@ -1,3 +1,22 @@
+## Full runtime build
+
+From the repository root, after initializing the pinned DXVK checkout and
+installing the host prerequisites described below, run:
+
+```bash
+bash runtime/build_all_runtime.sh
+```
+
+The orchestrator builds the Android/Bionic Wine host, FEX ARM64EC and WOW64
+modules, DXVK, VKD3D-Proton, the APCVR OpenXR provider, and finally packages the
+runtime bundle. On x86_64 Colab/Linux it reuses the llvm-mingw toolchain
+provisioned by the Wine build. To use another installed toolchain, set
+`LLVM_MINGW_BIN` to its `bin` directory before invoking the script.
+
+The script stops at the first failed stage and preserves the completed stage
+outputs for inspection. It does not run Quest/phone device tests and does not
+claim game compatibility.
+
 # Building the ARM64EC Wine/FEX runtime
 
 The repository keeps a separate ARM64 Linux/glibc build scaffold for FEX/Wine research. It is not the preferred Android host path and does not produce an Android APK or complete Android runtime.
