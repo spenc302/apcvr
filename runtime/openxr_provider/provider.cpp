@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -629,6 +630,8 @@ bool create_exportable_producer_semaphore(XrSession session, GpuFrameSlot& slot)
     return createSemaphore(session->vkDevice, &info, nullptr, &slot.producerSemaphore) == VK_SUCCESS;
 }
 
+#include "gpu_frame_producer.inc"
+
 bool publish_projection(XrSession session, const XrCompositionLayerProjection* projection)
 {
     if (!session || !projection || projection->viewCount < 2 || !projection->views ||
@@ -929,6 +932,16 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
     session->instance = instance;
     session->device = binding->device;
     session->device->AddRef();
+    session->device->QueryInterface(
+        IID_IDXGIVkInteropDevice1,
+        reinterpret_cast<void**>(&session->vkInterop));
+    if (session->vkInterop)
+    {
+        session->vkInterop->GetVulkanHandles(
+            &session->vkInstance, &session->vkPhysicalDevice, &session->vkDevice);
+        session->vkInterop->GetSubmissionQueue1(
+            &session->vkQueue, &session->vkQueueIndex, &session->vkQueueFamily);
+    }
     session->device->GetImmediateContext(&session->context);
     if (!session->context)
     {
@@ -952,6 +965,7 @@ XrResult XRAPI_CALL xrDestroySession(XrSession session)
     for (auto* swapchain : session->swapchains) delete swapchain;
     session->swapchains.clear();
     session->actionSets.clear();
+    release_gpu_resources(session);
     if (session->context) session->context->Release();
     if (session->device) session->device->Release();
     auto& sessions = session->instance->sessions;
@@ -1070,8 +1084,11 @@ XrResult XRAPI_CALL xrEndFrame(XrSession session, const XrFrameEndInfo* info)
             if (info->layers[i] && info->layers[i]->type == XR_TYPE_COMPOSITION_LAYER_PROJECTION)
             {
                 projectionSubmitted = true;
-                framePublished = publish_projection(session,
-                    reinterpret_cast<const XrCompositionLayerProjection*>(info->layers[i]));
+                const auto* projection =
+                    reinterpret_cast<const XrCompositionLayerProjection*>(info->layers[i]);
+                framePublished = publish_projection_gpu(session, projection);
+                if (!framePublished)
+                    framePublished = publish_projection(session, projection);
                 break;
             }
         }
