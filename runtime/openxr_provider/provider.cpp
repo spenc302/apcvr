@@ -451,6 +451,26 @@ void release_swapchain(XrSwapchain swapchain)
     swapchain->images.clear();
     for (auto* image : swapchain->images12) if (image) image->Release();
     swapchain->images12.clear();
+    if (swapchain->session &&
+        swapchain->session->graphicsApi == GraphicsApi::Vulkan &&
+        swapchain->session->vkGetDeviceProcAddr)
+    {
+        auto destroyImage = reinterpret_cast<PFN_vkDestroyImage>(
+            swapchain->session->vkGetDeviceProcAddr(
+                swapchain->session->vkDevice, "vkDestroyImage"));
+        auto freeMemory = reinterpret_cast<PFN_vkFreeMemory>(
+            swapchain->session->vkGetDeviceProcAddr(
+                swapchain->session->vkDevice, "vkFreeMemory"));
+        for (VkImage image : swapchain->vkImages)
+            if (image && destroyImage)
+                destroyImage(swapchain->session->vkDevice, image, nullptr);
+        for (VkDeviceMemory memory : swapchain->vkMemory)
+            if (memory && freeMemory)
+                freeMemory(swapchain->session->vkDevice, memory, nullptr);
+    }
+    swapchain->vkImages.clear();
+    swapchain->vkMemory.clear();
+    swapchain->vkImageInitialized.clear();
 }
 
 bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
@@ -1183,6 +1203,56 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
         session->queue12 = binding->queue;
         session->device12->AddRef();
         session->queue12->AddRef();
+    }
+    else if (bindingHeader->type == XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR &&
+             instance->vulkanEnabled)
+    {
+        const auto* binding =
+            reinterpret_cast<const XrGraphicsBindingVulkan2KHR*>(bindingHeader);
+        if (!binding->instance || !binding->physicalDevice || !binding->device)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        session->graphicsApi = GraphicsApi::Vulkan;
+        session->vkInstance = binding->instance;
+        session->vkPhysicalDevice = binding->physicalDevice;
+        session->vkDevice = binding->device;
+        if (!load_gpu_bridge(session.get()))
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+
+        auto getQueueProperties =
+            get_instance_proc<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(
+                session.get(), "vkGetPhysicalDeviceQueueFamilyProperties");
+        auto getQueue = get_device_proc<PFN_vkGetDeviceQueue>(
+            session.get(), "vkGetDeviceQueue");
+        if (!getQueueProperties || !getQueue)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        uint32_t queueCount = 0;
+        getQueueProperties(session->vkPhysicalDevice, &queueCount, nullptr);
+        if (!queueCount || binding->queueFamilyIndex >= queueCount)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        std::vector<VkQueueFamilyProperties> queueProperties(queueCount);
+        getQueueProperties(session->vkPhysicalDevice, &queueCount,
+                           queueProperties.data());
+        const auto& family = queueProperties[binding->queueFamilyIndex];
+        if (!(family.queueFlags & VK_QUEUE_GRAPHICS_BIT) ||
+            binding->queueIndex >= family.queueCount)
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        session->vkQueueFamily = binding->queueFamilyIndex;
+        session->vkQueueIndex = binding->queueIndex;
+        getQueue(session->vkDevice, session->vkQueueFamily,
+                 session->vkQueueIndex, &session->vkQueue);
+        if (!session->vkQueue) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+
+        ApcvrGpuBridgeRequest query{};
+        query.operation = APCVR_GPU_BRIDGE_QUERY;
+        query.device = opaque_vulkan_handle(session->vkDevice);
+        if (call_gpu_bridge(session.get(), query) != 0 ||
+            (query.capabilities & (APCVR_GPU_BRIDGE_CAP_AHARDWAREBUFFER_VULKAN |
+                                   APCVR_GPU_BRIDGE_CAP_SYNC_FD |
+                                   APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE)) !=
+                (APCVR_GPU_BRIDGE_CAP_AHARDWAREBUFFER_VULKAN |
+                 APCVR_GPU_BRIDGE_CAP_SYNC_FD |
+                 APCVR_GPU_BRIDGE_CAP_FOREIGN_QUEUE))
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
     }
     else
         return XR_ERROR_GRAPHICS_DEVICE_INVALID;
