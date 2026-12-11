@@ -1356,6 +1356,11 @@ XrResult XRAPI_CALL xrCreateVulkanInstanceKHR(
         !createInfo->vulkanCreateInfo || !vulkanInstance || !vulkanResult ||
         createInfo->createFlags != 0)
         return XR_ERROR_VALIDATION_FAILURE;
+    const uint32_t requestedApi = createInfo->vulkanCreateInfo->pApplicationInfo
+        ? createInfo->vulkanCreateInfo->pApplicationInfo->apiVersion
+        : VK_API_VERSION_1_0;
+    if (requestedApi < VK_API_VERSION_1_1)
+        return XR_ERROR_VALIDATION_FAILURE;
     auto create = reinterpret_cast<PFN_vkCreateInstance>(
         createInfo->pfnGetInstanceProcAddr(VK_NULL_HANDLE, "vkCreateInstance"));
     if (!create) return XR_ERROR_INITIALIZATION_FAILED;
@@ -1398,7 +1403,8 @@ XrResult XRAPI_CALL xrCreateVulkanDeviceKHR(
         {
             VkPhysicalDeviceProperties properties{};
             getProperties(device, &properties);
-            if (properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
+            if (properties.apiVersion >= VK_API_VERSION_1_1 &&
+                properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU)
             {
                 selected = device;
                 break;
@@ -1539,7 +1545,7 @@ XrResult XRAPI_CALL xrGetVulkanGraphicsRequirements2KHR(
         requirements->type != XR_TYPE_GRAPHICS_REQUIREMENTS_VULKAN_KHR)
         return XR_ERROR_VALIDATION_FAILURE;
     requirements->minApiVersionSupported = XR_MAKE_VERSION(1, 1, 0);
-    requirements->maxApiVersionSupported = XR_MAKE_VERSION(1, 3, 0);
+    requirements->maxApiVersionSupported = XR_MAKE_VERSION(1, 1, 0);
     return XR_SUCCESS;
 }
 
