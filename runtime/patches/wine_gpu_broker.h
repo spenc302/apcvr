@@ -22,6 +22,15 @@ int apcvr_wine_gpu_broker_publish_frame(
     uint64_t buffer_id, uint64_t frame_id, int producer_fence_fd);
 int apcvr_wine_gpu_broker_wait_buffer(uint64_t buffer_id);
 int apcvr_wine_gpu_broker_release_buffer(uint64_t buffer_id);
+int apcvr_wine_gpu_broker_ready(void);
+int apcvr_wine_gpu_broker_allocate_target(
+    VkPhysicalDevice physical_device, VkDevice device,
+    uint32_t eye_width, uint32_t height,
+    uint64_t* buffer_id, VkImage* out_image);
+int apcvr_wine_gpu_broker_publish_semaphore(
+    uint64_t buffer_id, uint64_t frame_id,
+    VkDevice device, VkSemaphore semaphore);
+int apcvr_wine_gpu_broker_release_target(uint64_t buffer_id);
 
 ApcvrVulkanHardwareBuffer* apcvr_wine_gpu_broker_import_vulkan(
     VkPhysicalDevice physical_device, VkDevice device,
