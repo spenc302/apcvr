@@ -249,6 +249,211 @@ bool publish_projection_gpu(XrSession session,
     return true;
 }
 
+bool publish_projection_gpu_vulkan(
+    XrSession session, const XrCompositionLayerProjection* projection)
+{
+    if (!session || session->graphicsApi != GraphicsApi::Vulkan ||
+        !session->vkDevice || !session->vkQueue || !projection ||
+        projection->viewCount < 2 || !projection->views ||
+        !load_gpu_bridge(session))
+        return false;
+
+    const auto& left = projection->views[0];
+    const auto& right = projection->views[1];
+    XrSwapchain leftChain = left.subImage.swapchain;
+    XrSwapchain rightChain = right.subImage.swapchain;
+    if (!leftChain || !rightChain || leftChain->session != session ||
+        rightChain->session != session ||
+        leftChain->lastReleasedImage >= leftChain->vkImages.size() ||
+        rightChain->lastReleasedImage >= rightChain->vkImages.size())
+        return false;
+
+    const XrRect2Di& lr = left.subImage.imageRect;
+    const XrRect2Di& rr = right.subImage.imageRect;
+    if (lr.offset.x < 0 || lr.offset.y < 0 || rr.offset.x < 0 ||
+        rr.offset.y < 0 || lr.extent.width <= 0 || lr.extent.height <= 0 ||
+        lr.extent.width != rr.extent.width || lr.extent.height != rr.extent.height)
+        return false;
+    const uint32_t width = static_cast<uint32_t>(lr.extent.width);
+    const uint32_t height = static_cast<uint32_t>(lr.extent.height);
+    if (!width || !height || width > kMaxEyeDimension ||
+        height > kMaxEyeDimension ||
+        static_cast<uint64_t>(width) * height * 8 > kMaxFrameBytes ||
+        left.subImage.imageArrayIndex >= leftChain->arraySize ||
+        right.subImage.imageArrayIndex >= rightChain->arraySize)
+        return false;
+
+    VkImage leftImage = leftChain->vkImages[leftChain->lastReleasedImage];
+    VkImage rightImage = rightChain->vkImages[rightChain->lastReleasedImage];
+    if (!leftImage || !rightImage ||
+        !leftChain->vkImageInitialized[leftChain->lastReleasedImage] ||
+        !rightChain->vkImageInitialized[rightChain->lastReleasedImage] ||
+        static_cast<uint32_t>(lr.offset.x) + width > leftChain->width ||
+        static_cast<uint32_t>(lr.offset.y) + height > leftChain->height ||
+        static_cast<uint32_t>(rr.offset.x) + width > rightChain->width ||
+        static_cast<uint32_t>(rr.offset.y) + height > rightChain->height)
+        return false;
+
+    const uint64_t frameId = ++session->gpuFrameId;
+    GpuFrameSlot& slot =
+        session->gpuSlots[(frameId - 1) % session->gpuSlots.size()];
+    if (slot.published)
+    {
+        ApcvrGpuBridgeRequest wait{};
+        wait.operation = APCVR_GPU_BRIDGE_TRY_WAIT;
+        wait.buffer_id = slot.bufferId;
+        if (call_gpu_bridge(session, wait) != 0) return false;
+        slot.published = false;
+        auto destroySemaphore = get_device_proc<PFN_vkDestroySemaphore>(
+            session, "vkDestroySemaphore");
+        if (slot.producerSemaphore && destroySemaphore)
+            destroySemaphore(session->vkDevice, slot.producerSemaphore, nullptr);
+        slot.producerSemaphore = VK_NULL_HANDLE;
+    }
+    if (!ensure_gpu_slot(session, slot, width, height) ||
+        !create_exportable_producer_semaphore(session, slot))
+        return false;
+
+    auto reset = get_device_proc<PFN_vkResetCommandBuffer>(session, "vkResetCommandBuffer");
+    auto begin = get_device_proc<PFN_vkBeginCommandBuffer>(session, "vkBeginCommandBuffer");
+    auto end = get_device_proc<PFN_vkEndCommandBuffer>(session, "vkEndCommandBuffer");
+    auto barrier = get_device_proc<PFN_vkCmdPipelineBarrier>(session, "vkCmdPipelineBarrier");
+    auto copy = get_device_proc<PFN_vkCmdCopyImage>(session, "vkCmdCopyImage");
+    auto submit = get_device_proc<PFN_vkQueueSubmit>(session, "vkQueueSubmit");
+    auto waitIdle = get_device_proc<PFN_vkQueueWaitIdle>(session, "vkQueueWaitIdle");
+    if (!reset || !begin || !end || !barrier || !copy || !submit)
+        return false;
+
+    if (reset(slot.commandBuffer, 0) != VK_SUCCESS) return false;
+    VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    if (begin(slot.commandBuffer, &beginInfo) != VK_SUCCESS) return false;
+
+    VkImageMemoryBarrier barriers[3]{};
+    uint32_t barrierCount = 0;
+    VkImageMemoryBarrier& targetAcquire = barriers[barrierCount++];
+    targetAcquire.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    targetAcquire.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    targetAcquire.oldLayout = slot.initialized
+        ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED;
+    targetAcquire.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    targetAcquire.srcQueueFamilyIndex = VK_QUEUE_FAMILY_FOREIGN_EXT;
+    targetAcquire.dstQueueFamilyIndex = session->vkQueueFamily;
+    targetAcquire.image = slot.outputImage;
+    targetAcquire.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+
+    auto makeSourceBarrier = [](VkImage image, uint32_t layer) {
+        VkImageMemoryBarrier value{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        value.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        value.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        value.oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        value.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        value.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        value.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        value.image = image;
+        value.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, layer, 1};
+        return value;
+    };
+    const uint32_t leftLayer = left.subImage.imageArrayIndex;
+    const uint32_t rightLayer = right.subImage.imageArrayIndex;
+    barriers[barrierCount++] = makeSourceBarrier(leftImage, leftLayer);
+    const bool sameSource = leftImage == rightImage && leftLayer == rightLayer;
+    if (!sameSource)
+        barriers[barrierCount++] = makeSourceBarrier(rightImage, rightLayer);
+
+    barrier(slot.commandBuffer,
+        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT |
+            VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+        0, nullptr, 0, nullptr, barrierCount, barriers);
+
+    VkImageCopy leftCopy{};
+    leftCopy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, leftLayer, 1};
+    leftCopy.srcOffset = {lr.offset.x, lr.offset.y, 0};
+    leftCopy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    leftCopy.dstOffset = {0, 0, 0};
+    leftCopy.extent = {width, height, 1};
+    copy(slot.commandBuffer, leftImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+         slot.outputImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &leftCopy);
+
+    VkImageCopy rightCopy{};
+    rightCopy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, rightLayer, 1};
+    rightCopy.srcOffset = {rr.offset.x, rr.offset.y, 0};
+    rightCopy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    rightCopy.dstOffset = {static_cast<int32_t>(width), 0, 0};
+    rightCopy.extent = {width, height, 1};
+    copy(slot.commandBuffer, rightImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+         slot.outputImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &rightCopy);
+
+    VkImageMemoryBarrier releases[3]{};
+    uint32_t releaseCount = 0;
+    auto makeSourceRelease = [](VkImage image, uint32_t layer) {
+        VkImageMemoryBarrier value{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+        value.srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        value.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+                              VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        value.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        value.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        value.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        value.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        value.image = image;
+        value.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, layer, 1};
+        return value;
+    };
+    releases[releaseCount++] = makeSourceRelease(leftImage, leftLayer);
+    if (!sameSource)
+        releases[releaseCount++] = makeSourceRelease(rightImage, rightLayer);
+    VkImageMemoryBarrier& targetRelease = releases[releaseCount++];
+    targetRelease.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    targetRelease.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    targetRelease.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    targetRelease.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+    targetRelease.srcQueueFamilyIndex = session->vkQueueFamily;
+    targetRelease.dstQueueFamilyIndex = VK_QUEUE_FAMILY_FOREIGN_EXT;
+    targetRelease.image = slot.outputImage;
+    targetRelease.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    barrier(slot.commandBuffer, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+        0, 0, nullptr, 0, nullptr, releaseCount, releases);
+
+    if (end(slot.commandBuffer) != VK_SUCCESS) return false;
+    VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    submitInfo.commandBufferCount = 1;
+    submitInfo.pCommandBuffers = &slot.commandBuffer;
+    submitInfo.signalSemaphoreCount = 1;
+    submitInfo.pSignalSemaphores = &slot.producerSemaphore;
+    if (submit(session->vkQueue, 1, &submitInfo, VK_NULL_HANDLE) != VK_SUCCESS)
+        return false;
+
+    slot.initialized = true;
+    slot.published = true;
+    ApcvrGpuBridgeRequest publish{};
+    publish.operation = APCVR_GPU_BRIDGE_PUBLISH;
+    publish.buffer_id = slot.bufferId;
+    publish.frame_id = frameId;
+    publish.device = opaque_vulkan_handle(session->vkDevice);
+    publish.producer_semaphore = opaque_vulkan_handle(slot.producerSemaphore);
+    if (call_gpu_bridge(session, publish) != 0)
+    {
+        if (waitIdle) (void)waitIdle(session->vkQueue);
+        ApcvrGpuBridgeRequest wait{};
+        wait.operation = APCVR_GPU_BRIDGE_TRY_WAIT;
+        wait.buffer_id = slot.bufferId;
+        if (call_gpu_bridge(session, wait) == 0)
+        {
+            slot.published = false;
+            auto destroySemaphore = get_device_proc<PFN_vkDestroySemaphore>(
+                session, "vkDestroySemaphore");
+            if (destroySemaphore)
+                destroySemaphore(session->vkDevice, slot.producerSemaphore, nullptr);
+            slot.producerSemaphore = VK_NULL_HANDLE;
+        }
+        return false;
+    }
+    return true;
+}
+
 void release_gpu_resources(XrSession session)
 {
     if (!session) return;
