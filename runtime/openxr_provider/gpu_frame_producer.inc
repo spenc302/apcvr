@@ -481,7 +481,8 @@ void release_gpu_resources(XrSession session)
             request.buffer_id = slot.bufferId;
             targetReleased = call_gpu_bridge(session, request) == 0;
         }
-        if (!targetReleased && slot.published) {
+        if (!targetReleased && slot.published &&
+            session->graphicsApi == GraphicsApi::Vulkan) {
             /* The consumer may still be using this target. Preserve the
              * associated Vulkan swapchain images until vkDestroyDevice. */
             session->unsafeSwapchainTeardown = true;
