@@ -78,7 +78,7 @@ require("wine_vulkan_thunks", [
     "apcvr_wine_gpu_broker_shutdown()", "apcvr_wine_gpu_broker_create_device()",
 ], "Wine Vulkan broker lifetime")
 require("wine_broker", [
-    'dlopen("libapcvr_gpu_broker.so"', "apcvr_gpu_broker_connect_from_environment",
+    "#pragma makedep unix", 'dlopen("libapcvr_gpu_broker.so"', "apcvr_gpu_broker_connect_from_environment",
     "apcvr_gpu_broker_disconnect", "apcvr_gpu_broker_publish_frame",
     "apcvr_import_hardware_buffer_to_vulkan",
     "apcvr_vulkan_create_sync_fd_semaphore",
