@@ -87,7 +87,7 @@ require("wine_broker", [
     "apcvr_vulkan_create_sync_fd_semaphore",
     "apcvr_vulkan_export_sync_fd", "apcvr_vulkan_import_sync_fd",
     "VK_ANDROID_external_memory_android_hardware_buffer",
-    "VK_KHR_external_semaphore_fd", "VK_EXT_queue_family_foreign", "APCVR_GPU_BROKER_SOCKET",
+    "VK_KHR_external_semaphore_fd", "VK_EXT_queue_family_foreign", "APCVR_GPU_BROKER_SOCKET", "apcvr_gpu_broker_try_wait_buffer",
 ], "Wine Unix-side broker client")
 require("wine_gpu_bridge_patch", [
     "apcvrGpuBrokerCall", "unix_apcvr_gpu_broker_call",
@@ -151,6 +151,15 @@ require("public_vulkan_header", [
     "apcvr_vulkan_export_sync_fd",
     "apcvr_vulkan_import_sync_fd",
 ], "public Vulkan AHardwareBuffer and sync-file API")
+require("gpu_ipc", [
+    "APCVR_GPU_IPC_VERSION = 2", "APCVR_GPU_IPC_TRY_WAIT_BUFFER",
+], "version-2 nonblocking broker IPC")
+require("gpu_client", [
+    "apcvr_gpu_broker_try_wait_buffer", "APCVR_GPU_IPC_TRY_WAIT_BUFFER",
+], "nonblocking broker client")
+require("gpu_server", [
+    "try_wait_until_buffer_reusable", "APCVR_GPU_IPC_TRY_WAIT_BUFFER",
+], "nonblocking broker server poll")
 require("android_vulkan_source", [
     "VkImageUsageFlags usage",
     "apcvr_vulkan_hardware_buffer_image",
@@ -171,6 +180,7 @@ require("wine_vulkan_public_header", [
 require("public_broker_header", [
     "apcvr_gpu_broker_publish_frame", "apcvr_gpu_broker_acquire_frame",
     "apcvr_gpu_broker_release_frame", "apcvr_gpu_broker_wait_buffer",
+    "apcvr_gpu_broker_try_wait_buffer",
 ], "public broker producer/consumer API")
 
 if "ANativeWindow" in src["bridge"]:
