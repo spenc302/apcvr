@@ -1563,6 +1563,12 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
     auto session = std::make_unique<XrSession_T>();
     session->instance = instance;
     const auto* bindingHeader = static_cast<const XrBaseInStructure*>(info->next);
+    while (bindingHeader &&
+           bindingHeader->type != XR_TYPE_GRAPHICS_BINDING_D3D11_KHR &&
+           bindingHeader->type != XR_TYPE_GRAPHICS_BINDING_D3D12_KHR &&
+           bindingHeader->type != XR_TYPE_GRAPHICS_BINDING_VULKAN_KHR)
+        bindingHeader = bindingHeader->next;
+    if (!bindingHeader) return XR_ERROR_GRAPHICS_DEVICE_INVALID;
     LUID requiredAdapter{};
     if (!get_primary_adapter_luid(requiredAdapter))
         return XR_ERROR_GRAPHICS_DEVICE_INVALID;
