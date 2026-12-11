@@ -454,6 +454,7 @@ void apcvr_wine_gpu_broker_release_device_targets(VkDevice host_device)
             (void)broker_release(broker_client, target->buffer_id);
         free(target);
     }
+    broker_gpu_extensions_enabled = 0;
     pthread_mutex_unlock(&broker_lock);
 }
 int apcvr_wine_gpu_broker_release_target(uint64_t buffer_id)
