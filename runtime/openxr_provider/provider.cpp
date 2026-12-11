@@ -1623,6 +1623,14 @@ XrResult XRAPI_CALL xrCreateSession(XrInstance instance,
             binding->device->GetAdapterLuid().LowPart != requiredAdapter.LowPart ||
             binding->device->GetAdapterLuid().HighPart != requiredAdapter.HighPart)
             return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        ID3D12Device* queueDevice = nullptr;
+        if (FAILED(binding->queue->GetDevice(
+                IID_PPV_ARGS(&queueDevice))) || queueDevice != binding->device)
+        {
+            if (queueDevice) queueDevice->Release();
+            return XR_ERROR_GRAPHICS_DEVICE_INVALID;
+        }
+        queueDevice->Release();
         session->graphicsApi = GraphicsApi::D3D12;
         session->device12 = binding->device;
         session->queue12 = binding->queue;
