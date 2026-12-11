@@ -22,7 +22,8 @@ enum ApcvrGpuBridgeOperation {
     APCVR_GPU_BRIDGE_ALLOCATE_RGBA8 = 2,
     APCVR_GPU_BRIDGE_PUBLISH = 3,
     APCVR_GPU_BRIDGE_WAIT = 4,
-    APCVR_GPU_BRIDGE_RELEASE = 5
+    APCVR_GPU_BRIDGE_RELEASE = 5,
+    APCVR_GPU_BRIDGE_TRY_WAIT = 6
 };
 
 enum ApcvrGpuBridgeCapability {
