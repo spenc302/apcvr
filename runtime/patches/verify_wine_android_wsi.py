@@ -121,7 +121,7 @@ require("wine_gpu_bridge_spec", [
 
 require("openxr_provider", [
     "IID_IDXGIVkInteropDevice1", "GetVulkanHandles",
-    "GetSubmissionQueue1", "publish_projection_gpu",
+    "GetSubmissionQueue1", "publish_projection_gpu", "APCVR_GPU_BRIDGE_ALLOCATE_RGBA8",
     "publish_projection(session, projection)",
     "release_gpu_resources(session)",
 ], "OpenXR D3D11 session Vulkan interop and fallback")
@@ -129,8 +129,7 @@ require("openxr_gpu_producer", [
     "GetVulkanImageInfo", "VK_IMAGE_USAGE_TRANSFER_SRC_BIT",
     "VK_QUEUE_FAMILY_FOREIGN_EXT", "vkCmdCopyImage",
     "VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL",
-    "APCVR_GPU_BRIDGE_ALLOCATE_RGBA8", "APCVR_GPU_BRIDGE_PUBLISH",
-    "APCVR_GPU_BRIDGE_WAIT",
+    "APCVR_GPU_BRIDGE_PUBLISH", "APCVR_GPU_BRIDGE_WAIT",
 ], "DXVK stereo GPU frame producer")
 require("dxvk_interop_header", [
     "IDXGIVkInteropSurface", "IDXGIVkInteropDevice1",
