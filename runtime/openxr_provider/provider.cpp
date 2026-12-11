@@ -443,6 +443,8 @@ void release_swapchain(XrSwapchain swapchain)
     swapchain->stagingImages.clear();
     for (auto* image : swapchain->images) if (image) image->Release();
     swapchain->images.clear();
+    for (auto* image : swapchain->images12) if (image) image->Release();
+    swapchain->images12.clear();
 }
 
 bool copy_eye(XrSwapchain swapchain, uint32_t arrayIndex,
@@ -1318,24 +1320,67 @@ XrResult XRAPI_CALL xrCreateSwapchain(
     swapchain->arraySize = info->arraySize;
     swapchain->format = static_cast<DXGI_FORMAT>(info->format);
 
-    D3D11_TEXTURE2D_DESC desc{};
-    desc.Width = info->width;
-    desc.Height = info->height;
-    desc.MipLevels = info->mipCount;
-    desc.ArraySize = info->arraySize;
-    desc.Format = swapchain->format;
-    desc.SampleDesc.Count = info->sampleCount;
-    desc.Usage = D3D11_USAGE_DEFAULT;
-    desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    for (uint32_t i = 0; i < 3; ++i)
+    if (!(info->usageFlags & XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT))
+        return XR_ERROR_SWAPCHAIN_USAGE_UNSUPPORTED;
+
+    if (session->graphicsApi == GraphicsApi::D3D12)
     {
-        ID3D11Texture2D* image = nullptr;
-        if (FAILED(session->device->CreateTexture2D(&desc, nullptr, &image)))
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        desc.Width = info->width;
+        desc.Height = info->height;
+        desc.DepthOrArraySize = static_cast<UINT16>(info->arraySize);
+        desc.MipLevels = static_cast<UINT16>(info->mipCount);
+        desc.Format = static_cast<DXGI_FORMAT>(info->format);
+        desc.SampleDesc.Count = info->sampleCount;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        if (!(info->usageFlags & XR_SWAPCHAIN_USAGE_SAMPLED_BIT))
+            desc.Flags |= D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE;
+        if (info->usageFlags & XR_SWAPCHAIN_USAGE_UNORDERED_ACCESS_BIT)
+            desc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        heap.CPUPageProperty = D3D12_CPU_PAGE_PROPERTY_UNKNOWN;
+        heap.MemoryPoolPreference = D3D12_MEMORY_POOL_UNKNOWN;
+        heap.CreationNodeMask = 1;
+        heap.VisibleNodeMask = 1;
+        for (uint32_t i = 0; i < 3; ++i)
         {
-            release_swapchain(swapchain.get());
-            return XR_ERROR_RUNTIME_FAILURE;
+            ID3D12Resource* image = nullptr;
+            if (FAILED(session->device12->CreateCommittedResource(
+                    &heap, D3D12_HEAP_FLAG_NONE, &desc,
+                    D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr,
+                    IID_PPV_ARGS(&image))))
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            swapchain->images12.push_back(image);
         }
-        swapchain->images.push_back(image);
+    }
+    else
+    {
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = info->width;
+        desc.Height = info->height;
+        desc.MipLevels = info->mipCount;
+        desc.ArraySize = info->arraySize;
+        desc.Format = swapchain->format;
+        desc.SampleDesc.Count = info->sampleCount;
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        for (uint32_t i = 0; i < 3; ++i)
+        {
+            ID3D11Texture2D* image = nullptr;
+            if (FAILED(session->device->CreateTexture2D(&desc, nullptr, &image)))
+            {
+                release_swapchain(swapchain.get());
+                return XR_ERROR_RUNTIME_FAILURE;
+            }
+            swapchain->images.push_back(image);
+        }
     }
     XrSwapchain handle = swapchain.release();
     session->swapchains.push_back(handle);
@@ -1366,16 +1411,32 @@ XrResult XRAPI_CALL xrEnumerateSwapchainImages(
     XrSwapchainImageBaseHeader* images)
 {
     if (!swapchain || !count) return XR_ERROR_VALIDATION_FAILURE;
-    *count = static_cast<uint32_t>(swapchain->images.size());
+    const uint32_t imageCount = swapchain->session->graphicsApi == GraphicsApi::D3D12
+        ? static_cast<uint32_t>(swapchain->images12.size())
+        : static_cast<uint32_t>(swapchain->images.size());
+    *count = imageCount;
     if (!capacity) return XR_SUCCESS;
-    if (capacity < swapchain->images.size()) return XR_ERROR_SIZE_INSUFFICIENT;
+    if (capacity < imageCount) return XR_ERROR_SIZE_INSUFFICIENT;
     if (!images) return XR_ERROR_VALIDATION_FAILURE;
-    auto* d3dImages = reinterpret_cast<XrSwapchainImageD3D11KHR*>(images);
-    for (uint32_t i = 0; i < *count; ++i)
+    if (swapchain->session->graphicsApi == GraphicsApi::D3D12)
     {
-        if (d3dImages[i].type != XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR)
-            return XR_ERROR_VALIDATION_FAILURE;
-        d3dImages[i].texture = swapchain->images[i];
+        auto* d3dImages = reinterpret_cast<XrSwapchainImageD3D12KHR*>(images);
+        for (uint32_t i = 0; i < imageCount; ++i)
+        {
+            if (d3dImages[i].type != XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR)
+                return XR_ERROR_VALIDATION_FAILURE;
+            d3dImages[i].texture = swapchain->images12[i];
+        }
+    }
+    else
+    {
+        auto* d3dImages = reinterpret_cast<XrSwapchainImageD3D11KHR*>(images);
+        for (uint32_t i = 0; i < imageCount; ++i)
+        {
+            if (d3dImages[i].type != XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR)
+                return XR_ERROR_VALIDATION_FAILURE;
+            d3dImages[i].texture = swapchain->images[i];
+        }
     }
     return XR_SUCCESS;
 }
@@ -1387,7 +1448,11 @@ XrResult XRAPI_CALL xrAcquireSwapchainImage(
         return XR_ERROR_VALIDATION_FAILURE;
     if (swapchain->acquiredImage != UINT32_MAX) return XR_ERROR_CALL_ORDER_INVALID;
     swapchain->lastReleasedImage = UINT32_MAX;
-    swapchain->acquiredImage = swapchain->nextImage++ % static_cast<uint32_t>(swapchain->images.size());
+    const uint32_t imageCount = swapchain->session->graphicsApi == GraphicsApi::D3D12
+        ? static_cast<uint32_t>(swapchain->images12.size())
+        : static_cast<uint32_t>(swapchain->images.size());
+    if (!imageCount) return XR_ERROR_RUNTIME_FAILURE;
+    swapchain->acquiredImage = swapchain->nextImage++ % imageCount;
     *index = swapchain->acquiredImage;
     return XR_SUCCESS;
 }
