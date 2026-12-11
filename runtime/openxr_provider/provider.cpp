@@ -1709,8 +1709,6 @@ XrResult XRAPI_CALL xrCreateSwapchain(
             usage |= VK_IMAGE_USAGE_STORAGE_BIT;
         if (info->usageFlags & XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT)
             usage |= VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-        if (info->usageFlags & XR_SWAPCHAIN_USAGE_INPUT_ATTACHMENT_BIT)
-            usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT;
 
         VkPhysicalDeviceMemoryProperties memoryProperties{};
         getMemoryProperties(session->vkPhysicalDevice, &memoryProperties);
@@ -1913,13 +1911,86 @@ XrResult XRAPI_CALL xrEnumerateSwapchainImages(
     return XR_SUCCESS;
 }
 
+bool initialize_vk_swapchain_image(XrSwapchain swapchain, uint32_t imageIndex)
+{
+    if (!swapchain || !swapchain->session ||
+        swapchain->session->graphicsApi != GraphicsApi::Vulkan ||
+        imageIndex >= swapchain->vkImages.size() ||
+        imageIndex >= swapchain->vkImageInitialized.size())
+        return false;
+    if (swapchain->vkImageInitialized[imageIndex]) return true;
+
+    XrSession session = swapchain->session;
+    auto createPool = get_device_proc<PFN_vkCreateCommandPool>(session, "vkCreateCommandPool");
+    auto destroyPool = get_device_proc<PFN_vkDestroyCommandPool>(session, "vkDestroyCommandPool");
+    auto allocate = get_device_proc<PFN_vkAllocateCommandBuffers>(session, "vkAllocateCommandBuffers");
+    auto begin = get_device_proc<PFN_vkBeginCommandBuffer>(session, "vkBeginCommandBuffer");
+    auto end = get_device_proc<PFN_vkEndCommandBuffer>(session, "vkEndCommandBuffer");
+    auto barrier = get_device_proc<PFN_vkCmdPipelineBarrier>(session, "vkCmdPipelineBarrier");
+    auto submit = get_device_proc<PFN_vkQueueSubmit>(session, "vkQueueSubmit");
+    auto waitIdle = get_device_proc<PFN_vkQueueWaitIdle>(session, "vkQueueWaitIdle");
+    if (!createPool || !destroyPool || !allocate || !begin || !end ||
+        !barrier || !submit || !waitIdle)
+        return false;
+
+    VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+    poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
+    poolInfo.queueFamilyIndex = session->vkQueueFamily;
+    VkCommandPool pool = VK_NULL_HANDLE;
+    if (createPool(session->vkDevice, &poolInfo, nullptr, &pool) != VK_SUCCESS)
+        return false;
+
+    VkCommandBufferAllocateInfo allocation{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    allocation.commandPool = pool;
+    allocation.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    allocation.commandBufferCount = 1;
+    VkCommandBuffer command = VK_NULL_HANDLE;
+    bool success = false;
+    if (allocate(session->vkDevice, &allocation, &command) == VK_SUCCESS)
+    {
+        VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+        beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        if (begin(command, &beginInfo) == VK_SUCCESS)
+        {
+            VkImageMemoryBarrier imageBarrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+            imageBarrier.srcAccessMask = 0;
+            imageBarrier.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+                                         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+            imageBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            imageBarrier.newLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            imageBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            imageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            imageBarrier.image = swapchain->vkImages[imageIndex];
+            imageBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            imageBarrier.subresourceRange.baseMipLevel = 0;
+            imageBarrier.subresourceRange.levelCount = 1;
+            imageBarrier.subresourceRange.baseArrayLayer = 0;
+            imageBarrier.subresourceRange.layerCount = swapchain->arraySize;
+            barrier(command, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                    VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, 0,
+                    0, nullptr, 0, nullptr, 1, &imageBarrier);
+            if (end(command) == VK_SUCCESS)
+            {
+                VkSubmitInfo submitInfo{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+                submitInfo.commandBufferCount = 1;
+                submitInfo.pCommandBuffers = &command;
+                if (submit(session->vkQueue, 1, &submitInfo, VK_NULL_HANDLE) == VK_SUCCESS &&
+                    waitIdle(session->vkQueue) == VK_SUCCESS)
+                    success = true;
+            }
+        }
+    }
+    destroyPool(session->vkDevice, pool, nullptr);
+    if (success) swapchain->vkImageInitialized[imageIndex] = true;
+    return success;
+}
+
 XrResult XRAPI_CALL xrAcquireSwapchainImage(
     XrSwapchain swapchain, const XrSwapchainImageAcquireInfo* info, uint32_t* index)
 {
     if (!swapchain || !info || !index || info->type != XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO)
         return XR_ERROR_VALIDATION_FAILURE;
     if (swapchain->acquiredImage != UINT32_MAX) return XR_ERROR_CALL_ORDER_INVALID;
-    swapchain->lastReleasedImage = UINT32_MAX;
     const uint32_t imageCount =
         swapchain->session->graphicsApi == GraphicsApi::Vulkan
             ? static_cast<uint32_t>(swapchain->vkImages.size())
@@ -1927,7 +1998,12 @@ XrResult XRAPI_CALL xrAcquireSwapchainImage(
                 ? static_cast<uint32_t>(swapchain->images12.size())
                 : static_cast<uint32_t>(swapchain->images.size());
     if (!imageCount) return XR_ERROR_RUNTIME_FAILURE;
-    swapchain->acquiredImage = swapchain->nextImage++ % imageCount;
+    const uint32_t nextImage = swapchain->nextImage++ % imageCount;
+    if (swapchain->session->graphicsApi == GraphicsApi::Vulkan &&
+        !initialize_vk_swapchain_image(swapchain, nextImage))
+        return XR_ERROR_RUNTIME_FAILURE;
+    swapchain->lastReleasedImage = UINT32_MAX;
+    swapchain->acquiredImage = nextImage;
     *index = swapchain->acquiredImage;
     return XR_SUCCESS;
 }
