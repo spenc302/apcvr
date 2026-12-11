@@ -75,17 +75,18 @@ negotiates with the Windows OpenXR loader and advertises
 `XR_KHR_D3D11_enable`.
 
 The first graphics binding creates D3D11 stereo swapchain textures. At
-`xrEndFrame`, it copies the two released projection images into a side-by-side
-RGBA shared-frame file. The Android app's EGL renderer consumes that file and
-submits the frame to the MediaCodec input surface. Quest tracking, action
-states, and haptic return use the existing phone/Quest tracking transport.
+`xrEndFrame`, the provider attempts to query DXVK's Vulkan interop interfaces
+and copy the two released eye images on the DXVK graphics queue into a
+broker-owned AHardwareBuffer ring. It publishes each frame with a sync-file
+fence through the Wine PE-to-Unix bridge. If interop, format, allocation, or
+synchronization requirements are unavailable, it falls back to the existing
+APCX CPU readback/shared-frame path. The Android EGL renderer consumes the
+broker image or APCX frame and submits it to the MediaCodec input surface.
 
-This is an experimental first implementation, not a complete production
-runtime. It currently supports D3D11 only, uses synchronous CPU readback, and
-does not yet support D3D12 or Vulkan OpenXR graphics bindings. Some optional
-OpenXR extensions and game-specific runtime behaviors are also not yet
-implemented. The provider and its Android frame consumer have not been built
-or device-validated. The ARM64EC provider build is
+This is an experimental D3D11-only implementation, not a complete production
+runtime. D3D12 and Vulkan OpenXR graphics bindings and optional OpenXR
+extensions remain unimplemented. The GPU-direct producer and Android frame
+consumer have not been compiled or device-validated. The ARM64EC provider build is
 `runtime/build_openxr_provider.sh`; the Colab and manual full-build
 orchestration include it before runtime packaging.
 
