@@ -114,9 +114,12 @@ remaining gate is compiling and validating the chosen source path. A MediaCodec
 `createInputSurface()` is not automatically Vulkan-presentable: query
 presentation support and implement a tested intermediate image-copy or
 EGL/GLES bridge if direct presentation is unsupported. The Quest client implements OpenXR stereo composition, headset/controller
-tracking, and haptic return. The Windows game-facing provider now has an
-experimental D3D11 stereo path, but D3D12/Vulkan graphics bindings, GPU
-interop, and device validation remain outstanding.
+tracking, and haptic return. The Windows game-facing provider has a source-integrated D3D11 GPU-direct
+producer: it queries DXVK interop for the released eye images, copies them on
+the DXVK graphics queue into a broker-owned AHardwareBuffer ring, and publishes
+sync-file fences through the Wine PE-to-Unix bridge. The APCX CPU readback path
+remains the fallback. D3D12/Vulkan OpenXR bindings, source compilation, and
+device validation remain outstanding.
 
 ## Runtime ownership rules
 
